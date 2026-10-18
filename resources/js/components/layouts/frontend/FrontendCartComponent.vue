@@ -9,7 +9,7 @@
             </div>
             
             <div v-if="carts.length === 0" class="h-[calc(100vh_-_218px)] flex flex-col items-center justify-center">
-                <img class="w-52" :src="setting.image_cart" alt="empty">
+                <img class="w-52 art-float" :src="setting.image_cart" alt="empty">
                 <p class="text-sm">{{ $t('message.empty_cart') }}</p>
             </div>
 

@@ -346,16 +346,19 @@ export default {
          * of the stock ones the install came with (a flat blue "COD" tile and
          * a clip-art card). Only while the stock picture is still the one in
          * use: anything the admin uploads instead is shown as uploaded.
+         *
+         * The -hd files are the sharper second versions. They have new names
+         * because the CDN serves the first ones from cache under the old names.
          */
         paymentArt: function (method) {
             const image = String(method.image || '');
             const stock = (file) => !image || new RegExp('/' + file + '\\.png(\\?.*)?$').test(image);
 
             if (method.slug === 'cashondelivery' && stock('cashondelivery')) {
-                return ENV.API_URL + '/images/payment/cash-on-delivery.webp';
+                return ENV.API_URL + '/images/payment/cash-on-delivery-hd.webp';
             }
             if (method.slug === 'credit' && stock('credit')) {
-                return ENV.API_URL + '/images/payment/wallet.webp';
+                return ENV.API_URL + '/images/payment/wallet-hd.webp';
             }
 
             return '';

@@ -15,7 +15,7 @@
                     </button>
                 </div>
                 <div>
-                    <img :src="setting.image_403" alt="status" class="w-full">
+                    <img :src="setting.image_403" alt="status" class="w-full max-w-[320px] mx-auto art-float">
                 </div>
             </div>
         </div>

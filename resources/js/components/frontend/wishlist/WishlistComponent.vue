@@ -37,7 +37,7 @@
                 <PaginationComponent @pagination-change-page="wishlistProducts" :data="pagination" :limit="1" :keep-length="false"/>
             </div>
             <div v-if="products.length === 0" class="h-[calc(65vh_-_218px)] flex items-center justify-center">
-                <img class="w-52" :src="setting.image_wishlist" alt="empty" >
+                <img class="w-52 art-float" :src="setting.image_wishlist" alt="empty">
             </div>
         </div>
     </section>

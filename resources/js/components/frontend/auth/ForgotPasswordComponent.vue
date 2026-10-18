@@ -4,9 +4,9 @@
         class="w-full max-w-3xl mx-auto rounded-2xl flex overflow-hidden gap-y-6 bg-white shadow-card mb-24 !sm:mb-0"
     >
         <img
-            :src="APP_URL + '/images/required/auth.jpg'"
+            :src="APP_URL + '/images/art/auth.webp'"
             alt="banners"
-            class="w-full hidden sm:block sm:max-w-xs md:max-w-sm flex-shrink-0"
+            class="w-full hidden sm:block sm:max-w-xs md:max-w-sm flex-shrink-0 object-cover"
         />
         <form class="w-full p-6" @submit.prevent="save">
             <div class="text-center relative mb-8">

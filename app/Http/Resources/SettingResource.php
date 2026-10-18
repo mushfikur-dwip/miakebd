@@ -71,14 +71,17 @@ class SettingResource extends JsonResource
             'notification_fcm_measurement_id'       => $this->info['notification_fcm_measurement_id'],
             'notification_fcm_public_vapid_key'     => $this->info['notification_fcm_public_vapid_key'],
             'notification_audio'                    => asset('/audio/notification.mp3'),
-            'image_cart'                            => asset('/images/required/empty-cart.gif'),
-            'image_wishlist'                        => asset('/images/required/empty-wishlist.gif'),
+            // The shop's own illustrations (public/images/art) in place of the
+            // install's stock ones: a grey 367 KB box GIF for an empty cart or
+            // wishlist, cartoon 403/404 pages and a generic "not found".
+            'image_cart'                            => asset('/images/art/empty-cart.webp'),
+            'image_wishlist'                        => asset('/images/art/empty-wishlist.webp'),
             'image_app_store'                       => asset('/images/required/app-store.png'),
             'image_play_store'                      => asset('/images/required/play-store.png'),
             'image_confirm'                         => asset('/images/required/confirm.gif'),
-            'image_403'                             => asset('/images/required/403.png'),
-            'image_404'                             => asset('/images/required/404.png'),
-            'not_found'                             => asset('/images/default/not-found/not_found.png')
+            'image_403'                             => asset('/images/art/403.webp'),
+            'image_404'                             => asset('/images/art/404.webp'),
+            'not_found'                             => asset('/images/art/nothing-here.webp')
         ];
     }
 

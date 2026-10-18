@@ -171,11 +171,11 @@ export default {
                 this.error = "";
                 this.$store.dispatch("frontendCart/coupon", res.data.data);
                 this.loading.isActive = false;
-                this.hideTarget('coupon-modal', 'modal-active');
+                this.hideTarget(this.modalId, 'modal-active');
                 alertService.success(this.$t('message.coupon_add'));
             }).catch((err) => {
                 this.loading.isActive = false;
-                this.error = err.response.data.message;
+                this.error = err.response?.data?.message || this.$t('message.something_went_wrong');
             });
         },
         destroyCoupon() {

@@ -385,6 +385,52 @@
                     </div>
 
                     <div class="form-col-12">
+                        <h4 class="db-field-title">{{ $t('label.homepage_introduction') }}</h4>
+                        <p id="homepage-introduction-hint" class="db-field-hint">
+                            {{ $t('message.homepage_introduction_hint') }}
+                        </p>
+                    </div>
+
+                    <div class="form-col-12 sm:form-col-6">
+                        <label for="site_homepage_label" class="db-field-title">
+                            {{ $t('label.homepage_label') }}
+                        </label>
+                        <input v-model="form.site_homepage_label" type="text" maxlength="160"
+                            :class="errors.site_homepage_label ? 'invalid' : ''"
+                            id="site_homepage_label" class="db-field-control"
+                            aria-describedby="homepage-introduction-hint" />
+                        <small class="db-field-alert" v-if="errors.site_homepage_label">
+                            {{ errors.site_homepage_label[0] }}
+                        </small>
+                    </div>
+
+                    <div class="form-col-12 sm:form-col-6">
+                        <label for="site_homepage_title" class="db-field-title">
+                            {{ $t('label.homepage_title') }}
+                        </label>
+                        <input v-model="form.site_homepage_title" type="text" maxlength="255"
+                            :class="errors.site_homepage_title ? 'invalid' : ''"
+                            id="site_homepage_title" class="db-field-control"
+                            aria-describedby="homepage-introduction-hint" />
+                        <small class="db-field-alert" v-if="errors.site_homepage_title">
+                            {{ errors.site_homepage_title[0] }}
+                        </small>
+                    </div>
+
+                    <div class="form-col-12">
+                        <label for="site_homepage_description" class="db-field-title">
+                            {{ $t('label.homepage_description') }}
+                        </label>
+                        <textarea v-model="form.site_homepage_description" rows="3" maxlength="1000"
+                            :class="errors.site_homepage_description ? 'invalid' : ''"
+                            id="site_homepage_description" class="db-field-control"
+                            aria-describedby="homepage-introduction-hint"></textarea>
+                        <small class="db-field-alert" v-if="errors.site_homepage_description">
+                            {{ errors.site_homepage_description[0] }}
+                        </small>
+                    </div>
+
+                    <div class="form-col-12">
                         <label for="site_offer_banner_text" class="db-field-title">
                             {{ $t("label.offer_banner_text") }}
                         </label>
@@ -511,6 +557,9 @@ export default {
                 site_non_purchase_product_maximum_quantity: null,
                 site_is_return_product_price_add_to_credit: null,
                 site_offer_banner_text: null,
+                site_homepage_label: null,
+                site_homepage_title: null,
+                site_homepage_description: null,
                 site_community_link: null,
                 site_checkout_notice: null,
                 site_checkout_notice_status: null,
@@ -599,6 +648,9 @@ export default {
                     site_non_purchase_product_maximum_quantity: res.data.data.site_non_purchase_product_maximum_quantity,
                     site_is_return_product_price_add_to_credit: res.data.data.site_is_return_product_price_add_to_credit,
                     site_offer_banner_text: res.data.data.site_offer_banner_text,
+                    site_homepage_label: res.data.data.site_homepage_label,
+                    site_homepage_title: res.data.data.site_homepage_title,
+                    site_homepage_description: res.data.data.site_homepage_description,
                     site_community_link: res.data.data.site_community_link,
                     site_checkout_notice: res.data.data.site_checkout_notice,
                     site_checkout_notice_status: res.data.data.site_checkout_notice_status,

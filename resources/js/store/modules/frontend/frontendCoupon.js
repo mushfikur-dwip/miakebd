@@ -23,7 +23,7 @@ export const frontendCoupon = {
                     url = url + appService.requestHandler(payload);
                 }
                 axios.get(url).then((res) => {
-                    if (typeof payload.vuex === "undefined" || payload.vuex === true) {
+                    if (payload?.vuex !== false) {
                         context.commit("lists", res.data.data);
                     }
                     resolve(res);

@@ -120,6 +120,10 @@
         "campaigns": "Campaigns"
     },
     "label": {
+        "homepage_introduction": "Homepage introduction",
+        "homepage_label": "Homepage label",
+        "homepage_title": "Homepage heading",
+        "homepage_description": "Homepage description",
         "pos_only": "POS Only",
         "license_code": "License Code",
         "previous": "Previous",
@@ -1052,6 +1056,7 @@
         "something_wrong": "Something Wrong."
     },
     "message": {
+        "homepage_introduction_hint": "Edit the three lines above the homepage slider. Leave a field blank to restore its default text.",
         "pos_only_hint": "Sold at the till only. The product is hidden everywhere on the website, including its own link, but can still be billed in POS.",
         "pagination_label": "Showing {from} to {to} of {total} entries",
         "continue_shopping": "Sign in to continue shopping",

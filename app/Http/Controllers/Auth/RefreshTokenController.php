@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\TokenStoreRequest;
 use Laravel\Sanctum\PersonalAccessToken;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 
 
 class RefreshTokenController extends Controller
@@ -27,19 +28,31 @@ class RefreshTokenController extends Controller
     public function refreshToken(TokenStoreRequest $request)
     {
         try {
-            $token = PersonalAccessToken::findToken((string) $request->token);
-            $user  = $token?->tokenable;
+            return DB::transaction(function () use ($request) {
+                $token = PersonalAccessToken::findToken((string) $request->token);
 
-            if (!$token || !$user || $this->expired($token) || (int) $user->status === Status::INACTIVE) {
-                throw new Exception('invalid token');
-            }
+                // Serialise rotations: two simultaneous requests must not both
+                // turn the same bearer token into independent live sessions.
+                $token = $token?->newQuery()->whereKey($token->getKey())->lockForUpdate()->first();
+                $user = $token?->tokenable;
 
-            $newToken = $user->createToken($token->name ?: 'auth_token')->plainTextToken;
-            $token->delete();
+                if (!$token || !$user || $this->expired($token) || (int) $user->status === Status::INACTIVE) {
+                    throw new Exception('invalid token');
+                }
 
-            return new JsonResponse([
-                'token' => $newToken,
-            ], 201);
+                // Rotation cannot grant extra abilities or remove a token's
+                // explicit lifetime. createToken() otherwise defaults to ['*'].
+                $newToken = $user->createToken(
+                    $token->name ?: 'auth_token',
+                    $token->abilities,
+                    $token->expires_at
+                )->plainTextToken;
+                $token->delete();
+
+                return new JsonResponse([
+                    'token' => $newToken,
+                ], 201);
+            });
         } catch (Exception $exception) {
             return response(['status' => false, 'message' => trans('all.message.token_is_invalid')], 422);
         }

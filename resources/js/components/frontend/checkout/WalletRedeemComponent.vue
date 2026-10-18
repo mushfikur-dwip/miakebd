@@ -74,11 +74,15 @@ export default {
         return {
             walletAmount: '',
             error: '',
-            walletApplied: false,
-            appliedWalletAmount: 0
         }
     },
     computed: {
+        walletApplied: function() {
+            return this.appliedWalletAmount > 0;
+        },
+        appliedWalletAmount: function() {
+            return Number(this.$store.getters['frontendCart/walletDiscount']) || 0;
+        },
         setting: function() {
             return this.$store.getters['frontendSetting/lists'];
         },
@@ -152,8 +156,6 @@ export default {
             }
             
             this.$store.dispatch('frontendCart/applyWalletDiscount', amount).then(() => {
-                this.walletApplied = true;
-                this.appliedWalletAmount = amount;
                 alertService.success(this.$t('message.wallet_applied_successfully'));
             }).catch((error) => {
                 this.error = error.response?.data?.message || this.$t('message.something_went_wrong');
@@ -161,8 +163,6 @@ export default {
         },
         removeWallet() {
             this.$store.dispatch('frontendCart/removeWalletDiscount').then(() => {
-                this.walletApplied = false;
-                this.appliedWalletAmount = 0;
                 this.walletAmount = '';
                 this.error = '';
                 alertService.success(this.$t('message.wallet_removed_successfully'));

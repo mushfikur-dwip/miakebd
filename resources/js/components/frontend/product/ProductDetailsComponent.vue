@@ -111,7 +111,7 @@
                                     v-on:keyup="quantityUp" v-on:blur="quantityUp" :aria-label="$t('label.quantity')"
                                     class="text-center w-full min-w-0 h-9 text-base font-medium bg-transparent">
                                 <button @click.prevent="quantityIncrement" type="button" :aria-label="$t('label.quantity') + ' +'"
-                                    :class="temp.stock === temp.quantity ? 'cursor-not-allowed' : temp.quantity === temp.maximum_purchase_quantity ? 'cursor-not-allowed' : ''"
+                                    :class="quantityAtLimit(temp) ? 'cursor-not-allowed' : ''"
                                     class="lab-fill-circle-plus w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-full text-xl leading-none transition-all duration-300 hover:text-primary"></button>
                             </div>
                             <div v-if="!initialVariations.length || selectedVariation != null">
@@ -360,6 +360,7 @@ import InnerImageZoom from 'vue-inner-image-zoom';
 import ProductImage from "../components/ProductImage";
 import ProductSeoBlocks from "./ProductSeoBlocks";
 import OrderHelpComponent from "../components/OrderHelpComponent.vue";
+import { normalizeQuantity, quantityAtLimit } from "../components/quantityControl";
 
 export default {
     name: "ProductDetailsComponent",
@@ -497,6 +498,7 @@ export default {
         }
     },
     methods: {
+        quantityAtLimit,
         /**
          * Admin-written descriptions often paste in images (some from other
          * sites) with no alt text. Each gets the product's name, so screen
@@ -760,39 +762,19 @@ export default {
             if (typing && this.temp.quantity === "") {
                 return;
             }
-            const quantity = parseInt(this.temp.quantity, 10);
-            this.temp.quantity = Number.isFinite(quantity) && quantity > 0 ? quantity : 1;
-            if (this.temp.quantity > this.temp.stock) {
-                this.temp.quantity = this.temp.stock
-            }
-
-            if (this.temp.quantity > this.temp.maximum_purchase_quantity) {
+            if (Number(this.temp.maximum_purchase_quantity) > 0 && Number(this.temp.quantity) > Number(this.temp.maximum_purchase_quantity)) {
                 alertService.error(this.$t('message.purchase_limit_exceeded'));
-                this.temp.quantity = this.temp.maximum_purchase_quantity
             }
+            this.temp.quantity = normalizeQuantity(this.temp.quantity, this.temp);
 
             this.totalPriceSetup();
         },
         quantityIncrement: function () {
-            this.temp.quantity++;
-            if (this.temp.quantity <= 0) {
-                this.temp.quantity = 1;
-            }
-
-            if (this.temp.quantity > this.temp.stock) {
-                this.temp.quantity--;
-            }
-
-            if (this.temp.quantity > this.temp.maximum_purchase_quantity) {
-                this.temp.quantity--;
-            }
+            this.temp.quantity = normalizeQuantity(normalizeQuantity(this.temp.quantity) + 1, this.temp);
             this.totalPriceSetup();
         },
         quantityDecrement: function () {
-            this.temp.quantity--;
-            if (this.temp.quantity <= 0) {
-                this.temp.quantity = 1;
-            }
+            this.temp.quantity = normalizeQuantity(normalizeQuantity(this.temp.quantity) - 1, this.temp);
             this.totalPriceSetup();
         },
         totalPriceSetup: function () {

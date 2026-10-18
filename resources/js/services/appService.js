@@ -8,6 +8,7 @@ import returnStatusEnum from "../enums/modules/returnStatusEnum";
 import statusEnum from "../enums/modules/statusEnum";
 import taxTypeEnum from "../enums/modules/taxTypeEnum";
 import store from "../store";
+import requestQuery from "./requestQuery.js";
 
 export default {
     /**
@@ -233,25 +234,7 @@ export default {
     },
 
     requestHandler: function (requests) {
-        let i = 1;
-        let what = "?";
-        let response = "";
-
-        for (let request in requests) {
-            if (requests[request] !== "" && requests[request] !== null) {
-                if (i !== 1) {
-                    response += "&";
-                }
-                response += request + "=" + requests[request];
-            }
-            i++;
-        }
-
-        if (response) {
-            response = what + response;
-        }
-
-        return response;
+        return requestQuery(requests);
     },
 
     responsiveLoad: function () {

@@ -9,9 +9,9 @@
          up by its height on every scroll away from the top and back down at
          the top - 0.13 layout shift per page on phones. Sticky keeps its
          space in the flow and still pins it while scrolling. -->
-    <header class="sticky top-0 z-30 mb-5 sm:mb-8 shadow-xs bg-white">
+    <header class="storefront-header sticky top-0 z-30 mb-5 sm:mb-8 shadow-xs bg-white">
         <div class="container py-3.5 px-4 lg:py-0">
-            <div class="flex items-center justify-between gap-5">
+            <div class="storefront-header-row flex items-center justify-between gap-5">
                 <!--  Logo & Mobile Responsive Start -->
                 <div class="flex items-center flex-shrink-0 gap-5">
                     <button type="button" class="leading-none flex lg:hidden w-10 h-10 -m-2.5 items-center justify-center rounded-full" aria-label="Menu"
@@ -24,19 +24,19 @@
                         <!-- Matches the preload in master.blade.php: this is the
                              first image on the page, so it should not queue
                              behind the product thumbnails. -->
-                        <img class="w-28 sm:w-32" :src="setting.theme_logo" alt="logo"
+                        <img class="w-28 sm:w-32" :src="setting.theme_logo" alt="Suglow"
                              fetchpriority="high" decoding="async">
                     </router-link>
                 </div>
 
-                <button type="button" class="leading-none flex lg:hidden w-10 h-10 -m-2.5 items-center justify-center rounded-full" aria-label="Search"
+                <button ref="mobileSearchButton" type="button" class="leading-none flex lg:hidden w-10 h-10 -m-2.5 items-center justify-center rounded-full" aria-label="Search"
                     @click.prevent="showTarget('search', 'search-active')">
                     <i class="lab-line-search text-xl"></i>
                 </button>
                 <!--  Logo & Mobile Responsive End -->
 
                 <!-- MenuBar Start -->
-                <nav class="header-nav hidden lg:block">
+                <nav class="header-nav hidden lg:block" aria-label="Main navigation">
                     <ul class="header-nav-list">
                         <li class="header-nav-item">
                             <router-link class="header-nav-menu"
@@ -46,34 +46,37 @@
                             </router-link>
                         </li>
 
-                        <li class="header-nav-item">
-                            <button type="button" class="header-nav-menu down-arrow">
+                        <li class="header-nav-item storefront-category-menu" ref="categoryMenu"
+                            @focusout="!$event.currentTarget.contains($event.relatedTarget) && (categoryMenuOpen = false)">
+                            <button type="button" class="header-nav-menu down-arrow" aria-controls="desktop-category-menu"
+                                :aria-expanded="categoryMenuOpen" @click="categoryMenuOpen = !categoryMenuOpen">
                                 {{ $t('label.categories') }}
                             </button>
-                            <div
-                                class="fixed top-[64px] left-0 z-10 w-full origin-top scale-y-0 transition-all duration-300">
+                            <div id="desktop-category-menu" v-show="categoryMenuOpen"
+                                class="storefront-mega-menu absolute top-full left-0 z-10 w-full">
                                 <div class="container">
                                     <div class="w-full rounded-b-2xl shadow-paper bg-white">
                                         <nav class="w-full flex items-center justify-center">
                                             <router-link v-for="(category, index) in categories" :key="index"
                                                 :to="{ name: 'frontend.productCategory', params: { slug: category.slug } }"
                                                 @mouseover.prevent="activeTab = 'category_' + category.slug"
+                                                @focus="activeTab = 'category_' + category.slug"
                                                 class="capitalize text-sm font-semibold tracking-wide px-5 py-4 transition-all duration-300 relative before:content-[''] before:absolute before:bottom-0 before:left-0 before:h-0.5 before:bg-primary hover:text-primary"
                                                 :class="{ 'text-primary before:w-full before:transition-all before:duration-300': activeTab === 'category_' + category.slug }">
                                                 {{ category.name }}
                                             </router-link>
                                         </nav>
-                                        <div v-for="category in categories">
+                                        <div v-for="category in categories" :key="category.id">
                                             <div v-if="category.children.length > 0"
                                                 :class="{ 'block': activeTab === 'category_' + category.slug, 'hidden': activeTab !== 'category_' + category.slug }"
                                                 class="flex items-start gap-5 pb-5 border-t border-gray-200">
                                                 <div class="w-60 h-80 flex-shrink-0 pt-5 ltr:pl-5 rtl:pr-5">
                                                     <img class="w-full h-full object-top object-cover rounded-lg"
-                                                        :src="category.cover" alt="category" />
+                                                        :src="category.cover" :alt="category.name" loading="lazy" />
                                                 </div>
                                                 <div class="w-full h-80 thin-scrolling pt-5 ltr:pr-5 rtl:pl-5">
                                                     <div class="w-full grid gap-5 grid-cols-3">
-                                                        <div v-for="children in category.children" class="self-start">
+                                                        <div v-for="children in category.children" :key="children.id" class="self-start">
                                                             <h3
                                                                 class="text-sm font-semibold capitalize pb-3 border-b border-slate-200">
                                                                 <router-link
@@ -138,11 +141,11 @@
 
                 <!-- Mobile Search Start -->
                 <form @submit.prevent="search"
-                    class="hidden w-full lg:w-80 h-10 rounded-3xl lg:flex items-center gap-2 px-4 border border-gray-100 bg-gray-100 transition-all duration-300 focus-within:border-primary focus-within:bg-white">
+                    role="search" class="storefront-desktop-search hidden w-full lg:w-80 h-11 rounded-3xl lg:flex items-center gap-2 px-4 border border-gray-100 bg-gray-100 transition-all duration-300 focus-within:border-primary focus-within:bg-white">
                     <button class="lab-line-search text-lg flex-shrink-0" :aria-label="$t('label.search')"></button>
-                    <input v-model="searchProduct" class="w-full h-full" type="search"
+                    <input v-model="searchProduct" class="w-full min-w-0 h-full" type="search" :aria-label="$t('label.search')"
                         :placeholder="$t('label.search') + '...'" />
-                    <button @click="resetSearch" type="button" v-if="searchProduct" class="text-sm text-red-500 fa-regular fa-circle-xmark" ></button>
+                    <button @click="resetSearch" type="button" v-if="searchProduct" :aria-label="$t('button.clear')" class="lab-line-circle-cross text-lg text-primary"></button>
                 </form>
                 <!-- Mobile Search Start -->
 
@@ -171,12 +174,14 @@
                     </button>
 
                     <ul
-                        class="w-40 absolute top-16 ltr:right-0 rtl:left-0 shadow-paper rounded-lg z-10 p-2 bg-white transition-all duration-300 origin-top scale-y-0 group-hover:scale-y-100">
+                        class="w-40 absolute top-16 ltr:right-0 rtl:left-0 shadow-paper rounded-lg z-10 p-2 bg-white transition-all duration-300 origin-top scale-y-0 group-hover:scale-y-100 group-focus-within:scale-y-100">
                         <li v-for="(LoopLanguage, index) in languages" :key="index"
-                            @click.prevent="changeLanguage(LoopLanguage.id, LoopLanguage.code, LoopLanguage.display_mode)"
-                            class="flex items-center gap-3 px-2 py-1.5 rounded-lg relative w-full cursor-pointer transition-all duration-300 hover:bg-slate-100">
+                            class="w-full">
+                            <button type="button" @click.prevent="changeLanguage(LoopLanguage.id, LoopLanguage.code, LoopLanguage.display_mode)"
+                                class="flex items-center gap-3 px-2 py-1.5 rounded-lg relative w-full text-left transition-all duration-300 hover:bg-slate-100">
                             <img :src="LoopLanguage.image" alt="flags" class="w-4 flex-shrink-0" />
                             <span class="text-sm font-medium capitalize flex-auto">{{ LoopLanguage.name }}</span>
+                            </button>
                         </li>
                     </ul>
                 </div>
@@ -333,30 +338,32 @@
     </header>
 
     <!-- Mobile Search Start -->
-    <form @submit.prevent="search" id="search"
+    <form @submit.prevent="search" id="search" role="search" :inert="!searchOpen" :aria-hidden="!searchOpen"
         class="w-full  lg:w-auto fixed inset-0 z-30 py-5 px-4 bg-white transition-all duration-500 origin-top scale-y-0">
         <div class="flex items-center justify-between mb-4">
             <router-link :to="{ name: 'frontend.home' }"
                 class="router-link-active router-link-exact-active flex-shrink-0">
                 <img class="w-28 sm:w-32" :src="setting.theme_logo" alt="logo">
             </router-link>
-            <button type="button">
-                <i @click.prevent="hideTarget('search', 'search-active')"
-                    class="lab-line-circle-cross text-xl text-danger"></i>
+            <button type="button" @click.prevent="hideTarget('search', 'search-active')"
+                :aria-label="$t('button.close')" class="w-11 h-11 flex items-center justify-center">
+                <i class="lab-line-circle-cross text-xl text-danger" aria-hidden="true"></i>
             </button>
         </div>
         <div
             class="w-full h-10 rounded-3xl flex items-center gap-2 px-4 mb-4 border border-gray-100 bg-gray-100 transition-all duration-300 focus-within:border-primary focus-within:bg-white">
             <button class="lab-line-search text-lg flex-shrink-0" :aria-label="$t('label.search')"></button>
-            <input id="searchSomething" v-model="searchProduct" @keyup="searchElement" class="w-full h-full"
+            <input ref="mobileSearchInput" id="searchSomething" v-model="searchProduct" @input="searchElement" class="w-full min-w-0 h-full" :aria-label="$t('label.search')"
                 type="search" :placeholder="$t('label.search') + '...'">
         </div>
         <div class="lg:hidden h-[calc(100vh_-_140px)] rounded-xl overflow-y-auto p-4 bg-gray-100">
             <ul v-if="searchProductLists.length > 0" id="searchProductLists">
                 <li :key="searchProductList.name"
                     class="py-1 hover:px-2 whitespace-nowrap overflow-hidden text-ellipsis rounded-lg transition-all duration-300 hover:bg-white hover:text-primary"
-                    @click.prevent="goSearchProduct(searchProductList.slug)"
-                    v-for="searchProductList in searchProductLists">{{ searchProductList.name }}</li>
+                    v-for="searchProductList in searchProductLists">
+                    <router-link class="block w-full py-2" @click="hideTarget('search', 'search-active')"
+                        :to="{ name: 'frontend.product.details', params: { slug: searchProductList.slug } }">{{ searchProductList.name }}</router-link>
+                </li>
             </ul>
         </div>
     </form>
@@ -424,6 +431,9 @@ export default {
             defaultLanguage: null,
             // Account dropdown open state. Click-driven — see the markup above.
             accountOpen: false,
+            categoryMenuOpen: false,
+            searchOpen: false,
+            searchTimer: null,
             enums: {
                 activityEnum: activityEnum,
                 roleEnum: roleEnum
@@ -665,6 +675,7 @@ export default {
 
     },
     beforeUnmount() {
+        window.clearTimeout(this.searchTimer);
         // Listeners are on document, so they outlive the component unless
         // removed — every navigation would otherwise leak another pair.
         document.removeEventListener('click', this.closeAccountMenu);
@@ -672,6 +683,9 @@ export default {
     },
     methods: {
         closeAccountMenu: function (event) {
+            if (!this.$refs.categoryMenu?.contains(event.target)) {
+                this.categoryMenuOpen = false;
+            }
             if (!this.accountOpen) {
                 return;
             }
@@ -684,13 +698,25 @@ export default {
         onAccountKeydown: function (event) {
             if (event.key === 'Escape') {
                 this.accountOpen = false;
+                this.categoryMenuOpen = false;
+                this.hideTarget('search', 'search-active');
             }
         },
         showTarget: function (id, cClass) {
             targetService.showTarget(id, cClass);
+            if (id === 'search') {
+                this.searchOpen = true;
+                this.$nextTick(() => this.$refs.mobileSearchInput?.focus());
+            }
         },
         hideTarget: function (id, cClass) {
             targetService.hideTarget(id, cClass);
+            if (id === 'search' && this.searchOpen) {
+                this.searchOpen = false;
+                window.clearTimeout(this.searchTimer);
+                this.searchProductLists = [];
+                this.$refs.mobileSearchButton?.focus();
+            }
         },
         textShortener: function (text, number = 30) {
             return appService.textShortener(text, number);
@@ -728,8 +754,9 @@ export default {
             }).catch();
         },
         search: function () {
-            if (typeof this.searchProduct !== "undefined" && this.searchProduct !== "") {
-                this.$router.push({ name: "frontend.product", query: { name: this.searchProduct } });
+            const query = this.searchProduct.trim();
+            if (query) {
+                this.$router.push({ name: "frontend.product", query: { name: query } });
                 this.searchProduct = "";
                 this.hideTarget('search', 'search-active')
             }
@@ -752,15 +779,21 @@ export default {
             this.orderNotificationStatus = false;
         },
         searchElement: function () {
-            if (this.searchProduct && this.searchProduct.length > 2) {
-                let url = `frontend/product`;
-                url = url + appService.requestHandler({ name: this.searchProduct });
+            window.clearTimeout(this.searchTimer);
+            const query = this.searchProduct.trim();
+            this.searchProductLists = [];
+            if (query.length <= 2) return;
+
+            this.searchTimer = window.setTimeout(() => {
+                const url = 'frontend/product' + appService.requestHandler({ name: query });
                 axios.get(url).then((res) => {
-                    this.searchProductLists = res.data.data;
-                }).catch();
-            } else {
-                this.searchProductLists = [];
-            }
+                    // A slower previous response must not replace the results
+                    // for the query the customer is currently typing.
+                    if (this.searchOpen && this.searchProduct.trim() === query) {
+                        this.searchProductLists = res.data.data;
+                    }
+                }).catch(() => {});
+            }, 250);
         },
         goSearchProduct: function (slug) {
             targetService.hideTarget('search', 'search-active');
@@ -768,6 +801,8 @@ export default {
         },
         resetSearch: function(){
             this.searchProduct = "";
+            this.searchProductLists = [];
+            window.clearTimeout(this.searchTimer);
         }
     },
     watch: {
@@ -776,6 +811,7 @@ export default {
             // Navigating away must dismiss the menu, or it stays pinned open
             // over the new page after choosing Log In / Register.
             this.accountOpen = false;
+            this.categoryMenuOpen = false;
         },
     }
 }

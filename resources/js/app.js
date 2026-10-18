@@ -41,14 +41,14 @@ axios.defaults.baseURL = API_URL + '/api';
 axios.interceptors.request.use(
     config => {
         config.headers['x-api-key'] = API_KEY;
-        if (localStorage.getItem('vuex')) {
-            const vuex = JSON.parse(localStorage.getItem('vuex'));
-            const token = vuex.auth.authToken;
-            config.headers['Authorization'] = token ? `Bearer ${token}` : '';
-
-            if (vuex.globalState) {
-                config.headers['x-localization'] = vuex.globalState.lists.language_code;
-            }
+        // Vuex already restores persisted state safely. Reading it directly
+        // also uses the current login and avoids parsing corrupt localStorage
+        // on every request (which previously prevented every API call).
+        const token = store.getters.authToken;
+        config.headers['Authorization'] = token ? `Bearer ${token}` : '';
+        const language = store.state.globalState?.lists?.language_code;
+        if (language) {
+            config.headers['x-localization'] = language;
         }
         return config;
     },

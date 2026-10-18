@@ -1,7 +1,7 @@
 <template>
     <LoadingComponent :props="loading" />
 
-    <footer class="site-footer mobile:hidden">
+    <footer class="site-footer">
         <div class="container">
             <!-- Brand + newsletter band. Splitting these off the link grid is
                  what stops the columns fighting for width — the old layout put
@@ -13,15 +13,15 @@
                 </router-link>
 
                 <form @submit.prevent="saveSubscription" class="w-full max-w-sm">
-                    <label class="footer-heading block">
+                    <label for="footer-newsletter-email" class="footer-heading block">
                         {{ $t('message.subscribe_to_our_newsletter') }}
                     </label>
                     <div class="flex w-full h-12 rounded-full p-1 bg-white/95 ring-1 ring-white/15">
-                        <input type="email" v-model="subscriptionProps.post.email"
+                        <input id="footer-newsletter-email" type="email" autocomplete="email" required v-model="subscriptionProps.post.email"
                             :placeholder="$t('label.your_email_address')"
-                            class="w-full h-full pl-5 pr-2 bg-transparent rounded-l-full text-sm">
-                        <button type="submit"
-                            class="text-sm font-semibold capitalize flex-shrink-0 px-6 h-full rounded-full bg-primary text-white whitespace-nowrap transition-all duration-300 hover:brightness-110">
+                            class="w-full min-w-0 h-full pl-5 pr-2 bg-transparent rounded-l-full text-sm">
+                        <button type="submit" :disabled="loading.isActive"
+                            class="text-sm font-semibold capitalize flex-shrink-0 px-6 h-full rounded-full bg-primary text-white whitespace-nowrap transition-all duration-300 hover:brightness-110 disabled:opacity-60 disabled:cursor-wait">
                             {{ $t('button.subscribe') }}
                         </button>
                     </div>
@@ -121,18 +121,18 @@
         </div>
 
         <div class="border-t border-white/10">
-            <div class="container flex flex-wrap items-center justify-between gap-4 pt-5 pb-24 lg:py-5">
+            <div class="container flex flex-wrap items-center justify-between gap-4 py-5">
                 <p class="text-xs text-white/45">{{ setting.site_copyright }}</p>
 
                 <nav v-if="setting.social_media_facebook || setting.social_media_twitter || setting.social_media_instagram || setting.social_media_youtube"
                     class="flex flex-wrap items-center gap-3">
-                    <a v-if="setting.social_media_facebook" target="_blank" :href="setting.social_media_facebook"
+                    <a v-if="setting.social_media_facebook" target="_blank" rel="noopener noreferrer" :href="setting.social_media_facebook"
                         aria-label="Facebook" class="lab-fill-facebook footer-social"></a>
-                    <a v-if="setting.social_media_twitter" target="_blank" :href="setting.social_media_twitter"
+                    <a v-if="setting.social_media_twitter" target="_blank" rel="noopener noreferrer" :href="setting.social_media_twitter"
                         aria-label="X" class="lab-fill-x footer-social"></a>
-                    <a v-if="setting.social_media_instagram" target="_blank" :href="setting.social_media_instagram"
+                    <a v-if="setting.social_media_instagram" target="_blank" rel="noopener noreferrer" :href="setting.social_media_instagram"
                         aria-label="Instagram" class="lab-fill-instagram footer-social"></a>
-                    <a v-if="setting.social_media_youtube" target="_blank" :href="setting.social_media_youtube"
+                    <a v-if="setting.social_media_youtube" target="_blank" rel="noopener noreferrer" :href="setting.social_media_youtube"
                         aria-label="YouTube" class="lab-fill-youtube footer-social"></a>
                 </nav>
             </div>
@@ -273,7 +273,9 @@ export default {
                     alertService.success(this.$t("message.subscribe"));
                 }).catch((err) => {
                     this.loading.isActive = false;
-                    alertService.error(err.response.data.errors.email[0]);
+                    alertService.error(err.response?.data?.errors?.email?.[0]
+                        || err.response?.data?.message
+                        || this.$t('message.something_went_wrong'));
                 });
             } catch (err) {
                 this.loading.isActive = false;

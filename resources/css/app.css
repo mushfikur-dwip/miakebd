@@ -1823,6 +1823,134 @@ input[type="search"]::-webkit-search-results-decoration { display: none; }
     contain: layout;
 }
 
+/* Storefront styling stays inside the customer shell so dashboard screens
+   keep their own spacing and controls. */
+.storefront-shell {
+    color: #302a30;
+    background: #fffdfb;
+    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+}
+
+.storefront-shell :is(a, button, input, select, textarea):focus-visible {
+    outline: 2px solid rgb(var(--primary));
+    outline-offset: 4px;
+}
+
+.storefront-skip-link {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    z-index: 100;
+    padding: 12px 20px;
+    border-radius: 999px;
+    color: white;
+    background: #1f1f39;
+    transform: translateY(-180%);
+}
+
+.storefront-skip-link:focus { transform: translateY(0); }
+.storefront-header { border-bottom: 1px solid #f0e8e4; }
+.storefront-header-row > * { min-width: 0; }
+.storefront-category-menu { position: static; }
+.storefront-mega-menu { border-top: 1px solid #f0e8e4; }
+.storefront-mega-menu > .container > div { max-height: 70vh; overflow-y: auto; }
+.storefront-mega-menu nav:first-child { flex-wrap: wrap; }
+.storefront-mega-menu nav:first-child > a { flex-shrink: 0; }
+
+.storefront-welcome {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 20px;
+    padding-top: 4px;
+    padding-bottom: 28px;
+}
+
+.storefront-welcome > div { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+
+.storefront-eyebrow {
+    margin-bottom: 8px;
+    color: rgb(var(--primary));
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.5;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+}
+
+.storefront-welcome h1 {
+    color: #33292e;
+    font-size: clamp(28px, 3.4vw, 44px);
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.035em;
+}
+
+.storefront-intro { margin-top: 10px; color: #6f656c; font-size: 14px; line-height: 1.6; white-space: pre-line; }
+.storefront-shop-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    min-height: 44px;
+    padding: 10px 22px;
+    border: 1px solid #ddc4c2;
+    border-radius: 999px;
+    color: #7e4350;
+    background: #fff;
+    font-size: 14px;
+    font-weight: 700;
+    transition: background 0.2s, border-color 0.2s;
+}
+.storefront-shop-link:hover { background: rgb(var(--primary-slate)); border-color: rgb(var(--primary)); }
+.storefront-categories .storefront-eyebrow { margin-bottom: 6px; }
+.storefront-category-card {
+    padding: 8px;
+    border: 1px solid #efe4df;
+    background: #fff;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+.storefront-category-card:hover { border-color: #c18d94; box-shadow: 0 6px 20px #623d4910; }
+.storefront-product-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border: 1px solid #eee6e2;
+    box-shadow: 0 2px 8px #402b3505;
+}
+.storefront-product-info { flex: 1; }
+.storefront-product-actions { margin-top: auto; padding-top: 8px; }
+.storefront-product-rating { min-height: 22px; }
+.storefront-product-card .pi { background-color: #faf7f4; }
+.storefront-benefit { padding: 20px; border: 1px solid #efe4df; border-radius: 18px; background: #fff; }
+.storefront-mobile-nav { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid #eee6e2; }
+.storefront-mobile-nav > :is(a, button) { min-width: 44px; min-height: 44px; justify-content: center; }
+.storefront-shell .footer-heading { color: rgb(255 255 255 / 0.7); }
+.storefront-shell .footer-link { white-space: normal; line-height: 1.5; }
+
+@media (min-width: 1024px) {
+    .storefront-shell { padding-bottom: 0; }
+    .storefront-header-row { flex-wrap: wrap; gap: 0 20px; padding-top: 14px; }
+    .storefront-header .header-nav { order: 10; width: 100%; flex-basis: 100%; margin-top: 12px; border-top: 1px solid #f1eae6; }
+    .storefront-header .header-nav-list { justify-content: flex-start; flex-wrap: wrap; gap: 0 28px; }
+    .storefront-header .header-nav-menu { padding-top: 13px; padding-bottom: 13px; font-size: 14px; }
+    .storefront-header .storefront-desktop-search { flex: 1; width: auto; min-width: 180px; }
+    .storefront-header-row > .relative.group { flex-shrink: 0; }
+    .storefront-welcome { padding-top: 8px; padding-bottom: 30px; }
+}
+
+@media (max-width: 639px) {
+    .storefront-welcome { gap: 16px; padding-bottom: 24px; }
+    .storefront-intro { font-size: 13px; }
+    .storefront-eyebrow { font-size: 10px; letter-spacing: 0.1em; }
+    .storefront-shop-link { min-height: 42px; padding: 9px 18px; font-size: 13px; }
+    .storefront-product-card h3 { font-size: 14px; }
+    .storefront-benefit { padding: 16px 12px; }
+    .storefront-shell .footer-grid { gap: 28px 20px; padding-top: 30px; padding-bottom: 30px; }
+    .storefront-shell .footer-stores { grid-column: 1 / -1; }
+}
+
 /* Honour the OS setting globally, not just for the handful of components that
    remembered to. Near-zero duration rather than `none` so transitionend still
    fires and any JS waiting on it is not left hanging. */

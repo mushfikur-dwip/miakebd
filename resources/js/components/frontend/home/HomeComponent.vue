@@ -1,8 +1,15 @@
 <template>
-    <!-- The home page's main heading, for search engines and screen readers.
-         The page opens on a banner slider, so there is no visible title to
-         promote; the text says exactly what the page is. -->
-    <h1 class="sr-only">Suglow — Authentic Cosmetics &amp; Skincare Online in Bangladesh</h1>
+    <section class="storefront-welcome container" aria-labelledby="storefront-heading">
+        <div>
+            <p class="storefront-eyebrow">{{ setting.site_homepage_label || 'Suglow · Beauty & everyday care' }}</p>
+            <h1 id="storefront-heading">{{ setting.site_homepage_title || 'Find your everyday glow.' }}</h1>
+            <p class="storefront-intro">{{ setting.site_homepage_description || 'Explore skincare, makeup and beauty essentials in Bangladesh.' }}</p>
+        </div>
+        <router-link :to="{ name: 'frontend.product' }" class="storefront-shop-link">
+            {{ $t('label.explore_all_products') }}
+            <i class="lab-line-arrow-right rtl:rotate-180" aria-hidden="true"></i>
+        </router-link>
+    </section>
 
     <SliderComponent />
 
@@ -66,6 +73,11 @@ export default {
         ProductSectionComponent,
         ProductBrandComponent,
         LazyRenderComponent,
+    },
+    computed: {
+        setting() {
+            return this.$store.getters['frontendSetting/lists'];
+        },
     },
 };
 </script>

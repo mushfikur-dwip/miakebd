@@ -41,7 +41,7 @@ export const auth = {
             return state.phone;
         },
         email: function (state) {
-            return state.phone;
+            return state.email;
         },
         authDefaultMenu: function (state) {
             return state.authDefaultMenu;

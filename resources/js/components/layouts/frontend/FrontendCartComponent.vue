@@ -41,10 +41,10 @@
                                     :class="cart.quantity === 1 ? 'cursor-not-allowed' : ''"
                                     aria-label="-" class="lab-fill-circle-minus w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-full text-lg leading-none transition-all duration-300 hover:text-primary"></button>
                                 <input v-on:keypress="onlyNumber($event)" v-on:keyup="quantityUp(index, cart, $event)" v-on:blur="quantityUp(index, cart, $event)"
-                                    type="number" v-model="cart.quantity"
+                                    type="number" min="1" step="1" :value="cart.quantity" :aria-label="$t('label.quantity')"
                                     class="text-center w-full min-w-0 h-8 text-sm font-medium bg-transparent">
                                 <button
-                                    :class="cart.quantity >= cart.stock ? 'cursor-not-allowed' : cart.quantity >= cart.maximum_purchase_quantity ? 'cursor-not-allowed' : ''"
+                                    :class="quantityAtLimit(cart) ? 'cursor-not-allowed' : ''"
                                     @click.prevent="quantityIncrement(index, cart)" type="button"
                                     aria-label="+" class="lab-fill-circle-plus w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-full text-lg leading-none transition-all duration-300 hover:text-primary"></button>
                             </div>
@@ -82,6 +82,7 @@ import targetService from "../../../services/targetService";
 import appService from "../../../services/appService";
 import alertService from "../../../services/alertService";
 import {useCanvas} from "../../../composables/canvas";
+import { normalizeQuantity, quantityAtLimit } from "../../frontend/components/quantityControl";
 
 export default {
     name: "FrontendCartComponent",
@@ -112,6 +113,7 @@ export default {
 
     },
     methods: {
+        quantityAtLimit,
         hideTarget: function (id, cClass) {
             targetService.hideTarget(id, cClass);
         },
@@ -122,44 +124,23 @@ export default {
             return appService.currencyFormat(amount, decimal, currency, position);
         },
         quantityUp: function (id, product, e) {
-            let quantity = e.target.value;
-            if (e.type === "keyup" && quantity === "") {
+            const value = e.target.value;
+            if (e.type === "keyup" && value === "") {
                 return;
             }
-
-            if (quantity === 0) {
-                quantity = 1;
-            }
-            if (quantity > product.stock) {
-                quantity = product.stock
-            }
-            if (quantity > product.maximum_purchase_quantity) {
+            if (Number(product.maximum_purchase_quantity) > 0 && Number(value) > Number(product.maximum_purchase_quantity)) {
                 alertService.error(this.$t('message.purchase_limit_exceeded'));
-                quantity = product.maximum_purchase_quantity
             }
+            const quantity = normalizeQuantity(value, product);
+            e.target.value = quantity;
             this.$store.dispatch('frontendCart/quantity', { id: id, status: quantity }).then().catch();
         },
         quantityIncrement: function (id, product) {
-            let quantity = product.quantity;
-            quantity++;
-            if (quantity <= 0) {
-                quantity = 1;
-            }
-
-            if (quantity > product.stock) {
-                quantity--;
-            }
-            if (quantity > product.maximum_purchase_quantity) {
-                quantity--;
-            }
+            const quantity = normalizeQuantity(normalizeQuantity(product.quantity) + 1, product);
             this.$store.dispatch('frontendCart/quantity', { id: id, status: quantity }).then().catch();
         },
         quantityDecrement: function (id, product) {
-            let quantity = product.quantity;
-            quantity--;
-            if (quantity <= 0) {
-                quantity = 1;
-            }
+            const quantity = normalizeQuantity(normalizeQuantity(product.quantity) - 1, product);
             this.$store.dispatch('frontendCart/quantity', { id: id, status: quantity }).then().catch();
         },
         // The coupon is re-quoted for the smaller cart by the store (see

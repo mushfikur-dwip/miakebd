@@ -32,6 +32,10 @@ class PosOrderRequest extends FormRequest
      */
     public function rules(): array
     {
+        // Form submissions encode this as a string; compare the numeric value
+        // so they receive the same cash/reference checks as JSON requests.
+        $paymentMethod = (int) $this->input('pos_payment_method');
+
         return [
             'customer_id'        => ['required', 'numeric'],
             // The employee the sale is credited to. Optional, so API clients that
@@ -50,9 +54,18 @@ class PosOrderRequest extends FormRequest
             'order_type'         => ['required', 'numeric'],
             'source'             => ['required', 'numeric'],
             'products'           => ['required', 'json', new ValidJsonOrder],
-            'pos_payment_method' => ['required', 'numeric'],
-            'pos_payment_note'   => request('pos_payment_method') === PosPaymentMethod::CARD || request('pos_payment_method') === PosPaymentMethod::MOBILE_BANKING || request('pos_payment_method') === PosPaymentMethod::OTHER ? (request('pos_payment_method') === PosPaymentMethod::CARD ? ['required', 'numeric', 'min_digits:4', 'max_digits:4'] : ['required', 'string']) : ['nullable', 'string'],
-            'pos_received_amount' => request('pos_payment_method') === PosPaymentMethod::CASH ? ['required', 'numeric', 'gte:total', 'between:0,999999999999'] : ['nullable', 'numeric'],
+            'pos_payment_method' => ['required', 'integer', Rule::in([
+                PosPaymentMethod::CASH, PosPaymentMethod::CARD,
+                PosPaymentMethod::MOBILE_BANKING, PosPaymentMethod::OTHER,
+            ])],
+            'pos_payment_note' => $paymentMethod === PosPaymentMethod::CARD
+                ? ['required', 'numeric', 'min_digits:4', 'max_digits:4']
+                : (in_array($paymentMethod, [PosPaymentMethod::MOBILE_BANKING, PosPaymentMethod::OTHER], true)
+                    ? ['required', 'string']
+                    : ['nullable', 'string']),
+            'pos_received_amount' => $paymentMethod === PosPaymentMethod::CASH
+                ? ['required', 'numeric', 'gte:total', 'between:0,999999999999']
+                : ['nullable', 'numeric'],
         ];
     }
     public function messages()

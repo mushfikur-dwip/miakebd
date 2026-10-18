@@ -2,18 +2,18 @@
     <!-- Cards after the first row fade up as they scroll into view. The first
          row is left alone: it is what the shopper sees on arrival, and hiding
          it for an animation would only delay the page's largest paint. -->
-    <div v-if="products.length > 0" v-for="(product, index) in products" :key="product.id"
+    <article v-for="(product, index) in products" :key="product.id"
         v-reveal="index >= 4 ? (index % 4) * 70 : false"
-        class="p-2 miron contain-layout rounded-2xl bg-white shadow-card transition-[transform,box-shadow] duration-300 sm:hover:shadow-hover sm:hover:-translate-y-1 group">
+        class="storefront-product-card p-2 miron contain-layout rounded-2xl bg-white shadow-card transition-[transform,box-shadow] duration-300 sm:hover:shadow-hover sm:hover:-translate-y-1 group">
         <div class="relative overflow-hidden rounded-xl isolate card-shine">
-            <label
+            <span
                 class="capitalize text-xs font-semibold rounded-xl py-1 px-2 shadow-badge absolute top-3 left-3 z-10 bg-secondary text-white"
-                v-if="product.is_offer && product.flash_sale">{{ $t('label.flash_sale') }}</label>
+                v-if="product.is_offer && product.flash_sale">{{ $t('label.flash_sale') }}</span>
 
-            <label v-if="discountPercent(product) > 0"
-                class="text-xs font-bold rounded-full py-0.5 px-2 shadow-badge absolute bottom-3 left-3 z-10 bg-shopperz-red text-white">
+            <span v-if="discountPercent(product) > 0"
+                class="text-xs font-bold rounded-full py-1 px-2 shadow-badge absolute bottom-3 left-3 z-10 bg-primary text-white">
                 -{{ discountPercent(product) }}%
-            </label>
+            </span>
 
             <span v-if="isStockOut(product)"
                 class="text-[11px] font-bold uppercase tracking-wide rounded-full py-0.5 px-2 absolute bottom-3 right-3 z-10 bg-white/90 text-heading">
@@ -23,7 +23,7 @@
             <button type="button" @click.prevent="wishlist(product, product.wishlist = !product.wishlist)"
                 :class="[product.wishlist ? 'lab-fill-heart text-primary' : 'lab-line-heart', popped === product.id ? 'heart-pop' : '']"
                 :aria-label="$t('button.favorite')" :aria-pressed="!!product.wishlist"
-                class="w-7 h-7 leading-7 rounded-full text-center text-base shadow-badge absolute top-3 right-3 z-10 bg-white transition-all duration-300 hover:scale-110 active:scale-95">
+                class="w-10 h-10 leading-10 rounded-full text-center text-base shadow-badge absolute top-2 right-2 z-10 bg-white transition-all duration-300 hover:scale-110 active:scale-95">
             </button>
 
             <router-link class="overflow-hidden rounded-xl w-full"
@@ -39,22 +39,21 @@
             </router-link>
         </div>
 
-        <router-link class="block" :to="{ name: 'frontend.product.details', params: { slug: product.slug } }">
+        <router-link class="storefront-product-info block" :to="{ name: 'frontend.product.details', params: { slug: product.slug } }">
             <div class="px-1 sm:px-0 pt-4 pb-2">
                 <h3 :title="product.name" class="capitalize text-base font-semibold leading-snug text-heading line-clamp-2 min-h-[2.75rem] transition-colors duration-300 hover:text-primary">
                     {{ product.name }}
                 </h3>
 
-                <div class="flex flex-wrap items-center gap-2 mb-2">
+                <div class="storefront-product-rating flex flex-wrap items-center gap-2 mb-2" v-if="product.rating_star_count > 0">
                     <div class="flex items-center gap-1">
                         <starRating border-color="#FFBC1F" :rounded-corners="true" :padding="2.5" :border-width="2.5"
                             :star-size="9" class="mt-[2px]" inactive-color="#FFFFFF" active-color="#FFBC1F"
                             :round-start-rating="false" :show-rating="false" :read-only="true" :max-rating="5"
-                            :rating="(product.rating_star / product.rating_star_count)" />
+                            :rating="ratingAverage(product)" />
                     </div>
                     <div v-if="product.rating_star_count > 0" class="flex items-center gap-1 mt-[5px]">
-                        <span class="text-xs font-medium whitespace-nowrap text-text">{{ (product.rating_star /
-                            product.rating_star_count).toFixed(1) }}</span>
+                        <span class="text-xs font-medium whitespace-nowrap text-text">{{ ratingAverage(product).toFixed(1) }}</span>
                         <span class="text-xs font-medium whitespace-nowrap text-text hover:text-primary">({{
                             product.rating_star_count }} {{ product.rating_star_count > 1 ? $t('label.reviews') :
                                 $t('label.review') }})</span>
@@ -75,7 +74,7 @@
             </div>
         </router-link>
 
-        <div class="px-1 sm:px-0 pb-2">
+        <div class="storefront-product-actions px-1 sm:px-0 pb-2">
             <!-- Out of stock: said on the card, not discovered at the last step
                  of checkout when the order is refused. -->
             <button v-if="isStockOut(product)" type="button" disabled
@@ -107,7 +106,7 @@
                 </template>
             </button>
         </div>
-    </div>
+    </article>
 </template>
 
 <script>
@@ -124,7 +123,7 @@ export default {
         ProductImage
     },
     props: {
-        "products": "object",
+        products: { type: Array, default: () => [] },
     },
     data() {
         return {
@@ -135,6 +134,11 @@ export default {
         }
     },
     methods: {
+        ratingAverage(product) {
+            const count = Number(product.rating_star_count);
+            const average = count > 0 ? Number(product.rating_star) / count : 0;
+            return Number.isFinite(average) ? Math.min(5, Math.max(0, average)) : 0;
+        },
         discountPercent: function (product) {
             const price = parseFloat(product.flat_price);
             const discounted = parseFloat(product.flat_discounted_price);

@@ -34,6 +34,15 @@ function clampQuantity(line, value) {
     return quantity;
 }
 
+function clearWallet(context) {
+    if (context.state.walletDiscount > 0) {
+        context.commit('walletDiscount', 0);
+        context.commit('appliedWalletAmount', 0);
+        context.commit('subtotal');
+        alertService.warning(i18n.global.t('message.wallet_removed_cart_changed'));
+    }
+}
+
 // Only the newest coupon re-quote may land; an older one answering late would
 // otherwise put back a discount for a cart that has since changed.
 let couponQuote = 0;
@@ -110,29 +119,23 @@ export const frontendCart = {
     },
     actions: {
         listChecker: function (context) {
-            return new Promise((resolve, reject) => {
-                if (context.state.lists.length > 0) {
-                    context.commit('isList', true);
-                    resolve({ status: true });
-                } else {
-                    context.commit('isList', false);
-                    resolve({ status: false });
-                }
-                reject({
-                    message: "no data found",
-                    status: false
-                });
-            });
+            const status = context.state.lists.length > 0;
+            context.commit('isList', status);
+            return Promise.resolve({ status });
         },
         lists: function (context, payload) {
             return new Promise((resolve, reject) => {
                 let changed = false;
-                if (Object.keys(payload).length > 0) {
+                if (payload && Object.keys(payload).length > 0) {
                     let isNew = false;
                     let productMatch = false;
                     // A quantity typed on the product page arrives as text, and
                     // `1 + "2"` merged into an existing line as "12".
-                    payload = { ...payload, quantity: parseInt(payload.quantity, 10) || 1 };
+                    payload = { ...payload, quantity: Math.max(1, parseInt(payload.quantity, 10) || 1) };
+                    if (payload.stock !== null && payload.stock !== undefined && Number(payload.stock) <= 0) {
+                        reject({ message: "stockOut", status: false });
+                        return;
+                    }
                     if (context.state.lists.length === 0) {
                         isNew = true;
                     } else {
@@ -159,21 +162,14 @@ export const frontendCart = {
                                 && listSource === payloadSource
                             ) {
                                 productMatch = true;
-                                if ((payload.quantity + list.quantity) <= list.stock) {
-                                    if ((payload.quantity + list.quantity) <= list.maximum_purchase_quantity) {
-                                        context.state.lists[listKey].quantity += payload.quantity;
-                                        changed = true;
-                                    } else {
-                                        reject({
-                                            message: "maximum_quantity",
-                                            status: false
-                                        });
-                                    }
+                                const quantity = payload.quantity + Math.max(1, parseInt(list.quantity, 10) || 1);
+                                if (Number(list.stock) > 0 && quantity > Number(list.stock)) {
+                                    reject({ message: "stockOut", status: false });
+                                } else if (Number(list.maximum_purchase_quantity) > 0 && quantity > Number(list.maximum_purchase_quantity)) {
+                                    reject({ message: "maximum_quantity", status: false });
                                 } else {
-                                    reject({
-                                        message: "stockOut",
-                                        status: false
-                                    });
+                                    context.state.lists[listKey].quantity = quantity;
+                                    changed = true;
                                 }
                             }
                         });
@@ -263,11 +259,11 @@ export const frontendCart = {
          * longer applies (e.g. the cart fell under its minimum order).
          */
         linesChanged: function (context) {
-            if (context.state.walletDiscount > 0) {
-                context.commit('walletDiscount', 0);
-                context.commit('appliedWalletAmount', 0);
-                context.commit("subtotal");
-                alertService.warning(i18n.global.t('message.wallet_removed_cart_changed'));
+            clearWallet(context);
+            if (context.state.lists.length === 0) {
+                context.commit('coupon', {});
+                context.commit('subtotal');
+                return Promise.resolve();
             }
             if (Object.keys(context.state.coupon).length > 0) {
                 return context.dispatch('requoteCoupon');
@@ -288,12 +284,16 @@ export const frontendCart = {
                 if (ticket !== couponQuote || Object.keys(context.state.coupon).length === 0) {
                     return;
                 }
+                if (Number(context.state.discount) !== Number(res.data.data.convert_discount)) {
+                    clearWallet(context);
+                }
                 context.commit("coupon", res.data.data);
                 context.commit("subtotal");
             }).catch((err) => {
                 if (ticket !== couponQuote) {
                     return;
                 }
+                clearWallet(context);
                 context.commit("coupon", {});
                 context.commit("subtotal");
                 const reason = err && err.response && err.response.data && err.response.data.message;
@@ -301,6 +301,7 @@ export const frontendCart = {
             });
         },
         coupon: function (context, payload) {
+            clearWallet(context);
             context.commit("coupon", payload);
             context.commit("subtotal");
         },
@@ -313,6 +314,7 @@ export const frontendCart = {
             context.commit("subtotal");
         },
         destroyCoupon: function (context) {
+            clearWallet(context);
             context.commit('coupon', {});
             context.commit("subtotal");
         },
@@ -353,20 +355,28 @@ export const frontendCart = {
             context.commit("subtotal");
         },
         updateOrderType: function (context, payload) {
+            const before = context.state.total;
             context.commit('updateOrderType', payload);
             context.commit("shippingCharge", {
                 setting: context.rootState.frontendSetting.lists,
                 area: context.rootState.frontendOrderArea.lists
             });
             context.commit("subtotal");
+            if (context.state.total !== before) {
+                clearWallet(context);
+            }
         },
         shippingAddress: function (context, payload) {
+            const before = context.state.total;
             context.commit('shippingAddress', payload);
             context.commit("shippingCharge", {
                 setting: context.rootState.frontendSetting.lists,
                 area: context.rootState.frontendOrderArea.lists
             });
             context.commit("subtotal");
+            if (context.state.total !== before) {
+                clearWallet(context);
+            }
         },
         billingAddress: function (context, payload) {
             context.commit('billingAddress', payload);
@@ -391,6 +401,7 @@ export const frontendCart = {
                 let total = 0;
                 forEach(state.lists, (list, listKey) => {
                     state.lists[listKey].subtotal = state.lists[listKey].price * state.lists[listKey].quantity;
+                    state.lists[listKey].total_price = state.lists[listKey].subtotal;
                     // `discount` is NOT subtracted: `price` is already the offer
                     // price, so taking it off again discounted offer items twice
                     // (and by a raw percentage when added from a listing). The
@@ -404,6 +415,7 @@ export const frontendCart = {
             } else {
                 state.subtotal = 0;
                 state.total = 0;
+                return;
             }
 
             if (state.shippingCharge > 0) {
@@ -426,7 +438,7 @@ export const frontendCart = {
 
             let quantity = payload.status;
             if (payload.status === "increment") {
-                quantity = line.quantity + 1;
+                quantity = Number(line.quantity) + 1;
             } else if (payload.status === "decrement") {
                 quantity = line.quantity - 1;
             }
@@ -438,6 +450,8 @@ export const frontendCart = {
             state.lists.splice(payload.id, 1);
         },
         coupon: function (state, payload) {
+            // Applying/removing a coupon invalidates any earlier async quote.
+            ++couponQuote;
             state.coupon = payload;
             if (Object.keys(payload).length > 0) {
                 state.discount = payload.convert_discount;
@@ -481,7 +495,8 @@ export const frontendCart = {
         taxCalculation: function (state) {
             let stateTotalTax = 0;
             forEach(state.lists, (list, listKey) => {
-                if (list.taxes.length > 0) {
+                state.lists[listKey].total_tax = 0;
+                if (Array.isArray(list.taxes) && list.taxes.length > 0) {
                     let taxes = [];
                     let total_tax = 0;
                     forEach(list.taxes, (tax, taxKey) => {
@@ -505,13 +520,14 @@ export const frontendCart = {
             state.totalTax = stateTotalTax;
         },
         shippingCharge: function (state, payload) {
-            if (state.orderType === orderTypeEnum.DELIVERY) {
+            state.shippingCharge = 0;
+            if (state.lists.length > 0 && state.orderType === orderTypeEnum.DELIVERY) {
                 if (payload.setting.shipping_setup_method === shippingMethodEnum.FLAT_RATE_WISE) {
                     state.shippingCharge = parseFloat(payload.setting.shipping_setup_flat_rate_wise_cost);
                 } else if (payload.setting.shipping_setup_method === shippingMethodEnum.PRODUCT_WISE) {
                     let totalShippingCost = 0;
                     forEach(state.lists, (list, listKey) => {
-                        if (list.shipping.shipping_type === ShippingTypeEnum.FLAT_RATE) {
+                        if (list.shipping?.shipping_type === ShippingTypeEnum.FLAT_RATE) {
                             if (list.shipping.is_product_quantity_multiply === AskEnum.YES) {
                                 totalShippingCost += (parseFloat(list.shipping.shipping_cost) * list.quantity);
                             } else {
@@ -521,6 +537,7 @@ export const frontendCart = {
                     });
                     state.shippingCharge = totalShippingCost;
                 } else if (payload.setting.shipping_setup_method === shippingMethodEnum.AREA_WISE) {
+                    state.shippingCharge = parseFloat(payload.setting.shipping_setup_area_wise_default_cost) || 0;
                     if (Object.keys(state.shippingAddress).length > 0) {
                         let status = false;
                         forEach(payload.area, (list, listKey) => {
@@ -543,6 +560,8 @@ export const frontendCart = {
             state.isList = payload;
         },
         resetCart: function (state) {
+            ++couponQuote;
+            state.isList = false;
             state.appliedWalletAmount = 0;
             state.lists = [];
             state.subtotal = 0;

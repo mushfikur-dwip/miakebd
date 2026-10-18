@@ -9,7 +9,8 @@
          Previous/Next pagination, the footer's bottom row — was rendered
          underneath the bar and the floating cart button. lg:pb-0 because the
          bar is `lg:hidden`. -->
-    <div v-if="theme === 'frontend'" class="pb-[84px] lg:pb-0">
+    <div v-if="theme === 'frontend'" class="storefront-shell pb-[84px] lg:pb-0">
+        <a class="storefront-skip-link" href="#main">Skip to content</a>
         <!-- Offer Banner for Mobile -->
         <div v-if="setting.site_offer_banner_text" class="lg:hidden w-full bg-[rgb(232,194,179)] text-black py-[0.25rem] px-4 text-center animate-slideDown">
             <p class="text-sm font-medium">{{ setting.site_offer_banner_text }}</p>
@@ -22,7 +23,7 @@
              top of the screen and was then shoved down by the content - a 0.34
              layout shift on the desktop home page. Starting it below the fold
              keeps that movement off screen. -->
-        <main id="main" class="sm:min-h-screen">
+        <main id="main" tabindex="-1" class="sm:min-h-screen">
             <router-view></router-view>
         </main>
         <FrontendMobileSideBarComponent />

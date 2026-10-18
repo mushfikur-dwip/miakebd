@@ -46,6 +46,9 @@ class SiteRequest extends FormRequest
             'site_non_purchase_product_maximum_quantity'  => ['required', 'numeric'],
             'site_is_return_product_price_add_to_credit' => ['required', 'numeric'],
             'site_offer_banner_text'                      => ['nullable', 'string', 'max:500'],
+            'site_homepage_label'                         => ['nullable', 'string', 'max:160'],
+            'site_homepage_title'                         => ['nullable', 'string', 'max:255'],
+            'site_homepage_description'                   => ['nullable', 'string', 'max:1000'],
             // Rendered into an href in the site header - see SafeLink.
             'site_community_link'                         => ['nullable', 'string', 'max:190', new SafeLink],
             // Shown above the checkout form. Bangla runs ~3 bytes per character

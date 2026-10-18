@@ -188,7 +188,7 @@ Route::prefix('auth')->middleware(['installed', 'apiKey', 'localization'])->name
     });
 
     Route::post('/logout', [LoginController::class, 'logout'])->middleware(['auth:sanctum', 'throttle:60,1']);
-    Route::post('/deactivate', [DeactivateController::class, 'deactivate'])->middleware(['auth:sanctum', 'throttle:60,1']);
+    Route::post('/deactivate', [DeactivateController::class, 'deleteAccount'])->middleware(['auth:sanctum', 'throttle:60,1']);
 
     Route::post('/authcheck', function () {
         if (Auth::check()) {

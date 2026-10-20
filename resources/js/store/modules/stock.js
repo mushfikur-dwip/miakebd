@@ -72,6 +72,18 @@ export const stock = {
                 });
             });
         },
+        // Force total correction: the counted figure becomes the stock, lower
+        // included. Behind the branch PIN, so the caller shows the refusal
+        // (wrong PIN 422, locked out 429) itself.
+        forceTotal: function (context, payload) {
+            return new Promise((resolve, reject) => {
+                axios.post('admin/stock/force-total', payload).then((res) => {
+                    resolve(res);
+                }).catch((err) => {
+                    reject(err);
+                });
+            });
+        },
         // The "stock cannot be zero" switch. Reading it is part of loading the
         // page; changing it needs the branch PIN, so the caller handles the
         // refusal (wrong PIN 422, locked out 429) itself.

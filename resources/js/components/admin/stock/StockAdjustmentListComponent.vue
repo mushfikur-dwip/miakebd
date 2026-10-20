@@ -145,8 +145,10 @@ export default {
             if (type === stockAdjustmentTypeEnum.REMOVE) {
                 return this.$t('label.remove_stock');
             }
+            // Setting a branch to a counted figure - today that is the stock
+            // edit's "Force total correction", behind the branch PIN.
             if (type === stockAdjustmentTypeEnum.RECALCULATE) {
-                return this.$t('label.recalculate_stock');
+                return this.$t('label.force_total_correction');
             }
             return this.$t('label.transfer_stock');
         },

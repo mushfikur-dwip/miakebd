@@ -8,6 +8,7 @@ use App\Services\StockService;
 use Maatwebsite\Excel\Facades\Excel;
 use App\Http\Resources\StockResource;
 use App\Http\Requests\PaginateRequest;
+use App\Http\Requests\StockForceTotalRequest;
 use App\Http\Requests\StockItemUpdateRequest;
 use App\Http\Requests\StockSetupRequest;
 use App\Services\StockAdjustmentService;
@@ -39,6 +40,9 @@ class StockController extends AdminController implements HasMiddleware
             new Middleware('permission:stock', only: ['export']),
             new Middleware('permission:stock', only: ['itemQuantity']),
             new Middleware('permission:stock', only: ['updateItem']),
+            // Can take stock away, so it needs the branch PIN on top (see
+            // StockAdjustmentService::forceTotal).
+            new Middleware('permission:stock', only: ['forceTotal']),
             // The switch that decides whether the shop may sell what it does
             // not have. Reading it is part of the page; changing it needs the
             // branch PIN as well (see StockSetupService).
@@ -109,6 +113,23 @@ class StockController extends AdminController implements HasMiddleware
             $this->stockAdjustmentService->updateItemStock($request);
 
             return response(['status' => true]);
+        } catch (Exception $exception) {
+            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+        }
+    }
+
+    /**
+     * Force total correction: what was counted on the shelf becomes the stock
+     * of each branch named, lower included. Wrong PIN 422, locked out 429.
+     */
+    public function forceTotal(StockForceTotalRequest $request)
+    {
+        try {
+            $this->stockAdjustmentService->forceTotal($request);
+
+            return response(['status' => true]);
+        } catch (CashException $exception) {
+            return response(['status' => false, 'message' => $exception->getMessage()], $exception->status());
         } catch (Exception $exception) {
             return response(['status' => false, 'message' => $exception->getMessage()], 422);
         }

@@ -111,7 +111,7 @@
 
 <script>
 
-import starRating from "vue-star-rating";
+import { defineAsyncComponent } from "vue";
 import router from "../../../router";
 import alertService from "../../../services/alertService";
 import pixelService from "../../../services/pixelService";
@@ -119,7 +119,10 @@ import ProductImage from "./ProductImage";
 export default {
     name: "ProductListComponent",
     components: {
-        starRating,
+        // vue-star-rating is a 56 kB webpack build (~11 kB gzip) that was in
+        // the bundle every visitor waits for before the first paint, for a row
+        // only reviewed products show. It loads when the first such card does.
+        starRating: defineAsyncComponent(() => import("vue-star-rating")),
         ProductImage
     },
     props: {

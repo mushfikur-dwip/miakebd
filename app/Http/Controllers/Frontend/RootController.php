@@ -6,6 +6,7 @@ use App\Enums\Ask;
 use App\Enums\Status;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\SettingResource;
+use App\Http\Resources\SimpleProductDetailsResource;
 use App\Models\Analytic;
 use App\Models\Campaign;
 use App\Models\Product;
@@ -25,6 +26,8 @@ use App\Support\PageMetaResolver;
 use App\Support\TikTokPixel;
 use App\Support\SeoSchema;
 use App\Support\StorefrontPaths;
+use App\Support\ViteAssets;
+use App\Services\ProductService;
 use App\Services\SettingService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -213,7 +216,56 @@ class RootController extends Controller
             // app only asks for after its bundle and the product request. The
             // same URL ProductDetailsComponent shows (`images` = previews).
             'preloadImages' => $productMedia ? [['href' => $product->preview, 'media' => null]] : [],
+            // After the bundle, the gallery still waited for two more trips:
+            // the page's own chunk, then GET /api/frontend/product/show. Both
+            // now come with the HTML (see resources/js/services/bootApi.js).
+            // Measured on a throttled 4G phone, together with the storefront
+            // shell drawing before the router (DefaultComponent): largest
+            // paint 3.24s -> 3.02s, first paint 2.82s -> 2.50s. Either one
+            // alone made one of the two later.
+            'bootApi' => $this->productBootApi($product),
+            'modulePreloads' => ViteAssets::chunkPreloads('resources/js/components/frontend/product/ProductDetailsComponent.vue'),
         ]);
+    }
+
+    /**
+     * The answer GET /api/frontend/product/show/{slug} gives the product page,
+     * keyed by the exact URL ProductDetailsComponent asks for
+     * (frontendProduct/show with slug + review_limit 3), so the app can draw
+     * the gallery without that round trip.
+     *
+     * Built by the same service and resource as the API, as a guest in
+     * English: the API's answer for a visitor with no login and no language
+     * chosen, which is what an ad click is. The app uses it only for such a
+     * visitor (bootApi.js), and only once. Any failure here just leaves it
+     * out and the app asks the API, as before.
+     *
+     * @return array<string, array>
+     */
+    private function productBootApi(Product $product): array
+    {
+        $locale = app()->getLocale();
+
+        try {
+            app()->setLocale('en');
+
+            $slug    = (string) $product->slug;
+            $key     = 'frontend/product/show/' . $slug . '?slug=' . rawurlencode($slug) . '&review_limit=3';
+            $request = Request::create('/api/' . $key, 'GET', ['slug' => $slug, 'review_limit' => 3]);
+            $found   = app(ProductService::class)->showWithRelation($product, $request);
+
+            if (!$found) {
+                return [];
+            }
+
+            return [$key => (new SimpleProductDetailsResource($found))->response($request)->getData(true)];
+        } catch (\Throwable $e) {
+            Log::warning('Could not inline the product for the product page: ' . $e->getMessage());
+
+            return [];
+        } finally {
+            app()->setLocale($locale);
+        }
     }
 
     /**

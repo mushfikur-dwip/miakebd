@@ -317,6 +317,15 @@
          the structured data above uses them: this sits inside a <script>. --}}
     <script>window.__BOOT_SETTING__ = {!! json_encode($bootSetting ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!};</script>
 
+    {{-- API answers the page's first screen needs (today: the product, on a
+         product page), keyed by the URL the app requests them under, so the
+         app draws them without another round trip. Used once, by a guest in
+         English only - see resources/js/services/bootApi.js and
+         RootController::productBootApi(). Same HEX flags as above. --}}
+    @if (!empty($bootApi))
+        <script>window.__BOOT_API__ = {!! json_encode(['locale' => 'en', 'responses' => $bootApi], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!};</script>
+    @endif
+
     {{-- ==================== META PIXEL ====================
          Meta's base code, with one change: fbevents.js is fetched once the
          page has finished loading (or after 3.5s, whichever is first), not
@@ -407,6 +416,13 @@
     {{-- ==================== END TIKTOK PIXEL ==================== --}}
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+
+    {{-- The page's own chunk (the product page's), fetched with the bundle
+         rather than after it has run. After @vite so the bundle keeps its
+         place in the queue. See App\Support\ViteAssets::chunkPreloads(). --}}
+    @foreach ($modulePreloads ?? [] as $href)
+        <link rel="modulepreload" href="{{ $href }}">
+    @endforeach
 
     @if (!blank($analytics))
         @foreach ($analytics as $analytic)

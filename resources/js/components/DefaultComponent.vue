@@ -84,7 +84,7 @@ export default {
     },
     data() {
         return {
-            theme: "loading",
+            theme: this.initialTheme(),
         }
     },
     beforeMount() {
@@ -119,6 +119,24 @@ export default {
         },
     },
     methods: {
+        /**
+         * The storefront's header and footer are the same on every shop page,
+         * so on a shop address they are drawn as soon as the app starts. The
+         * theme used to wait for the router's first navigation, which on a
+         * product, category or brand page waits for that page's own chunk to
+         * download: a 4G phone saw a blank screen for that whole extra trip.
+         * The page itself still appears where <router-view> is once its chunk
+         * arrives; `main` is min-h-screen, so the footer stays below the fold.
+         * Admin addresses (and anything not marked isFrontend) still wait.
+         */
+        initialTheme: function () {
+            try {
+                const { pathname, search, hash } = window.location;
+                return this.$router.resolve(pathname + search + hash).meta.isFrontend === true ? "frontend" : "loading";
+            } catch (e) {
+                return "loading";
+            }
+        },
         displayModeDefine: function () {
             const attributes = {
                 dir: "ltr",

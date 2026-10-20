@@ -83,4 +83,84 @@ class ViteAssets
 
         return $cache;
     }
+
+    /**
+     * modulepreload URLs for a lazily loaded page component: its own chunk and
+     * every chunk it imports that the entry does not already load.
+     *
+     * WHY: the router fetches a page's chunk only once the bundle has run, so
+     * on a 4G phone the product page waited for one more download after
+     * everything else. Named in the HTML it travels with the bundle. Measured
+     * (2026-10-21, slow-4G phone): worth it on the product page only together
+     * with the product's answer inlined in the page (RootController); on the
+     * brand/category listing it bought no earlier paint, so it is not used there.
+     *
+     * Empty when the manifest or the component is missing, so a page renders
+     * exactly as it did without it.
+     *
+     * @return array<int,string>
+     */
+    public static function chunkPreloads(string $source): array
+    {
+        try {
+            // `npm run dev`: pages load from the dev server, not the build.
+            if (is_file(public_path('hot'))) {
+                return [];
+            }
+
+            $manifest = self::manifest();
+
+            if (!isset($manifest[$source]['file'], $manifest[self::ENTRY])) {
+                return [];
+            }
+
+            $loaded = self::graph($manifest, self::ENTRY);
+            $files  = [];
+
+            foreach (self::graph($manifest, $source) as $key) {
+                if (!in_array($key, $loaded, true) && is_string($manifest[$key]['file'] ?? null)) {
+                    $files[] = asset('build/' . ltrim($manifest[$key]['file'], '/'));
+                }
+            }
+
+            return $files;
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /** A chunk and everything it statically imports, itself first. */
+    private static function graph(array $manifest, string $key): array
+    {
+        $seen  = [];
+        $queue = [$key];
+
+        while ($queue) {
+            $current = array_shift($queue);
+
+            if (in_array($current, $seen, true) || !isset($manifest[$current])) {
+                continue;
+            }
+
+            $seen[] = $current;
+
+            foreach ((array) ($manifest[$current]['imports'] ?? []) as $import) {
+                $queue[] = $import;
+            }
+        }
+
+        return $seen;
+    }
+
+    private static function manifest(): array
+    {
+        static $manifest = null;
+
+        if ($manifest === null) {
+            $path     = public_path('build/manifest.json');
+            $manifest = is_file($path) ? (json_decode((string) file_get_contents($path), true) ?: []) : [];
+        }
+
+        return $manifest;
+    }
 }

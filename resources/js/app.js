@@ -6,15 +6,15 @@ import axios from 'axios';
 import i18n from "./i18n.js";
 import Toast from "vue-toastification";
 import "vue-toastification/dist/index.css";
-import VueSimpleAlert from "vue3-simple-alert";
-import VueNextSelect from 'vue-next-select';
-import 'vue-next-select/dist/index.css';
 import ENV from './config/env.js';
+import { takeBootResponse, bootAdapter } from './services/bootApi.js';
 // The shop's typeface and icon set. Public Sans and Font Awesome are admin-only
 // and now load with the admin panel - see adminAssets.js.
 import "../../public/themes/default/fonts/urbanist/urbanist.css";
 import "../../public/themes/default/fonts/iconly/iconly.css";
-import 'sweetalert2/dist/sweetalert2.min.css';
+// sweetalert2 (the confirmation dialogs) is loaded on first use - see
+// confirmDialog in services/appService.js. Nothing used the globals that
+// app.use(VueSimpleAlert) installed.
 import { createHead } from '@vueuse/head';
 import reveal from './directives/reveal.js';
 const head = createHead();
@@ -50,6 +50,12 @@ axios.interceptors.request.use(
         if (language) {
             config.headers['x-localization'] = language;
         }
+        // An answer the server already put in the page (the product, on a
+        // product page) - see services/bootApi.js.
+        const boot = takeBootResponse(config, { boot: window.__BOOT_API__, guest: !token, language });
+        if (boot) {
+            config.adapter = bootAdapter(boot);
+        }
         return config;
     },
     error => Promise.reject(error),
@@ -78,10 +84,15 @@ axios.interceptors.response.use(
 );
 
 const app = createApp(DefaultComponent);
-app.component('vue-select', VueNextSelect)
+// <vue-select> is on admin screens and one account page, none of them a first
+// screen, so it and its stylesheet load when the first one renders instead of
+// with the bundle every storefront visitor waits for.
+app.component('vue-select', defineAsyncComponent(() =>
+    Promise.all([import('vue-next-select'), import('vue-next-select/dist/index.css')])
+        .then(([module]) => module.default)
+))
 app.use(router)
 app.use(store)
-app.use(VueSimpleAlert)
 // app.use(VueApexCharts) registered <apexchart> eagerly, which pulled the whole
 // 704 kB chart library into the bundle every storefront visitor downloads.
 // Only the three admin dashboard widgets use it, so it now loads on demand.

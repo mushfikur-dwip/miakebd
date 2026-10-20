@@ -58,7 +58,11 @@ export default {
         }
     },
     mounted() {
-        this.currentRoute = this.$route.path;
+        // The shop's chrome now mounts before the router's first navigation
+        // has finished (see DefaultComponent::initialTheme), when $route is
+        // still the router's blank start location ("/"). The address bar
+        // already says where we are; the $route watcher takes over from here.
+        this.currentRoute = this.$route.matched.length ? this.$route.path : window.location.pathname;
     },
     methods: {
         checkIsPathAndRoutePathSame(path) {

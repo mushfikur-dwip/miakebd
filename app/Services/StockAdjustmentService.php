@@ -6,12 +6,14 @@ use App\Enums\Status;
 use App\Enums\StockAdjustmentType;
 use App\Http\Requests\PaginateRequest;
 use App\Http\Requests\StockAdjustmentRequest;
+use App\Http\Requests\StockForceTotalRequest;
 use App\Http\Requests\StockItemUpdateRequest;
 use App\Libraries\QueryExceptionLibrary;
 use App\Models\Product;
 use App\Models\ProductVariation;
 use App\Models\Stock;
 use App\Models\StockAdjustment;
+use App\Support\CashException;
 use Exception;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -147,18 +149,7 @@ class StockAdjustmentService
     {
         try {
             DB::transaction(function () use ($request) {
-                $product     = Product::findOrFail($request->product_id);
-                $variationId = (int) $request->get('variation_id', 0);
-                $variation   = $variationId > 0
-                    ? ProductVariation::where('product_id', $product->id)->findOrFail($variationId)
-                    : null;
-
-                $line = [
-                    'product_id'      => $product->id,
-                    'variation_id'    => $variation?->id ?? 0,
-                    'sku'             => $variation?->sku ?? $product->sku,
-                    'variation_names' => $variation ? app(ProductVariationService::class)->ancestorsToString($variation) : null,
-                ];
+                $line = $this->itemLine($request->product_id, (int) $request->get('variation_id', 0));
 
                 foreach (json_decode($request->stocks, true) as $entry) {
                     $outletId = blank($entry['outlet_id'] ?? null) || (int) $entry['outlet_id'] === 0
@@ -187,6 +178,87 @@ class StockAdjustmentService
             Log::info($exception->getMessage());
             throw new Exception(QueryExceptionLibrary::message($exception), 422);
         }
+    }
+
+    /**
+     * Force total correction (owner, 2026-10-21): the number counted on the
+     * shelf becomes the branch's stock, whatever was on record - lower too.
+     *
+     * The one way stock goes down by hand, so it needs the branch cash PIN.
+     * The PIN is checked before anything is written, outside the transaction:
+     * a wrong try has to stay in the failure log that the lockout counts.
+     *
+     * Each branch whose figure actually changes becomes its own Recalculate
+     * adjustment, noting the figure before and after and who made it, so the
+     * history explains where the difference went. Branches left out, and
+     * branches whose count already matches, are not touched.
+     *
+     * @throws CashException wrong PIN (422) or locked out (429)
+     * @throws Exception
+     */
+    public function forceTotal(StockForceTotalRequest $request): void
+    {
+        app(CashPinService::class)->verify($request->integer('outlet_id'), $request->pin, 'stock_force_total');
+
+        try {
+            DB::transaction(function () use ($request) {
+                $line    = $this->itemLine($request->product_id, (int) $request->get('variation_id', 0));
+                $written = collect();
+
+                foreach (json_decode($request->totals, true) as $entry) {
+                    $outletId = (int) ($entry['outlet_id'] ?? 0) ?: null;
+                    $target   = (int) $entry['total'];
+                    // Read under lock, so a sale landing at the same moment
+                    // cannot leave the branch on neither figure.
+                    $before   = $this->currentQuantity($line, $outletId);
+
+                    if ($target === $before) {
+                        continue;
+                    }
+
+                    $this->stockAdjustment = StockAdjustment::create([
+                        'type'         => StockAdjustmentType::RECALCULATE,
+                        'to_outlet_id' => $outletId,
+                        'date'         => now(),
+                        'note'         => trans('all.label.stock_force_total') . ': ' . $before . ' → ' . $target,
+                        'creator_type' => Auth::check() ? get_class(Auth::user()) : null,
+                        'creator_id'   => Auth::id(),
+                    ]);
+
+                    $this->writeStockRow($line, $outletId, $target - $before);
+                    $written = $written->merge($this->stockAdjustment->stocks()->get());
+                }
+
+                // Every target is 0 or more, so this never refuses a corrected
+                // branch; it still sends the "one left" alert like any movement.
+                $guard = app(StockGuard::class);
+                $guard->settle($guard->changesOf($written));
+            });
+        } catch (Exception $exception) {
+            DB::rollBack();
+            Log::info($exception->getMessage());
+            throw new Exception(QueryExceptionLibrary::message($exception), 422);
+        }
+    }
+
+    /**
+     * The item a stock row is written for. SKU and variation label are
+     * resolved here rather than trusted from the form, so a tampered payload
+     * cannot write a stock row that claims to be a different product.
+     */
+    private function itemLine($productId, int $variationId): array
+    {
+        $product   = Product::findOrFail($productId);
+        $variation = $variationId > 0
+            ? ProductVariation::where('product_id', $product->id)->findOrFail($variationId)
+            : null;
+
+        return [
+            'product_id'      => $product->id,
+            'variation_id'    => $variation?->id ?? 0,
+            'sku'             => $variation?->sku ?? $product->sku,
+            'variation_names' => $variation ? app(ProductVariationService::class)->ancestorsToString($variation) : null,
+        ];
     }
 
     /**

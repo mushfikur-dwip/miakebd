@@ -295,6 +295,20 @@
         <link rel="preload" as="image" href="{{ $bootSetting['theme_logo'] }}" fetchpriority="high">
     @endif
 
+    {{-- The page's largest picture - the first hero slide, a product's first
+         photo. The app asks for it only after the bundle has run and its own
+         API request has answered (~3s in on a 4G phone); named here, it
+         downloads alongside the bundle instead. Same URLs the app renders, so
+         nothing is fetched twice. See RootController.
+
+         Default priority on purpose: measured on a throttled 4G phone,
+         fetchpriority="high" made the 60 KB product photo compete with the
+         bundle and delayed the first paint by 0.5s; at the default the
+         largest paint still came ~1s (product) to ~1.8s (home) sooner. --}}
+    @foreach ($preloadImages ?? [] as $preload)
+        <link rel="preload" as="image" href="{{ $preload['href'] }}"@if (!blank($preload['media'] ?? null)) media="{{ $preload['media'] }}"@endif>
+    @endforeach
+
     {{-- The shop's settings, handed to the SPA in the page itself. Without this
          the app boots, then waits for GET /api/frontend/setting before it can
          draw the header, logo, currency or menus - an extra round trip on the
@@ -347,11 +361,24 @@
                 }(window, document,'script',
                 'https://connect.facebook.net/en_US/fbevents.js');
                 fbq('init', "{{ $metaPixel['id'] }}");
+                @if (!blank($landingEvents['page_view'] ?? null))
+                {{-- The server reports this PageView too, for visitors who leave
+                     before the script arrives; one id, so Meta keeps one. --}}
+                fbq('track', 'PageView', {}, {eventID: "{{ $landingEvents['page_view'] }}"});
+                @else
                 fbq('track', 'PageView');
+                @endif
             </script>
         @endif
     @endif
     {{-- ==================== END META PIXEL ==================== --}}
+
+    {{-- The landing product's ViewContent id: the server reports it for this
+         visit (App\Support\LandingEvents), and pixelService sends the
+         browser's copy under the same id instead of mirroring it again. --}}
+    @if (!empty($landingEvents['view_content']))
+        <script>window.__LANDING_EVENTS__ = {!! json_encode(['view_content' => $landingEvents['view_content']], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!};</script>
+    @endif
 
     {{-- ==================== TIKTOK PIXEL ====================
          TikTok's base code with the same one change as Meta's above: events.js
@@ -637,9 +664,9 @@
                 <h1>Suglow — Authentic Cosmetics &amp; Skincare in Bangladesh</h1>
                 <p>
                     Suglow is one of Bangladesh's largest authentic cosmetics and skincare retailers.
-                    We import our products directly from Malaysia, Thailand and Indonesia, and operate
-                    our own warehouse in Kuala Lumpur. Orders are delivered nationwide across Bangladesh
-                    with cash on delivery available.
+                    We import our products directly from South Korea, Japan, Malaysia, Thailand and
+                    Indonesia, and operate our own warehouse in Kuala Lumpur. Orders are delivered
+                    nationwide across Bangladesh with cash on delivery available.
                 </p>
 
                 <h2>Product categories</h2>
@@ -657,8 +684,8 @@
 
                 <h2>Frequently asked questions</h2>
                 <h3>Where does Suglow import its cosmetics from?</h3>
-                <p>Suglow imports cosmetics and skincare products directly from Malaysia, Thailand and
-                   Indonesia, operating its own warehouse in Kuala Lumpur.</p>
+                <p>Suglow imports cosmetics and skincare products directly from South Korea, Japan,
+                   Malaysia, Thailand and Indonesia, operating its own warehouse in Kuala Lumpur.</p>
 
                 <h3>Does Suglow deliver across all of Bangladesh?</h3>
                 <p>Yes. Suglow delivers nationwide across Bangladesh, including Dhaka, Chittagong,

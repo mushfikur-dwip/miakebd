@@ -86,6 +86,11 @@ Route::get('/product', function (\Illuminate\Http\Request $request) {
     return app(RootController::class)->listing();
 })->middleware(['installed'])->name('product.listing');
 
+// The brand directory is distinct from the all-products listing.
+Route::get('/brands', [RootController::class, 'brands'])
+    ->middleware(['installed'])
+    ->name('brands');
+
 // A brand's own indexable page ("CeraVe price in Bangladesh"). Vue renders the
 // same path client-side; this gives crawlers the brand's title, products and
 // structured data. Declared before the fallback, like the category route.

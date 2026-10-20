@@ -182,29 +182,22 @@ class GuestController extends Controller
             ], 422);
         }
 
-        // verifyPhone() matches otps on phone + token and deliberately ignores
-        // the `code` column, which holds the country code the SMS was actually
-        // delivered to. Bind it here before calling: without this, a code sent
-        // to the same local digits under a DIFFERENT country code verifies, and
-        // the target below is resolved from the country code in this request —
-        // so whoever received that other SMS takes over the account.
-        $ownsCode = DB::table('otps')->where([
-            ['phone', $phone],
-            ['code', $countryCode],
-            ['token', $code],
-        ])->exists();
-
-        if (!$ownsCode) {
-            return new JsonResponse([
-                'status' => false,
-                'message' => trans('all.message.code_is_invalid'),
-            ], 422);
-        }
-
+        // The code is bound to the country code it was sent under (the otps
+        // `code` column): without that, a code sent to the same local digits
+        // under a DIFFERENT country code verifies, and the target below is
+        // resolved from the country code in this request — so whoever received
+        // that other SMS takes over the account.
+        //
+        // verifyPhone() does that check itself now. It used to be done here,
+        // first, and a wrong code returned before verifyPhone() ever ran - so
+        // wrong guesses on this endpoint were never counted against the
+        // number's 5-try limit, and a 4-digit code could be brute-forced from
+        // enough IP addresses.
+        //
         // This is the step the old login-verify endpoint skipped. No token is
         // issued anywhere below unless this passes.
         try {
-            $this->otpManagerService->verifyPhone($request);
+            $this->otpManagerService->verifyPhone($request, $countryCode);
         } catch (Exception $exception) {
             return new JsonResponse(['status' => false, 'message' => $exception->getMessage()], 422);
         }

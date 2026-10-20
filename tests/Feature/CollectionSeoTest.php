@@ -187,7 +187,10 @@ class CollectionSeoTest extends TestCase
         $this->assertArrayHasKey('What is the price of CeraVe in Bangladesh?', $faqs);
         $this->assertStringContainsString('৳1,350', $faqs['What is the price of CeraVe in Bangladesh?']);
         $this->assertStringContainsString('৳5,430', $faqs['What is the price of CeraVe in Bangladesh?']);
-        $this->assertArrayHasKey('Is CeraVe at Suglow original?', $faqs);
+        $this->assertSame(
+            'Yes. Suglow sells only 100% authentic CeraVe products, imported directly from South Korea, Japan, Malaysia, Thailand and Indonesia, with its own warehouse in Kuala Lumpur.',
+            $faqs['Is CeraVe at Suglow original?'] ?? null
+        );
         $this->assertArrayHasKey('Can I buy CeraVe with cash on delivery in Bangladesh?', $faqs);
         $this->assertArrayHasKey('Where can I buy CeraVe in Rangpur?', $faqs);
 

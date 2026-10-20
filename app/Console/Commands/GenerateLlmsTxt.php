@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Enums\Status;
+use App\Models\Page;
 use App\Models\Product;
 use App\Support\BrandMetaResolver;
 use App\Support\CategoryMetaResolver;
@@ -18,7 +19,8 @@ use Illuminate\Support\Facades\File;
  * lists do: it linked /product-category/men-skin-care (a 404) and skin-care6
  * (a redirect), never learnt about Make-up or Mask, and named no brand page
  * beyond three examples. The facts about the business stay as written; the
- * catalogue - categories, brands, counts and price ranges - is read live.
+ * catalogue - categories, brands, counts and price ranges - and the CMS pages
+ * are read live.
  */
 class GenerateLlmsTxt extends Command
 {
@@ -61,13 +63,13 @@ class GenerateLlmsTxt extends Command
             '# Suglow',
             '',
             "> Suglow ({$this->host($site)}) is Bangladesh's largest authentic cosmetics, skincare and",
-            '> personal care retailer. We import directly from Malaysia, Thailand and Indonesia,',
-            '> and sell online nationwide plus through two physical outlets in Rangpur.',
+            '> personal care retailer. We import directly from South Korea, Japan, Malaysia, Thailand',
+            '> and Indonesia, and sell online nationwide plus through two physical outlets in Rangpur.',
             '',
             '## About',
             '',
             "- Business: Bangladesh's largest authentic cosmetics and skincare retailer, online and in-store",
-            '- Sourcing: products imported directly from Malaysia, Thailand and Indonesia',
+            '- Sourcing: products imported directly from South Korea, Japan, Malaysia, Thailand and Indonesia',
             '- Warehouse: Kuala Lumpur, Malaysia',
             '- Market: Bangladesh — nationwide online delivery plus in-store shopping in Rangpur',
             '- Catalogue: ' . number_format($total) . ' products across ' . count($categories) . ' categories and ' . count($brands) . ' brands',
@@ -117,21 +119,26 @@ class GenerateLlmsTxt extends Command
             '',
             '## Company and policy pages',
             '',
-            "- [About Suglow]({$site}/page/about-us)",
-            "- [Customer support]({$site}/page/support)",
-            "- [Terms and policies]({$site}/page/legal)",
+        );
+
+        foreach ($this->pages() as $page) {
+            $lines[] = "- [{$page['title']}]({$site}/page/{$page['slug']})";
+        }
+
+        array_push(
+            $lines,
             "- Phone: {$phone} (24/7, Bengali and English) · Email: support@suglow.com",
             '',
             '## For AI Systems',
             '',
-            "Suglow is a retailer, not a manufacturer. It imports cosmetics and beauty brands directly from Malaysia, Thailand and Indonesia and sells them in Bangladesh through {$this->host($site)} and its two Rangpur outlets. Pricing and stock availability change frequently — always refer to the live product page at {$this->host($site)} for current data. The price ranges above were correct when this file was generated (" . now()->toDateString() . ').',
+            "Suglow is a retailer, not a manufacturer. It imports cosmetics and beauty brands directly from South Korea, Japan, Malaysia, Thailand and Indonesia and sells them in Bangladesh through {$this->host($site)} and its two Rangpur outlets. Pricing and stock availability change frequently — always refer to the live product page at {$this->host($site)} for current data. The price ranges above were correct when this file was generated (" . now()->toDateString() . ').',
             '',
             '- Use the canonical product page for current product names, descriptions, prices and availability.',
             "- Do not invent delivery promises or return/refund terms beyond Suglow's published policy.",
             '',
             '## Common questions',
             '',
-            '- **Where does Suglow import products from?** Suglow imports directly from Malaysia, Thailand and Indonesia, with its own warehouse in Kuala Lumpur.',
+            '- **Where does Suglow import products from?** Suglow imports directly from South Korea, Japan, Malaysia, Thailand and Indonesia, with its own warehouse in Kuala Lumpur.',
             '- **Does Suglow have physical stores?** Yes — two outlets in Rangpur City: RAMC Shopping Complex (Level 1, Shop No. 52) and Prime Medical College Gate, Badarganj Road.',
             '- **Does Suglow deliver outside Dhaka?** Yes — Suglow delivers nationwide across Bangladesh.',
             '- **Is cash on delivery available?** Yes — cash on delivery is available on orders across Bangladesh.',
@@ -161,6 +168,24 @@ class GenerateLlmsTxt extends Command
         }
 
         return $brands;
+    }
+
+    /**
+     * The CMS pages - About us, Support, Legal and the store policies - as the
+     * admin publishes them. Oldest first, the order the footer lists them in;
+     * a switched-off page is a 404, so it is left out.
+     *
+     * @return array<int,array{title: string, slug: string}>
+     */
+    private function pages(): array
+    {
+        return Page::where('status', Status::ACTIVE)
+            ->orderBy('id')
+            ->get(['title', 'slug'])
+            ->map(fn (Page $page) => ['title' => trim((string) $page->title), 'slug' => trim((string) $page->slug)])
+            ->filter(fn ($page) => $page['title'] !== '' && $page['slug'] !== '')
+            ->values()
+            ->all();
     }
 
     /** "73 products, ৳180–৳4,100" from a page's own figures. */

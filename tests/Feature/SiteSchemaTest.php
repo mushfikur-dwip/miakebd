@@ -81,6 +81,27 @@ class SiteSchemaTest extends TestCase
         $this->assertArrayNotHasKey('sameAs', $this->homepageNode('Organization'));
     }
 
+    /**
+     * Owner-confirmed 2026-10-19. The FAQ answer must also read the same in
+     * the visible homepage copy: Google ignores FAQ markup that is not on the page.
+     */
+    public function test_it_names_every_country_suglow_imports_from(): void
+    {
+        $countries = 'South Korea, Japan, Malaysia, Thailand and Indonesia';
+
+        $this->assertStringContainsString("Products imported directly from {$countries}.", $this->homepageNode('Organization')['description']);
+
+        $faq    = collect($this->homepageNode('FAQPage')['mainEntity'])->firstWhere('name', 'Where does Suglow import its cosmetics from?');
+        $answer = "Suglow imports cosmetics and skincare products directly from {$countries}, operating its own warehouse in Kuala Lumpur.";
+        $this->assertStringStartsWith($answer, $faq['acceptedAnswer']['text']);
+
+        preg_match('/<noscript>(.*?)<\/noscript>/s', explode('<body>', $this->get('/')->getContent())[1] ?? '', $match);
+        $visible = preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($match[1] ?? ''), ENT_QUOTES | ENT_HTML5));
+
+        $this->assertStringContainsString($answer, $visible);
+        $this->assertStringContainsString("We import our products directly from {$countries}, and operate our own warehouse in Kuala Lumpur.", $visible);
+    }
+
     public function test_the_faq_counts_the_products_actually_on_sale(): void
     {
         $this->product();

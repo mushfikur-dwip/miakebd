@@ -120,6 +120,7 @@
         "campaigns": "Campaigns"
     },
     "label": {
+        "all_brands": "All brands",
         "homepage_introduction": "Homepage introduction",
         "homepage_label": "Homepage label",
         "homepage_title": "Homepage heading",
@@ -911,6 +912,7 @@
         "added": "Added"
     },
     "button": {
+        "try_again": "Try again",
         "send": "Send",
         "stop": "Stop",
         "resume": "Resume",
@@ -1056,6 +1058,9 @@
         "something_wrong": "Something Wrong."
     },
     "message": {
+        "brand_list_load_error": "Brands could not be loaded. Please try again.",
+        "no_brands_found": "No brands match your search.",
+        "no_brands_available": "No brands are available yet.",
         "homepage_introduction_hint": "Edit the three lines above the homepage slider. Leave a field blank to restore its default text.",
         "pos_only_hint": "Sold at the till only. The product is hidden everywhere on the website, including its own link, but can still be billed in POS.",
         "pagination_label": "Showing {from} to {to} of {total} entries",

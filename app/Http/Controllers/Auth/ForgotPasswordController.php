@@ -135,9 +135,23 @@ class ForgotPasswordController extends Controller
         }
     }
 
+    // The "resend code" buttons on the reset screen. forgotPassword() above
+    // only sends to a registered account, but these sent an SMS or email to
+    // any number or address at all - a free messaging gateway on the shop's
+    // SMS bill. The reset screen is only reached for an existing account, so
+    // a real customer never sees the refusal.
     public function otpPhone(
         SignupPhoneRequest $request
     ): \Illuminate\Http\Response | \Illuminate\Contracts\Foundation\Application | \Illuminate\Contracts\Routing\ResponseFactory {
+        $registered = User::notGuest()->where([
+            'phone'        => $request->post('phone'),
+            'country_code' => $request->post('country_code'),
+        ])->exists();
+
+        if (!$registered) {
+            return response(['status' => false, 'message' => trans('all.message.phone_does_not_exist')], 422);
+        }
+
         try {
             $this->otpManagerService->otpPhone($request);
             return response(['status' => true, 'message' => trans("all.message.check_your_phone_for_code")]);
@@ -149,6 +163,10 @@ class ForgotPasswordController extends Controller
     public function otpEmail(
         SignupEmailRequest $request
     ): \Illuminate\Http\Response | \Illuminate\Contracts\Foundation\Application | \Illuminate\Contracts\Routing\ResponseFactory {
+        if (!User::notGuest()->where('email', $request->post('email'))->exists()) {
+            return response(['status' => false, 'message' => trans('all.message.email_does_not_exist')], 422);
+        }
+
         try {
             $this->otpManagerService->resetOtpEmail($request);
             return response(['status' => true, 'message' => trans("all.message.check_your_email_for_code")]);

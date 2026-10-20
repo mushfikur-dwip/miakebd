@@ -92,6 +92,16 @@ class BrandPageTest extends TestCase
         $this->assertStringNotContainsString('/product/' . $tillOnly->slug, $html, 'POS-only products 404 on the website');
     }
 
+    public function test_the_brand_directory_can_be_opened_directly_without_signing_in(): void
+    {
+        $html = $this->get('/brands')->assertOk()->getContent();
+
+        $this->assertSame('Shop by Brand | Suglow', $this->title($html));
+        $this->assertStringContainsString('<div id="app"></div>', $html);
+        $this->assertStringContainsString('<link rel="canonical" href="' . url('/brands') . '">', $html);
+        $this->assertStringContainsString('content="index, follow, max-image-preview:large"', $html);
+    }
+
     public function test_a_brand_with_nothing_on_sale_is_kept_out_of_the_index(): void
     {
         $html = $this->get('/brand/cerave')->assertOk()->getContent();

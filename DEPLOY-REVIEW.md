@@ -1,7 +1,7 @@
 # Suglow update release: 2026-10-19
 
-Use `suglow-HOMEPAGE-ADMIN-2026-10-19.zip` to update the existing Laravel installation.
-See `DEPLOY-HOMEPAGE-ADMIN-2026-10-19.md` for the new homepage text controls.
+Use `suglow-BRAND-DIRECTORY-2026-10-19.zip` to update the existing Laravel installation.
+See `DEPLOY-BRAND-DIRECTORY-2026-10-19.md` for the brand directory and navigation.
 This replaces the earlier release whose lockfile included PHP 8.4-only packages.
 The ZIP includes application source, locked dependency manifests, frontend
 build and shared assets. It excludes `.env`, uploaded media, `storage/`,
@@ -19,7 +19,7 @@ This server path comes from the existing deployment guide; adjust it if needed.
 cd ~/domains/suglow.com/public_html &&
 php --ri sodium &&
 php artisan down --retry=60 &&
-unzip -o suglow-HOMEPAGE-ADMIN-2026-10-19.zip &&
+unzip -o suglow-BRAND-DIRECTORY-2026-10-19.zip &&
 bash scripts/deploy.sh
 ```
 
@@ -70,8 +70,8 @@ npm.cmd ci
 npm.cmd test
 npm.cmd run build
 php vendor/bin/phpunit --no-progress
-& ./make-zip.ps1 -Name HOMEPAGE-ADMIN-2026-10-19 -Extra @('DEPLOY-HOMEPAGE-ADMIN-2026-10-19.md', 'DEPLOY-PHP83-FIX-2026-10-19.md')
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-release.ps1 -Archive suglow-HOMEPAGE-ADMIN-2026-10-19.zip
+& ./make-zip.ps1 -Name BRAND-DIRECTORY-2026-10-19 -Extra @('DEPLOY-BRAND-DIRECTORY-2026-10-19.md', 'DEPLOY-HOMEPAGE-ADMIN-2026-10-19.md', 'DEPLOY-PHP83-FIX-2026-10-19.md')
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-release.ps1 -Archive suglow-BRAND-DIRECTORY-2026-10-19.zip
 ```
 
 `RELEASE-MANIFEST.json` records every packaged file's size and SHA-256 hash.

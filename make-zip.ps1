@@ -4,7 +4,7 @@
   Excludes secrets, dependencies, uploads, database files and server rewrite rules.
 
   Run after npm.cmd run build:
-    ./make-zip.ps1 -Name HOMEPAGE-ADMIN-2026-10-19 -Extra @('DEPLOY-HOMEPAGE-ADMIN-2026-10-19.md', 'DEPLOY-PHP83-FIX-2026-10-19.md')
+    ./make-zip.ps1 -Name BRAND-DIRECTORY-2026-10-19 -Extra @('DEPLOY-BRAND-DIRECTORY-2026-10-19.md', 'DEPLOY-HOMEPAGE-ADMIN-2026-10-19.md', 'DEPLOY-PHP83-FIX-2026-10-19.md')
 #>
 param(
     [Parameter(Mandatory = $true)]

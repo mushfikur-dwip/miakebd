@@ -18,12 +18,13 @@
 
         <FrontendNavbarComponent />
         <FrontendCartComponent />
-        <!-- min-height from sm up, where the footer is shown: while a page's
-             sections wait for their data the footer used to render near the
-             top of the screen and was then shoved down by the content - a 0.34
-             layout shift on the desktop home page. Starting it below the fold
-             keeps that movement off screen. -->
-        <main id="main" tabindex="-1" class="sm:min-h-screen">
+        <!-- min-height: while a page's sections wait for their data the footer
+             used to render near the top of the screen and was then shoved down
+             by the content - a 0.34 layout shift on the desktop home page.
+             Starting it below the fold keeps that movement off screen. Phones
+             too, now that they show the footer: 0.14 of the home page's 0.18
+             there was the footer moving. -->
+        <main id="main" tabindex="-1" class="min-h-screen">
             <router-view></router-view>
         </main>
         <FrontendMobileSideBarComponent />

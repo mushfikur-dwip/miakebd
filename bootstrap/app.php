@@ -56,9 +56,12 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
         // Page loads only: saves Meta's ad-click and browser ids as cookies so
         // a sale is still credited to its ad when the pixel script is blocked.
+        // QueueLandingEvents reports the landing page's PageView/ViewContent
+        // from the server, after the response - see App\Support\LandingEvents.
         $middleware->web(append: [
             CaptureMetaClickIds::class,
             CaptureTikTokClickId::class,
+            \App\Http\Middleware\QueueLandingEvents::class,
         ]);
         // Meta's and TikTok's own cookies, read by their pixels in the browser
         // and by the Conversions/Events APIs on the server. Encrypting them

@@ -1,6 +1,10 @@
 <template>
     <LoadingComponent :props="loading" />
-    <section v-reveal="'fade'" class="mb-4 sm:mb-20">
+    <!-- No v-reveal: the hero is on screen at load and is the page's largest
+         paint. The fade held it at opacity 0 until the observer fired, so the
+         banner - preloaded by master.blade.php and already downloaded - was
+         counted as painted 0.6-1s late. -->
+    <section class="mb-4 sm:mb-20">
         <div class="container">
             <Swiper
                 v-if="sliders.length > 0"

@@ -30,7 +30,7 @@ class CollectionSeo
     public const BRAND = 'brand';
     public const CATEGORY = 'category';
 
-    private const SOURCES = 'Malaysia, Thailand and Indonesia';
+    private const SOURCES = 'South Korea, Japan, Malaysia, Thailand and Indonesia';
     private const OUTLETS = "Shop No. 52, Level 1, RAMC Shopping Complex, and Prime Medical College Gate, Badarganj Road";
     private const CITIES = 'Dhaka, Chittagong, Sylhet, Khulna, Rajshahi, Barisal and Rangpur';
 
@@ -254,11 +254,11 @@ class CollectionSeo
         $faqs[] = $isBrand
             ? [
                 'question' => "Is {$name} at Suglow original?",
-                'answer'   => "Yes. Suglow sells only 100% authentic {$name} products, imported directly from " . self::SOURCES . ' through its own warehouse in Kuala Lumpur.',
+                'answer'   => "Yes. Suglow sells only 100% authentic {$name} products, imported directly from " . self::SOURCES . ', with its own warehouse in Kuala Lumpur.',
             ]
             : [
                 'question' => "Are the {$name} products at Suglow authentic?",
-                'answer'   => "Yes. Every {$name} product at Suglow is 100% authentic, imported directly from " . self::SOURCES . ' through its own warehouse in Kuala Lumpur.',
+                'answer'   => "Yes. Every {$name} product at Suglow is 100% authentic, imported directly from " . self::SOURCES . ', with its own warehouse in Kuala Lumpur.',
             ];
 
         $faqs[] = [

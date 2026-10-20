@@ -11,11 +11,14 @@ use App\Models\Campaign;
 use App\Models\Product;
 use App\Models\ProductSection;
 use App\Models\Promotion;
+use App\Enums\SliderPosition;
+use App\Models\Slider;
 use App\Models\SlugRedirect;
 use App\Models\ThemeSetting;
 use App\Support\BlogMetaResolver;
 use App\Support\BrandMetaResolver;
 use App\Support\CategoryMetaResolver;
+use App\Support\LandingEvents;
 use App\Support\MediaUrl;
 use App\Support\MetaPixel;
 use App\Support\PageMetaResolver;
@@ -31,7 +34,44 @@ class RootController extends Controller
 {
     public function index(): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application
     {
-        return $this->shell();
+        return $this->shell(['preloadImages' => $this->heroPreloads()]);
+    }
+
+    /**
+     * The first hero slide - the home page's largest paint. The app only asks
+     * for the slides once its bundle has run, so on a 4G phone the banner
+     * started downloading ~3s in and finished at ~4.8s. Named here, it
+     * downloads alongside the bundle. Same query and same URLs as the
+     * SliderComponent's request, or the browser would fetch two images.
+     *
+     * @return array<int, array{href: string, media: ?string}>
+     */
+    private function heroPreloads(): array
+    {
+        try {
+            $slide = Slider::with('media')
+                ->where('status', Status::ACTIVE)
+                ->where('position', SliderPosition::HERO)
+                ->orderByDesc('id')
+                ->first();
+
+            if (!$slide) {
+                return [];
+            }
+
+            // A phone image replaces the banner below 640px (the <source> in
+            // SliderComponent), so each width preloads only what it shows.
+            if ($mobile = $slide->mobile_image) {
+                return [
+                    ['href' => $mobile, 'media' => '(max-width: 639px)'],
+                    ['href' => $slide->image, 'media' => '(min-width: 640px)'],
+                ];
+            }
+
+            return [['href' => $slide->image, 'media' => null]];
+        } catch (\Throwable $e) {
+            return [];
+        }
     }
 
     /**
@@ -167,6 +207,12 @@ class RootController extends Controller
             // og/product:* tags still cannot drift from the offers block.
             'structuredData' => SeoSchema::productPage($product),
             'productPage' => $this->productFacts($product, $structuredData),
+            // The server's ViewContent for this visit - see LandingEvents.
+            'landingProduct' => $product,
+            // The page's largest paint is the first gallery photo, which the
+            // app only asks for after its bundle and the product request. The
+            // same URL ProductDetailsComponent shows (`images` = previews).
+            'preloadImages' => $productMedia ? [['href' => $product->preview, 'media' => null]] : [],
         ]);
     }
 
@@ -271,6 +317,22 @@ class RootController extends Controller
             ],
             'structuredData' => CategoryMetaResolver::structuredData($meta),
             'category' => $meta,
+        ]);
+    }
+
+    /** The complete brand directory, also reachable on a direct visit or refresh. */
+    public function brands(): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application
+    {
+        return $this->shell([
+            'seo' => [
+                'title'       => 'Shop by Brand | Suglow',
+                'description' => 'Browse all skincare, makeup and beauty brands at Suglow. Choose a brand to shop its authentic products in Bangladesh.',
+                'keywords'    => null,
+                'canonical'   => rtrim((string) config('app.url'), '/') . '/brands',
+                'image'       => null,
+                'type'        => 'website',
+                'robots'      => 'index, follow, max-image-preview:large',
+            ],
         ]);
     }
 
@@ -558,6 +620,9 @@ class RootController extends Controller
             // into Analytics). See App\Support\MetaPixel.
             'metaPixel' => MetaPixel::resolve($analytics),
             'tiktokPixel' => TikTokPixel::resolve($analytics),
+            // Event ids the server will report this page under, for the
+            // browser pixels to reuse so each platform keeps one copy.
+            'landingEvents' => LandingEvents::plan(request(), $data['landingProduct'] ?? null),
         ]);
     }
 

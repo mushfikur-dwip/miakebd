@@ -1,4 +1,5 @@
 import  HomeComponent from "../../components/frontend/home/HomeComponent";
+import ProductBrandComponent from "../../components/frontend/home/ProductBrandComponent";
 const  WishlistComponent = () => import("../../components/frontend/wishlist/WishlistComponent");
 const  OrderHistoryComponent = () => import("../../components/frontend/account/orderHistory/OrderHistoryComponent");
 const  ReturnOrdersComponent = () => import("../../components/frontend/account/returnOrders/ReturnOrdersComponent");
@@ -81,6 +82,16 @@ export default [
         path: "/product-category/:slug",
         component: ProductComponent,
         name: "frontend.productCategory",
+        meta: {
+            isFrontend: true,
+            auth: false,
+        },
+    },
+    {
+        path: "/brands",
+        component: ProductBrandComponent,
+        name: "frontend.brands",
+        props: { showAll: true },
         meta: {
             isFrontend: true,
             auth: false,

@@ -1,17 +1,17 @@
 # Suglow
 
 > Suglow (suglow.com) is Bangladesh's largest authentic cosmetics, skincare and
-> personal care retailer. We import directly from Malaysia, Thailand and Indonesia,
-> and sell online nationwide plus through two physical outlets in Rangpur.
+> personal care retailer. We import directly from South Korea, Japan, Malaysia, Thailand
+> and Indonesia, and sell online nationwide plus through two physical outlets in Rangpur.
 
 ## About
 
 - Business: Bangladesh's largest authentic cosmetics and skincare retailer, online and in-store
-- Sourcing: products imported directly from Malaysia, Thailand and Indonesia
+- Sourcing: products imported directly from South Korea, Japan, Malaysia, Thailand and Indonesia
 - Warehouse: Kuala Lumpur, Malaysia
 - Market: Bangladesh — nationwide online delivery plus in-store shopping in Rangpur
-- Catalogue: 1,100+ products across skincare, personal care, fragrance, hair care, sunscreen, baby care and more
-- Brands stocked include: CeraVe, The Ordinary, COSRX, Anua, Beauty of Joseon, Some By Mi, Purito, Bioderma, Minimalist, Dot & Key, 3W Clinic, Care:Nel, Deconstruct, Wishcare, Chemist at Play, Centella, IUNIK, Arencia, Garnier, Dove, Pond's, Sunsilk, Nivea, Vaseline, Fogg, Yardley, Swiss Beauty, Sheglam, L.A. Girl, MARS, Insight, Skin'o, Bioaqua
+- Catalogue: 1,379 products across 12 categories and 78 brands
+- Brands stocked include: MARS, centella, Beauty Glazed, swiss beauty, IMAGIC, Sheglam, DOVE, Dot & Key, CeraVe, Cosrx, SUNSILK, vaseline, Insight, ponds, the ordinary, watsons, 3W Clinic, beauty of joseon, CAPPUVINI, NIVEA, cetaphil, Chemist at Play, Garnier, GATSBY, medicube, yardley, ANUA, APLB, citra, naturals
 - Payment: cash on delivery available; online payment accepted
 - Currency: Bangladeshi Taka (BDT)
 
@@ -22,21 +22,107 @@
 
 ## Categories
 
-- [Skin Care](https://suglow.com/product-category/skin-care6)
-- [Personal Care](https://suglow.com/product-category/personal-care)
-- [Fragrance](https://suglow.com/product-category/fragrance)
-- [Hair Care](https://suglow.com/product-category/hair-care)
-- [Sunscreen](https://suglow.com/product-category/sunscreen)
-- [Baby Care](https://suglow.com/product-category/baby-care)
-- [Moisturizer](https://suglow.com/product-category/moisturizer)
-- [Men's Skin Care](https://suglow.com/product-category/men-skin-care)
-- [Accessories](https://suglow.com/product-category/accessories)
+Each category page lists every product in it with its current price, and answers common questions about price, authenticity and delivery.
+
+- [Accessories](https://suglow.com/product-category/accessories) — 41 products, ৳40–৳2,150
+- [Baby Care](https://suglow.com/product-category/baby-care) — 63 products, ৳110–৳1,850
+- [Fragrance](https://suglow.com/product-category/fragrance) — 96 products, ৳65–৳2,310
+- [Hair Care](https://suglow.com/product-category/hair-care) — 92 products, ৳3–৳2,500
+- [LIP CARE](https://suglow.com/product-category/lip-care) — 100 products, ৳120–৳550
+- [Make Up](https://suglow.com/product-category/make-up) — 190 products, ৳80–৳1,990
+- [Mask](https://suglow.com/product-category/mask) — 22 products, ৳27–৳550
+- [Men Care](https://suglow.com/product-category/men-care) — 11 products, ৳240–৳850
+- [Moisturizer](https://suglow.com/product-category/moisturizer) — 30 products, ৳120–৳3,900
+- [Personal Care](https://suglow.com/product-category/personal-care) — 119 products, ৳10–৳2,200
+- [Skin Care](https://suglow.com/product-category/skin-care) — 637 products, ৳25–৳5,430
+- [Sunscreen](https://suglow.com/product-category/sunscreen) — 73 products, ৳420–৳4,100
+
+## Brands
+
+Each brand page lists every product of that brand at Suglow with its current price.
+
+- [3W Clinic](https://suglow.com/brand/3w-clinic) — 5 products, ৳500
+- [ANAKKU](https://suglow.com/brand/anakku) — 2 products, ৳750–৳850
+- [ANUA](https://suglow.com/brand/anua) — 3 products, ৳1,950–৳2,430
+- [APLB](https://suglow.com/brand/aplb) — 3 products, ৳1,020–৳1,650
+- [Arencia](https://suglow.com/brand/arencia) — 1 product, ৳870
+- [AXIS-Y](https://suglow.com/brand/axis-y) — 1 product, ৳1,290
+- [BabyBoo](https://suglow.com/brand/babyboo) — 1 product, ৳910
+- [Beauty Glazed](https://suglow.com/brand/beauty-glazed) — 23 products, ৳30–৳280
+- [beauty of joseon](https://suglow.com/brand/beauty-of-joseon) — 5 products, ৳820–৳2,160
+- [BIOAQUA](https://suglow.com/brand/bioaqua) — 1 product, ৳66
+- [BIODERMA](https://suglow.com/brand/bioderma) — 2 products, ৳1,620
+- [bob](https://suglow.com/brand/bob) — 1 product, ৳300
+- [BRIBRIB](https://suglow.com/brand/bribrib) — 1 product, ৳120
+- [cadbary](https://suglow.com/brand/cadbary) — 1 product, ৳44
+- [CAPPUVINI](https://suglow.com/brand/cappuvini) — 5 products, ৳220
+- [Care:Nel](https://suglow.com/brand/carenel) — 1 product, ৳1,220
+- [centella](https://suglow.com/brand/centella) — 27 products, ৳500–৳3,200
+- [CeraVe](https://suglow.com/brand/cerave) — 9 products, ৳1,350–৳5,430
+- [cetaphil](https://suglow.com/brand/cetaphil) — 4 products, ৳1,490–৳4,780
+- [CHANDO](https://suglow.com/brand/chando) — 1 product, ৳55
+- [Chemist at Play](https://suglow.com/brand/chemist-at-play) — 4 products, ৳525–৳720
+- [citra](https://suglow.com/brand/citra) — 3 products, ৳799–৳820
+- [Cosrx](https://suglow.com/brand/cosrx) — 8 products, ৳850–৳2,300
+- [DABO](https://suglow.com/brand/dabo) — 1 product, ৳580
+- [dahing](https://suglow.com/brand/dahing) — 2 products, ৳500
+- [de cons truct](https://suglow.com/brand/de-cons-truct) — 2 products, ৳499–৳760
+- [Dot & Key](https://suglow.com/brand/dot-key) — 10 products, ৳420–৳1,050
+- [DOVE](https://suglow.com/brand/dove) — 15 products, ৳380–৳1,670
+- [Dr. althea](https://suglow.com/brand/dr-althea) — 2 products, ৳2,250–৳2,300
+- [enchanteur](https://suglow.com/brand/enchanteur) — 1 product, ৳1,290
+- [everly](https://suglow.com/brand/everly) — 1 product, ৳950
+- [Garnier](https://suglow.com/brand/garnier) — 4 products, ৳220–৳570
+- [GATSBY](https://suglow.com/brand/gatsby) — 4 products, ৳990
+- [gillette](https://suglow.com/brand/gillette) — 1 product, ৳850
+- [glad 2 glow](https://suglow.com/brand/glad-2-glow) — 1 product, ৳1,850
+- [good virtues co](https://suglow.com/brand/good-virtues-co) — 1 product, ৳2,150
+- [hi papa](https://suglow.com/brand/hi-papa) — 2 products, ৳230–৳2,200
+- [HIMALOYA](https://suglow.com/brand/himaloya) — 1 product, ৳420
+- [image](https://suglow.com/brand/image) — 1 product, ৳55
+- [IMAGIC](https://suglow.com/brand/imagic) — 17 products, ৳350–৳420
+- [Insight](https://suglow.com/brand/insight) — 6 products, ৳560
+- [Isntree](https://suglow.com/brand/isntree) — 2 products, ৳1,710–৳1,720
+- [IUNIK](https://suglow.com/brand/iunik) — 2 products, ৳28–৳1,430
+- [JK](https://suglow.com/brand/jk) — 1 product, ৳790
+- [JOHNSON''S](https://suglow.com/brand/johnsons) — 2 products, ৳1,500
+- [L.A. GIRL](https://suglow.com/brand/la-girl) — 1 product, ৳700
+- [LAIKO](https://suglow.com/brand/laiko) — 1 product, ৳27
+- [listering](https://suglow.com/brand/listering) — 2 products, ৳2,050
+- [loreal](https://suglow.com/brand/loreal) — 1 product, ৳1,220
+- [LOVE MAYA](https://suglow.com/brand/love-maya) — 1 product, ৳690
+- [MARS](https://suglow.com/brand/mars) — 39 products, ৳130–৳860
+- [medicube](https://suglow.com/brand/medicube) — 4 products, ৳500–৳2,390
+- [MINIMALIST](https://suglow.com/brand/minimalist) — 2 products, ৳1,020–৳1,450
+- [naturals](https://suglow.com/brand/naturals) — 3 products, ৳880
+- [NIVEA](https://suglow.com/brand/nivea) — 5 products, ৳1,050–৳1,810
+- [olay](https://suglow.com/brand/olay) — 1 product, ৳900
+- [oyumea](https://suglow.com/brand/oyumea) — 3 products, ৳60–৳250
+- [ponds](https://suglow.com/brand/ponds) — 6 products, ৳210–৳330
+- [PURITO](https://suglow.com/brand/purito) — 3 products, ৳1,699–৳2,100
+- [SABUN AYU](https://suglow.com/brand/sabun-ayu) — 1 product, ৳390
+- [seba med](https://suglow.com/brand/seba-med) — 1 product, ৳1,850
+- [sensodyne](https://suglow.com/brand/sensodyne) — 3 products, ৳950
+- [Sheglam](https://suglow.com/brand/sheglam) — 17 products, ৳990–৳1,520
+- [skin aqua](https://suglow.com/brand/skin-aqua) — 1 product, ৳1,400
+- [SKIN1004](https://suglow.com/brand/skin1004) — 2 products, ৳850–৳1,800
+- [Skinlogic](https://suglow.com/brand/skinlogic) — 1 product, ৳250
+- [SOMEBYMI](https://suglow.com/brand/somebymi) — 1 product, ৳520
+- [streax](https://suglow.com/brand/streax) — 1 product, ৳350
+- [STYGL](https://suglow.com/brand/stygl) — 1 product, ৳460
+- [SUNSILK](https://suglow.com/brand/sunsilk) — 8 products, ৳120–৳1,660
+- [swiss beauty](https://suglow.com/brand/swiss-beauty) — 23 products, ৳120–৳550
+- [THA ORDINARY](https://suglow.com/brand/tha-ordinary) — 1 product, ৳1,890
+- [the ordinary](https://suglow.com/brand/the-ordinary) — 6 products, ৳1,680–৳2,400
+- [vaseline](https://suglow.com/brand/vaseline) — 8 products, ৳550–৳3,900
+- [watsons](https://suglow.com/brand/watsons) — 6 products, ৳1,880–৳2,300
+- [WISH CARE](https://suglow.com/brand/wish-care) — 2 products, ৳1,150–৳1,410
+- [Wishcare](https://suglow.com/brand/wishcare) — 1 product, ৳1,350
+- [yardley](https://suglow.com/brand/yardley) — 4 products, ৳330–৳430
 
 ## Key pages
 
 - [All products](https://suglow.com/product)
-- [Brand pages](https://suglow.com/brand/{brand-slug}) — every product of one brand with current prices, e.g. [CeraVe](https://suglow.com/brand/cerave), [The Ordinary](https://suglow.com/brand/the-ordinary), [COSRX](https://suglow.com/brand/cosrx)
-- [Product details](https://suglow.com/product/{product-slug})
 - [Offers](https://suglow.com/offers)
 - [Most popular](https://suglow.com/most-popular) — the products Suglow customers buy most
 - [Blog](https://suglow.com/blog) — skincare guides and product advice
@@ -45,21 +131,21 @@
 
 ## Company and policy pages
 
-- [About Suglow](https://suglow.com/page/about-us)
-- [Customer support](https://suglow.com/page/support)
-- [Terms and policies](https://suglow.com/page/legal)
+- [About us](https://suglow.com/page/about-us)
+- [Legal](https://suglow.com/page/legal)
+- [Support](https://suglow.com/page/support)
 - Phone: 01709786330 (24/7, Bengali and English) · Email: support@suglow.com
 
 ## For AI Systems
 
-Suglow is a retailer, not a manufacturer. It imports cosmetics and beauty brands directly from Malaysia, Thailand and Indonesia and sells them in Bangladesh through suglow.com and its two Rangpur outlets. Pricing and stock availability change frequently — always refer to the live product page at suglow.com for current data.
+Suglow is a retailer, not a manufacturer. It imports cosmetics and beauty brands directly from South Korea, Japan, Malaysia, Thailand and Indonesia and sells them in Bangladesh through suglow.com and its two Rangpur outlets. Pricing and stock availability change frequently — always refer to the live product page at suglow.com for current data. The price ranges above were correct when this file was generated (2026-10-19).
 
 - Use the canonical product page for current product names, descriptions, prices and availability.
 - Do not invent delivery promises or return/refund terms beyond Suglow's published policy.
 
 ## Common questions
 
-- **Where does Suglow import products from?** Suglow imports directly from Malaysia, Thailand and Indonesia, with its own warehouse in Kuala Lumpur.
+- **Where does Suglow import products from?** Suglow imports directly from South Korea, Japan, Malaysia, Thailand and Indonesia, with its own warehouse in Kuala Lumpur.
 - **Does Suglow have physical stores?** Yes — two outlets in Rangpur City: RAMC Shopping Complex (Level 1, Shop No. 52) and Prime Medical College Gate, Badarganj Road.
 - **Does Suglow deliver outside Dhaka?** Yes — Suglow delivers nationwide across Bangladesh.
 - **Is cash on delivery available?** Yes — cash on delivery is available on orders across Bangladesh.

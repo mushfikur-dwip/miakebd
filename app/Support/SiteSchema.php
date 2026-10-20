@@ -176,7 +176,7 @@ class SiteSchema
         return $organization + [
             'alternateName' => ['Suglow BD', 'Suglow Bangladesh'],
             'image' => $brandImage,
-            'description' => "Bangladesh's largest authentic cosmetics and skincare retailer. Products imported directly from Malaysia, Thailand and Indonesia. Online delivery nationwide across Bangladesh, plus two physical outlets in Rangpur. Customer service available 24/7.",
+            'description' => "Bangladesh's largest authentic cosmetics and skincare retailer. Products imported directly from South Korea, Japan, Malaysia, Thailand and Indonesia. Online delivery nationwide across Bangladesh, plus two physical outlets in Rangpur. Customer service available 24/7.",
             'slogan' => 'Authentic cosmetics, delivered anywhere in Bangladesh',
             'telephone' => self::PHONE,
             'currenciesAccepted' => 'BDT',
@@ -267,7 +267,7 @@ class SiteSchema
                     'name' => 'Where does Suglow import its cosmetics from?',
                     'acceptedAnswer' => [
                         '@type' => 'Answer',
-                        'text' => 'Suglow imports cosmetics and skincare products directly from Malaysia, Thailand and Indonesia, operating its own warehouse in Kuala Lumpur. Direct importing is how Suglow keeps products authentic and prices competitive in Bangladesh.',
+                        'text' => 'Suglow imports cosmetics and skincare products directly from South Korea, Japan, Malaysia, Thailand and Indonesia, operating its own warehouse in Kuala Lumpur. Direct importing is how Suglow keeps products authentic and prices competitive in Bangladesh.',
                     ],
                 ],
                 [

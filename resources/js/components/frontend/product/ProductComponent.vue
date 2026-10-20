@@ -2,6 +2,11 @@
     <LoadingComponent :props="loading" />
     <section class="mb-10 sm:mb-20">
         <div class="container">
+            <router-link v-if="$route.params.brandSlug" :to="{ name: 'frontend.brands' }"
+                class="inline-flex items-center gap-2 mb-4 font-medium text-primary hover:underline">
+                <i class="lab-line-arrow-left rtl:rotate-180" aria-hidden="true"></i>
+                {{ $t('label.all_brands') }}
+            </router-link>
             <!-- Height held for the breadcrumb: it arrives after the products
                  and pushed the whole listing down 24px when it did. -->
             <div v-if="categorySlug" class="min-h-[24px]">

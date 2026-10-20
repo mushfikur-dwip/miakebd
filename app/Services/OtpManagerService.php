@@ -129,9 +129,14 @@ class OtpManagerService
     }
 
     /**
+     * $countryCode, when given, also binds the code to the country code the
+     * SMS was sent under (the otps `code` column). A wrong code counts against
+     * the number either way - a caller that checked the code itself first
+     * would let wrong guesses through uncounted.
+     *
      * @throws Exception
      */
-    public function verifyPhone(VerifyPhoneRequest $request): bool
+    public function verifyPhone(VerifyPhoneRequest $request, ?string $countryCode = null): bool
     {
         try {
             if (env('DEMO') == "True" || env('DEMO') == "TRUE" || env('DEMO') == "true" || env('DEMO') == 1) {
@@ -141,20 +146,19 @@ class OtpManagerService
             $attemptKey = 'otp-verify|phone|' . $request->post('phone');
             $this->assertAttemptsLeft($attemptKey);
 
-            $otp = DB::table('otps')->where([
+            $match = fn() => DB::table('otps')->where([
                 ['phone', $request->post('phone')],
                 ['token', $request->post('token')],
-            ]);
+            ])->when($countryCode !== null, fn($query) => $query->where('code', $countryCode));
+
+            $otp = $match();
             if ($otp->exists()) {
                 RateLimiter::clear($attemptKey);
                 $difference = (int) Carbon::now()->diffInSeconds($otp->first()->created_at, true);
                 if ($difference > (int) Settings::group('otp')->get('otp_expire_time') * 60) {
                     throw new Exception(trans('all.message.code_is_expired'), 422);
                 } else {
-                    DB::table('otps')->where([
-                        ['phone', $request->post('phone')],
-                        ['token', $request->post('token')],
-                    ])->update(['is_verified' => Ask::YES]);
+                    $match()->update(['is_verified' => Ask::YES]);
 
                     return true;
                 }

@@ -18,19 +18,30 @@ use Dipokhalder\Settings\Facades\Settings;
 use App\Http\Requests\VerifyEmailRequest;
 use App\Http\Requests\VerifyPhoneRequest;
 use App\Libraries\QueryExceptionLibrary;
+use App\Support\OtpSendLimit;
+use App\Support\OtpSendLimitException;
 
 class OtpManagerService
 {
 
     /**
+     * Every SMS code the site sends comes through here, so this is where the
+     * per-number allowance is checked - before the earlier code is replaced,
+     * so a refusal leaves it usable. Thrown outside the try below on purpose:
+     * that block rewraps every exception, and callers tell this one apart.
+     *
+     * @throws OtpSendLimitException when the number has had too many codes
      * @throws Exception
      */
     public function otpPhone(Request $request): bool
     {
+        if (env('DEMO') == "True" || env('DEMO') == "TRUE" || env('DEMO') == "true" || env('DEMO') == 1) {
+            return true;
+        }
+
+        OtpSendLimit::assertAllowed($request->post('country_code'), $request->post('phone'));
+
         try {
-            if (env('DEMO') == "True" || env('DEMO') == "TRUE" || env('DEMO') == "true" || env('DEMO') == 1) {
-                return true;
-            }
             $otp = DB::table('otps')->where([
                 ['phone', $request->post('phone')],
                 ['code', $request->post('country_code')],
@@ -50,6 +61,8 @@ class OtpManagerService
             ]);
 
             if (!blank($otp)) {
+                OtpSendLimit::record($request->post('country_code'), $request->post('phone'));
+
                 SendSmsCode::dispatch(
                     ['phone' => $request->post('phone'), 'code' => $request->post('country_code'), 'token' => $token]
                 );

@@ -8,6 +8,7 @@ import Toast from "vue-toastification";
 import "vue-toastification/dist/index.css";
 import ENV from './config/env.js';
 import { takeBootResponse, bootAdapter } from './services/bootApi.js';
+import { isDeadSession } from './services/sessionGuard.js';
 // The shop's typeface and icon set. Public Sans and Font Awesome are admin-only
 // and now load with the admin panel - see adminAssets.js.
 import "../../public/themes/default/fonts/urbanist/urbanist.css";
@@ -78,6 +79,13 @@ axios.interceptors.response.use(
                 headers: {},
                 config: error.config,
             };
+        }
+        // The server refused the token this browser holds: that session is
+        // over (see services/sessionGuard.js). Forget it here, once, so every
+        // screen falls back to its signed-out state - checkout to the guest
+        // form - instead of each request failing with "Unauthenticated.".
+        if (isDeadSession(error, store.getters.authToken)) {
+            store.dispatch('loginDataReset');
         }
         return Promise.reject(error);
     },

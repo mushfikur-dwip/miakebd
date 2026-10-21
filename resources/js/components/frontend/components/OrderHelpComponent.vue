@@ -41,6 +41,7 @@
 
 <script>
 import appService from "../../../services/appService";
+import phoneService from "../../../services/phoneService";
 
 // Used when the shop has not filled Settings -> Company in. Same number the
 // navbar and footer helplines fall back to; the three must not disagree.
@@ -110,8 +111,10 @@ export default {
 
             return code + phone.replace(/^0+/, '');
         },
+        // "01709786330": the number as people here read it. Settings ->
+        // Company stores it without the 0.
         displayNumber: function () {
-            return this.phoneDigits;
+            return phoneService.display(this.phoneDigits, this.callingCodeDigits);
         },
         // The dialer gets the international form: it works on a local handset
         // and it also works for a customer calling from abroad, which the

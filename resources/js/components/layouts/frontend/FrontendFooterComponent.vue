@@ -111,7 +111,7 @@
                         <p class="text-[13px] text-white/60 leading-relaxed">
                             Prime Medical College Gate<br>Badarganj Road, Rangpur
                         </p>
-                        <a :href="'tel:' + helplineNumber" class="footer-helpline">
+                        <a :href="helplineDial" class="footer-helpline">
                             <i class="lab-line-call text-base"></i>
                             <span dir="ltr">{{ helplineNumber }}</span>
                         </a>
@@ -148,6 +148,7 @@ import alertService from "../../../services/alertService";
 import LoadingComponent from "../../frontend/components/LoadingComponent";
 import menuSectionEnum from "../../../enums/modules/menuSectionEnum";
 import forEach from "lodash/forEach";
+import phoneService from "../../../services/phoneService";
 
 export default {
     name: "FrontendFooterComponent",
@@ -188,8 +189,12 @@ export default {
 
             return this.setting?.theme_footer_logo || this.setting?.theme_logo;
         },
+        // "01709786330", however it was saved in Settings -> Company.
         helplineNumber: function () {
-            return this.setting?.company_phone || '01709786330';
+            return phoneService.display(this.setting?.company_phone || '01709786330', this.setting?.company_calling_code);
+        },
+        helplineDial: function () {
+            return phoneService.dial(this.setting?.company_phone || '01709786330', this.setting?.company_calling_code);
         },
         // Same promoted sections as the header; reads the store the navbar
         // already fills, so the footer adds no request of its own.

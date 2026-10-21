@@ -31,25 +31,47 @@
                 </template>
 
                 <template v-else>
+                <!-- Plain Swiper markup, drawn by Vue and turned into a carousel
+                     by Swiper one frame later (initGallery). swiper/vue measured
+                     itself the moment it mounted, which forced a full-page
+                     layout (~170ms of a 4G phone's CPU) before the photo - the
+                     page's largest paint - could appear. swiper.css already lays
+                     this out as Swiper will: one full-width slide; app.css gives
+                     the thumbnails Swiper's width and gap until it starts. The
+                     same <img> elements stay on screen throughout. -->
                 <div v-if="images.length" class="col-12 sm:col-6 lg:col-5">
-                    <Swiper dir="ltr" :spaceBetween="10" :navigation="true" :thumbs="{ swiper: thumbsSwiper }"
-                        :modules="modules" class="gallery-swiper aspect-square bg-gray-100">
-                        <SwiperSlide v-for="(image, index) in images" :key="index" class="w-full">
-                            <inner-image-zoom :src="image" :zoomSrc="image" :zoomScale='1' zoomType="hover"
-                                :alt="index === 0 ? product.name : `${product.name} image ${index + 1}`"
-                                :hideHint='true' />
-                        </SwiperSlide>
-                    </Swiper>
+                    <div ref="gallery" dir="ltr" class="swiper gallery-swiper aspect-square bg-gray-100">
+                        <div class="swiper-wrapper">
+                            <!-- Below 640px each photo comes as its 600px phone
+                                 copy (phoneImage); the zoom still opens the
+                                 preview. master.blade.php preloads the same
+                                 URL for the first one at each width. -->
+                            <div v-for="(image, index) in images" :key="index" class="swiper-slide w-full">
+                                <inner-image-zoom :src="image" :zoomSrc="image" :zoomScale='1' zoomType="hover"
+                                    :sources="gallerySources[index]"
+                                    :alt="index === 0 ? product.name : `${product.name} image ${index + 1}`"
+                                    :hideHint='true' />
+                            </div>
+                        </div>
+                        <div ref="galleryPrev" class="swiper-button-prev"></div>
+                        <div ref="galleryNext" class="swiper-button-next"></div>
+                    </div>
 
-                    <Swiper dir="ltr" @swiper="setThumbsSwiper" :spaceBetween="12" :slidesPerView="4" :freeMode="true"
-                        :watchSlidesProgress="true" :modules="modules" class="thumb-swiper">
-                        <SwiperSlide v-for="(image, index) in images" :key="index"
-                            class="w-full cursor-pointer rounded-lg border border-gray-200 transition-all duration-500">
-                            <img class="w-full rounded-lg border-2 border-gray-200 transition-all duration-500"
-                                :src="image" :alt="`${product.name} thumbnail ${index + 1}`"
-                                width="180" height="180" loading="lazy" decoding="async" />
-                        </SwiperSlide>
-                    </Swiper>
+                    <div ref="thumbs" dir="ltr" class="swiper thumb-swiper">
+                        <div class="swiper-wrapper">
+                            <div v-for="(image, index) in images" :key="index"
+                                class="swiper-slide w-full cursor-pointer rounded-lg border border-gray-200 transition-all duration-500">
+                                <!-- The slide's own URL at each width, so a
+                                     thumbnail never costs a second download. -->
+                                <picture class="block">
+                                    <source v-if="phoneImage(index)" media="(max-width: 639px)" :srcset="phoneImage(index)">
+                                    <img class="w-full rounded-lg border-2 border-gray-200 transition-all duration-500"
+                                        :src="image" :alt="`${product.name} thumbnail ${index + 1}`"
+                                        width="180" height="180" loading="lazy" decoding="async" />
+                                </picture>
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <div v-else class="col-12 sm:col-6 lg:col-5">
@@ -341,7 +363,9 @@
 
 <script>
 import { ref } from "vue";
-import { Swiper, SwiperSlide } from 'swiper/vue';
+// Swiper's core, not swiper/vue: see initGallery().
+import Swiper from 'swiper';
+import afterPaint from "../../../services/afterPaint";
 import { FreeMode, Navigation, Thumbs } from 'swiper/modules';
 import LoadingComponent from "../components/LoadingComponent";
 import starRating from "vue-star-rating";
@@ -369,8 +393,6 @@ export default {
         ProductListComponent,
         CategoryBreadcrumbComponent,
         starRating,
-        Swiper,
-        SwiperSlide,
         LoadingComponent,
         OrderHelpComponent,
         ProductImage,
@@ -378,17 +400,10 @@ export default {
         'inner-image-zoom': InnerImageZoom
     },
     setup() {
-        const thumbsSwiper = ref(null);
         const seoHead = ref({});
         useHead(seoHead);
-        const setThumbsSwiper = (swiper) => {
-            thumbsSwiper.value = swiper;
-        };
         return {
-            thumbsSwiper,
-            setThumbsSwiper,
             seoHead,
-            modules: [FreeMode, Navigation, Thumbs],
         }
     },
     data() {
@@ -440,7 +455,7 @@ export default {
                 totalPrice: 0,
                 maximum_purchase_quantity: 0
             },
-            previewImg:null
+            previewImg:null,
         }
     },
     computed: {
@@ -465,6 +480,18 @@ export default {
         },
         images: function () {
             return this.$store.getters["frontendProduct/showImages"];
+        },
+        // `images` as phones should get them (Product::phonePreviews): the
+        // same URL where no phone copy has been generated.
+        phoneImages: function () {
+            return (this.product && this.product.phone_images) || [];
+        },
+        // inner-image-zoom's <source> list per slide; undefined = plain <img>.
+        gallerySources: function () {
+            return this.images.map((image, index) => {
+                const phone = this.phoneImage(index);
+                return phone ? [{ srcSet: phone, media: "(max-width: 639px)" }] : undefined;
+            });
         },
         videos: function () {
             return this.$store.getters["frontendProduct/showVideos"];
@@ -491,13 +518,71 @@ export default {
     mounted() {
         this.show();
         this.showRelatedProduct();
+        // Coming back to a product the store still holds: ready already.
+        this.scheduleGallery();
     },
     beforeUnmount() {
+        this.destroyGallery();
         if (this.cartButtonsObserver) {
             this.cartButtonsObserver.disconnect();
         }
     },
     methods: {
+        /**
+         * Turns the gallery markup into the photo carousel and its thumbnail
+         * strip - after the first photo has been painted, not before.
+         *
+         * Swiper reads its own size as it starts, and on a page the app has
+         * just drawn that read forces a full-page layout: ~170ms of a 4G
+         * phone's CPU that swiper/vue spent inside the render, before the
+         * photo (the page's largest paint) could appear. Here the photo is
+         * painted first (services/afterPaint.js). The <img> elements are the
+         * ones already on screen - Swiper only adds its classes and styles.
+         */
+        /** The phone copy of photo `index`, or null when it is the same file. */
+        phoneImage: function (index) {
+            const phone = this.phoneImages[index];
+            return phone && phone !== this.images[index] ? phone : null;
+        },
+        scheduleGallery: function () {
+            this.destroyGallery();
+            if (!this.productReady || !this.images.length) {
+                return;
+            }
+            this.cancelGallery = afterPaint(() => this.initGallery());
+        },
+        initGallery: function () {
+            const { gallery, thumbs, galleryPrev, galleryNext } = this.$refs;
+            if (!gallery || !thumbs) {
+                return;
+            }
+            const thumbSwiper = new Swiper(thumbs, {
+                modules: [FreeMode],
+                spaceBetween: 12,
+                slidesPerView: 4,
+                freeMode: true,
+                watchSlidesProgress: true,
+            });
+            const photoSwiper = new Swiper(gallery, {
+                modules: [Navigation, Thumbs],
+                spaceBetween: 10,
+                navigation: { prevEl: galleryPrev, nextEl: galleryNext },
+                thumbs: { swiper: thumbSwiper },
+            });
+            this.gallerySwipers = [photoSwiper, thumbSwiper];
+        },
+        destroyGallery: function () {
+            if (this.cancelGallery) {
+                this.cancelGallery();
+                this.cancelGallery = null;
+            }
+            for (const swiper of this.gallerySwipers || []) {
+                if (swiper && !swiper.destroyed) {
+                    swiper.destroy(true, true);
+                }
+            }
+            this.gallerySwipers = [];
+        },
         quantityAtLimit,
         /**
          * Admin-written descriptions often paste in images (some from other
@@ -874,7 +959,11 @@ export default {
         $route() {
             this.show();
             this.showRelatedProduct();
-        }
+        },
+        // The gallery's markup is drawn with the product (and redrawn for
+        // another product's photos); the carousel is built after that paint.
+        productReady: { flush: "post", handler() { this.scheduleGallery(); } },
+        images: { flush: "post", handler() { this.scheduleGallery(); } },
     }
 }
 </script>

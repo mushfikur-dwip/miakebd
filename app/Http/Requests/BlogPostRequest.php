@@ -2,11 +2,27 @@
 
 namespace App\Http\Requests;
 
+use App\Support\BlogVideo;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class BlogPostRequest extends FormRequest
 {
+    protected function prepareForValidation(): void
+    {
+        // The admin saves images with FormData, so its video list is JSON.
+        // Ordinary API callers may still submit an array. Malformed JSON is
+        // left intact and rejected by the array rule instead of clearing data.
+        if (is_string($this->input('videos'))) {
+            try {
+                $decoded = json_decode($this->input('videos'), true, 32, JSON_THROW_ON_ERROR);
+                $this->merge(['videos' => $decoded]);
+            } catch (\JsonException) {
+                // The validator reports the videos field below.
+            }
+        }
+    }
+
     public function authorize(): bool
     {
         return true;
@@ -26,6 +42,31 @@ class BlogPostRequest extends FormRequest
             'blog_category_id' => ['nullable', 'numeric', 'exists:blog_categories,id'],
             'excerpt'          => ['nullable', 'string', 'max:500'],
             'content'          => ['required', 'string'],
+            'videos'           => ['nullable', 'array', 'list', 'max:10'],
+            'videos.*'         => ['required', 'array:url,aspect_ratio,title,description,thumbnail_url,upload_date,transcript'],
+            'videos.*.url'     => ['bail', 'required', 'string', 'max:2048', function ($attribute, $value, $fail) {
+                if (BlogVideo::normalize(['url' => $value]) === null) {
+                    $fail('Paste a full HTTPS YouTube, Facebook video/reel, or TikTok video URL. For a short share link, open it first and copy the full video address; embed HTML is not supported.');
+                }
+            }],
+            'videos.*.aspect_ratio' => ['bail', 'nullable', 'string', function ($attribute, $value, $fail) {
+                if (BlogVideo::aspectRatio($value) === null) {
+                    $fail('Use auto or width:height (for example 9:16, 16:9 or 1:1). Each dimension must be 1 to 10000 and the ratio between 1:10 and 10:1.');
+                }
+            }],
+            'videos.*.title' => ['nullable', 'string', 'max:190'],
+            'videos.*.description' => ['nullable', 'string', 'max:1000'],
+            'videos.*.thumbnail_url' => ['bail', 'nullable', 'string', 'max:2048', function ($attribute, $value, $fail) {
+                if (!BlogVideo::isPublicImageUrl($value)) {
+                    $fail('The thumbnail must use a public HTTPS image URL.');
+                }
+            }],
+            'videos.*.upload_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'videos.*.transcript' => ['bail', 'nullable', 'string', 'max:20000', function ($attribute, $value, $fail) {
+                if (strip_tags($value) !== $value) {
+                    $fail('Enter the transcript as plain text, without HTML.');
+                }
+            }],
             'author_name'      => ['nullable', 'string', 'max:190'],
             'is_featured'      => ['nullable', 'boolean'],
             'published_at'     => ['nullable', 'date'],

@@ -38,13 +38,16 @@ class ProductRequest extends FormRequest
                 'required',
                 'numeric',
                 'max_digits:20',
-                Rule::unique("products", "sku")->whereNull('deleted_at')->ignore($this->route('product.id'))
+                // The database keeps SKU unique even after soft deletion.
+                // Match that constraint here so the form gets a usable error.
+                Rule::unique("products", "sku")->ignore($this->route('product.id'))
             ],
-            'product_category_id'        => ['required', 'numeric', 'not_in:0'],
-            'barcode_id'                 => ['required', 'numeric', 'not_in:0'],
+            'product_category_id'        => ['required', 'numeric', 'not_in:0', 'exists:product_categories,id'],
+            'barcode_id'                 => ['required', 'numeric', 'not_in:0', 'exists:barcodes,id'],
             'buying_price'               => ['required', new IniAmount()],
             'selling_price'              => ['required', new IniAmount()],
-            'tax_id[]'                   => ['nullable', 'numeric', 'max_digits:10'],
+            'tax_id'                     => ['nullable', 'array'],
+            'tax_id.*'                   => ['required', 'integer', 'max_digits:10', 'exists:taxes,id'],
             'product_brand_id'           => ['required', 'numeric', 'max_digits:10', 'exists:product_brands,id'],
             'status'                     => ['required', 'numeric', 'max:24'],
             'can_purchasable'            => ['required', 'numeric', 'max:24'],
@@ -55,7 +58,7 @@ class ProductRequest extends FormRequest
             'refundable'                 => ['required', 'numeric', 'max:24'],
             'maximum_purchase_quantity'  => ['required', 'numeric', 'max_digits:10'],
             'low_stock_quantity_warning' => ['required', 'numeric', 'max_digits:10'],
-            'unit_id'                    => ['required', 'numeric', 'not_in:0'],
+            'unit_id'                    => ['required', 'numeric', 'not_in:0', 'exists:units,id'],
             'weight'                     => ['nullable', 'string', 'max:100'],
             'warranty'                   => ['nullable', 'string', 'max:100'],
             'description'                => ['nullable', 'string', 'max:5000'],
@@ -71,6 +74,7 @@ class ProductRequest extends FormRequest
             'barcode_id'          => strtolower(trans('all.label.barcode_id')),
             'unit_id'             => strtolower(trans('all.label.unit_id')),
             'tax_id'              => strtolower(trans('all.label.tax_id')),
+            'tax_id.*'            => strtolower(trans('all.label.tax_id')),
         ];
     }
 

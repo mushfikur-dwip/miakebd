@@ -53,12 +53,12 @@
                     <p class="text-sm font-bold">{{ outletAddress && outletAddress.name }}</p>
                     <p class="text-xs leading-5">{{ joinAddress(outletAddress) }}</p>
                     <p v-if="outletAddress && outletAddress.phone" class="text-xs leading-5" dir="ltr">
-                        {{ (outletAddress.country_code || '') + outletAddress.phone }}
+                        {{ phoneText(outletAddress.phone, outletAddress.country_code) }}
                     </p>
                 </template>
                 <template v-else-if="shipping">
                     <p class="text-sm font-bold">{{ shipping.full_name }}</p>
-                    <p v-if="shipping.phone" class="text-xs leading-5" dir="ltr">{{ (shipping.country_code || '') + shipping.phone }}</p>
+                    <p v-if="shipping.phone" class="text-xs leading-5" dir="ltr">{{ phoneText(shipping.phone, shipping.country_code) }}</p>
                     <p class="text-xs leading-5">{{ joinAddress(shipping) }}</p>
                 </template>
             </div>
@@ -134,7 +134,7 @@
         <footer class="mt-10 pt-4 border-t border-gray-300 text-center">
             <p class="text-sm font-bold">{{ tr('thanks') }}</p>
             <p class="text-xs mt-1 text-paragraph" dir="auto">
-                {{ storeDomain }}<template v-if="company.company_phone"> · {{ tr('support', { phone: (company.company_calling_code || '') + ' ' + company.company_phone }) }}</template>
+                {{ storeDomain }}<template v-if="company.company_phone"> · {{ tr('support', { phone: phoneText(company.company_phone, company.company_calling_code) }) }}</template>
             </p>
             <p class="text-[10px] mt-2 text-paragraph">{{ tr('generated') }}</p>
         </footer>
@@ -148,6 +148,7 @@ import orderTypeEnum from "../../enums/modules/orderTypeEnum";
 import paymentStatusEnum from "../../enums/modules/paymentStatusEnum";
 import currencyPositionEnum from "../../enums/modules/currencyPositionEnum";
 import { tr } from "./invoiceText";
+import phoneService from "../../services/phoneService";
 
 export default {
     name: "OrderInvoiceComponent",
@@ -178,9 +179,9 @@ export default {
         companyAddress: function () {
             return (this.company.company_address || "").replace(/\s*,\s*/g, ", ");
         },
-        // "+880 1711000000 · hello@suglow.com"
+        // "01711000000 · hello@suglow.com"
         companyContact: function () {
-            const phone = this.company.company_phone ? ((this.company.company_calling_code || "") + " " + this.company.company_phone).trim() : "";
+            const phone = phoneService.display(this.company.company_phone, this.company.company_calling_code);
             return [phone, this.company.company_email || ""].filter((part) => part !== "").join(" · ");
         },
         storeDomain: function () {
@@ -208,7 +209,7 @@ export default {
             const user = this.orderUser || {};
             return {
                 name: billing.full_name || user.name || "",
-                phone: billing.phone ? (billing.country_code || "") + billing.phone : (user.phone ? (user.country_code || "") + user.phone : ""),
+                phone: billing.phone ? phoneService.display(billing.phone, billing.country_code) : phoneService.display(user.phone, user.country_code),
                 email: billing.email || user.email || "",
             };
         },
@@ -223,6 +224,9 @@ export default {
     },
     methods: {
         tr: tr,
+        phoneText: function (phone, countryCode) {
+            return phoneService.display(phone, countryCode);
+        },
         joinAddress: function (address) {
             if (!address) {
                 return "";

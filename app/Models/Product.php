@@ -196,6 +196,21 @@ class Product extends Model implements HasMedia
     }
 
     /**
+     * The same photos as `previews`, in the same order, as phones should get
+     * them: the 600px `phone` conversion where it is on disk, otherwise the
+     * preview - so a photo whose phone copy was never generated shows exactly
+     * what it showed before.
+     */
+    public function getPhonePreviewsAttribute(): array
+    {
+        $response = [];
+        foreach ($this->getMedia('product') as $image) {
+            $response[] = $this->firstConversionUrl($image, ['phone', 'preview'], 'images/default/product/preview.png');
+        }
+        return $response;
+    }
+
+    /**
      * The admin gallery: same images as `previews`, but carrying the media id so
      * the order can be changed. Media order_column drives which image is the
      * hero — every accessor above, and the storefront, take ->first().
@@ -236,6 +251,16 @@ class Product extends Model implements HasMedia
         $this->addMediaConversion('thumb')->width(168)->height(180)->keepOriginalImageFormat()->sharpen(10);
         $this->addMediaConversion('cover')->width(372)->height(405)->keepOriginalImageFormat()->sharpen(10);
         $this->addMediaConversion('preview')->width(1536)->height(1536)->keepOriginalImageFormat()->sharpen(10);
+        // The product gallery's photo on phones (see phonePreviews). Width
+        // only, so every shape fills the ~366px-wide gallery the way the
+        // preview does today, at ~1.6x density instead of the CDN's 800px copy
+        // of the preview: about a third fewer bytes for the page's largest
+        // picture, and the same look at phone size. Tap-to-zoom still opens
+        // the preview. Existing photos need
+        // `php artisan media-library:regenerate "App\Models\Product" --only=phone --only-missing --force`
+        // once; until then phonePreviews falls back to the preview.
+        $this->addMediaConversion('phone')->width(600)->keepOriginalImageFormat()->sharpen(10)
+            ->performOnCollections('product');
     }
 
     public function category(): \Illuminate\Database\Eloquent\Relations\BelongsTo

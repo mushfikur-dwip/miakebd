@@ -67,7 +67,7 @@
                     <span class="co-radio" aria-hidden="true"></span>
                     <span class="co-opt-text">
                         <b>{{ address.full_name }}</b>
-                        <span v-if="address.phone" dir="ltr">{{ address.country_code ?? "" }} {{ address.phone }}</span>
+                        <span v-if="address.phone" dir="ltr">{{ phoneText(address.phone, address.country_code) }}</span>
                         <span v-if="address.address">{{ address.address }}</span>
                         <span v-if="address.state" class="addr-district">{{ address.state }}</span>
                     </span>
@@ -81,6 +81,7 @@
 import alertService from "../../../../services/alertService";
 import deliveryFormService from "../../../../services/deliveryFormService";
 import DeliveryAddressFields from "./DeliveryAddressFields.vue";
+import phoneService from "../../../../services/phoneService";
 
 export default {
     name: "AddressComponent",
@@ -117,6 +118,9 @@ export default {
         },
     },
     methods: {
+        phoneText: function (phone, countryCode) {
+            return phoneService.display(phone, countryCode);
+        },
         startAdd: function () {
             this.editingId = null;
             this.form = deliveryFormService.empty(this.$store.getters.authInfo);

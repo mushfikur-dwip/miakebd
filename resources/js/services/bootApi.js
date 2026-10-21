@@ -1,18 +1,18 @@
 /**
  * API answers the server already printed into the page.
  *
- * On a first visit the product page could not draw its gallery until the
- * bundle had run AND GET /api/frontend/product/show had gone to the server and
- * back: ~0.3s on a 4G phone, after everything else. RootController::product()
- * puts that answer in the HTML as
+ * On a first visit the home page's hero and a product's gallery could not be
+ * drawn until the bundle had run AND one more request - the slides, the
+ * product - had gone to the server and back: ~0.2-0.3s on a 4G phone, after
+ * everything else. RootController puts those answers in the HTML as
  * window.__BOOT_API__ = { locale, responses: { "<url>": <json> } }, keyed by
  * the exact URL the store asks for, and the axios interceptor in app.js hands
  * the matching request its answer without the round trip.
  *
- * Measured on a throttled 4G phone (2026-10-21): it pays on the product page
- * (largest paint -0.44s with the page's chunk preloaded). The home page's
- * slides were tried the same way and rejected: the hero then joins the first
- * paint, which came later by about as much as the hero came sooner.
+ * Measured on a throttled 4G phone (2026-10-21): product page largest paint
+ * -0.44s (with the page's chunk preloaded); home -0.18s once Swiper no longer
+ * starts inside the render (SliderComponent::initHero) - before that the hero
+ * joined the first paint together with Swiper's setup and it was a wash.
  *
  * Deliberately narrow, so it can never show something the server would not:
  * - GET only, exact URL match - if the app ever builds the URL differently it

@@ -26,6 +26,8 @@ use App\Http\Requests\VerifyEmailRequest;
 use App\Http\Requests\VerifyPhoneRequest;
 use Illuminate\Support\Facades\Validator;
 use App\Http\Resources\PermissionResource;
+use App\Support\LoginLock;
+use App\Support\OtpSendLimitException;
 
 class ForgotPasswordController extends Controller
 {
@@ -82,6 +84,10 @@ class ForgotPasswordController extends Controller
                 } else {
                     return response(['status' => true, 'message' => trans("all.message.user_verify_success")]);
                 }
+            } catch (OtpSendLimitException $exception) {
+                // `errors.validation` is what the forgot-password screen shows;
+                // the generic answer below would hide why no code arrived.
+                return new JsonResponse(['errors' => ['validation' => $exception->getMessage()]], 429);
             } catch (Exception $exception) {
                 return response(['status' => false, 'message' => [trans('all.message.token_created_fail')]], 422);
             }
@@ -156,7 +162,7 @@ class ForgotPasswordController extends Controller
             $this->otpManagerService->otpPhone($request);
             return response(['status' => true, 'message' => trans("all.message.check_your_phone_for_code")]);
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => $exception->getMessage()], $exception instanceof OtpSendLimitException ? 429 : 422);
         }
     }
 
@@ -280,11 +286,15 @@ class ForgotPasswordController extends Controller
             // whoever held the old password. Revoke them all, then mint one.
             $user->tokens()->delete();
 
+            // The owner proved the number or address: a lock run up by
+            // someone guessing the old password no longer applies to them.
+            LoginLock::clearUser($request, $user);
+
             Auth::guard('web')->loginUsingId($user->id);
             $this->token = $user->createToken('auth_token')->plainTextToken;
             $permission        = PermissionResource::collection($this->permissionService->permission($user->roles[0]));
             $defaultPermission = AppLibrary::defaultPermission($permission);
-            return new JsonResponse([
+            $response = new JsonResponse([
                 'status'            => true,
                 'message'           => trans("all.message.reset_successfully"),
                 'token'             => $this->token,
@@ -293,6 +303,11 @@ class ForgotPasswordController extends Controller
                 'permission'        => $permission,
                 'defaultPermission' => $defaultPermission,
             ], 201);
+
+            // Reset by code from this browser: trusted like a password login.
+            LoginLock::trustDevice($request, $response, $user);
+
+            return $response;
         } else {
             return new JsonResponse([
                 'errors' => ['message' => [trans('all.message.user_does_not_exist')]]

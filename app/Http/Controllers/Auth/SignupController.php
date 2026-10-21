@@ -30,6 +30,7 @@ use App\Http\Requests\VerifyPhoneRequest;
 use App\Http\Resources\PermissionResource;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Support\OtpSendLimitException;
 
 class SignupController extends Controller
 {
@@ -55,7 +56,7 @@ class SignupController extends Controller
             $this->otpManagerService->otpPhone($request);
             return response(['status' => true, 'message' => trans("all.message.check_your_phone_for_code")]);
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => $exception->getMessage()], $exception instanceof OtpSendLimitException ? 429 : 422);
         }
     }
 

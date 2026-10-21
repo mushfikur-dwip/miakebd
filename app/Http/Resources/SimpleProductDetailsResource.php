@@ -30,6 +30,8 @@ class SimpleProductDetailsResource extends JsonResource
             'rating_star_count'         => (int) $this->rating_star_count,
             'image'                     => $this->cover,
             'images'                    => $this->previews,
+            // Same photos, phone size where generated (Product::phonePreviews).
+            'phone_images'              => $this->phonePreviews,
             'taxes'                     => SimpleTaxResource::collection($this->taxes),
             'reviews'                   => ProductReviewResource::collection($this->reviews),
             'videos'                    => ProductVideoResource::collection($this->videos),

@@ -16,12 +16,13 @@ try {
         ) { throw "Runtime data or secret in release: $name" }
         $entries[$name] = $entry
     }
-    foreach ($required in @(
-        'artisan', 'composer.json', 'composer.lock', 'bootstrap/app.php',
+    $requiredFiles = @(
+        'artisan', 'bootstrap/app.php',
         'resources/js/app.js', 'public/build/manifest.json', 'public/build/.htaccess',
-        'scripts/deploy.sh', 'DEPLOY-REVIEW.md', 'RELEASE-MANIFEST.json',
+        'RELEASE-MANIFEST.json',
         'public/images/art/auth.webp', 'resources/js/services/requestQuery.js'
-    )) {
+    )
+    foreach ($required in $requiredFiles) {
         if (-not $entries.ContainsKey($required)) { throw "Missing required file: $required" }
     }
     function Read-ZipJson([string]$name) {
@@ -29,6 +30,20 @@ try {
         try { return ($reader.ReadToEnd() | ConvertFrom-Json) } finally { $reader.Dispose() }
     }
     $release = Read-ZipJson 'RELEASE-MANIFEST.json'
+    if ($release.format -eq 'existing-dependencies-update') {
+        foreach ($required in @('scripts/deploy-update.sh', 'app/Support/HomepageIntro.php')) {
+            if (-not $entries.ContainsKey($required)) { throw "Missing update file: $required" }
+        }
+        foreach ($forbidden in @('composer.json', 'composer.lock', 'package.json', 'package-lock.json', 'scripts/deploy.sh')) {
+            if ($entries.ContainsKey($forbidden)) { throw "Dependency-preserving update would replace: $forbidden" }
+        }
+    } elseif ($release.format -eq 'existing-installation-update') {
+        foreach ($required in @('composer.json', 'composer.lock', 'scripts/deploy.sh', 'DEPLOY-REVIEW.md')) {
+            if (-not $entries.ContainsKey($required)) { throw "Missing release file: $required" }
+        }
+    } else {
+        throw "Unknown release format: $($release.format)"
+    }
     if (@($release.files).Count -ne $entries.Count - 1) { throw 'Release manifest file count mismatch' }
     foreach ($file in $release.files) {
         if (-not $entries.ContainsKey($file.path)) { throw "Manifest file missing: $($file.path)" }

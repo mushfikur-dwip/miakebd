@@ -7,6 +7,7 @@ use App\Http\Requests\PaginateRequest;
 use App\Libraries\QueryExceptionLibrary;
 use App\Models\BlogPost;
 use App\Support\BlogMetaResolver;
+use App\Support\BlogVideo;
 use Exception;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
@@ -92,6 +93,8 @@ class BlogPostService
             // schema, so a blank checkbox would insert null and fail.
             $validated['is_featured'] = (bool) ($validated['is_featured'] ?? false);
 
+            $validated['videos'] = array_map([BlogVideo::class, 'forStorage'], $validated['videos'] ?? []);
+
             $post = BlogPost::create($validated);
             $this->syncTags($post, $request);
 
@@ -130,6 +133,11 @@ class BlogPostService
             }
 
             $validated['is_featured'] = (bool) ($validated['is_featured'] ?? false);
+
+            // Omitted videos keeps the existing list; null or [] clears it.
+            if (array_key_exists('videos', $validated)) {
+                $validated['videos'] = array_map([BlogVideo::class, 'forStorage'], $validated['videos'] ?? []);
+            }
 
             $blogPost->update($validated);
             $this->syncTags($blogPost, $request);

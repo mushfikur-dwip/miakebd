@@ -201,7 +201,7 @@
 
                 <!-- 24/7 helpline. tel: so a tap dials on mobile. Falls back to
                      the store's own number if company_phone is unset. -->
-                <a :href="'tel:' + helplineNumber"
+                <a :href="helplineDial"
                     class="hidden xl:flex items-center gap-2.5 flex-shrink-0 group">
                     <i class="lab-line-call text-2xl text-primary"></i>
                     <span class="flex flex-col leading-tight">
@@ -234,7 +234,7 @@
                                     {{ textShortener(profile.name, 20) }}
                                 </dt>
                                 <dd class="text-sm font-medium whitespace-nowrap text-text" v-if="profile.phone">
-                                    <span dir="ltr">{{ profile.country_code }}{{ profile.phone }}</span>
+                                    <span dir="ltr">{{ phoneText(profile.phone, profile.country_code) }}</span>
                                 </dd>
                             </dl>
                         </div>
@@ -338,34 +338,37 @@
     </header>
 
     <!-- Mobile Search Start -->
-    <form @submit.prevent="search" id="search" role="search" :inert="!searchOpen" :aria-hidden="!searchOpen"
+    <form @submit.prevent="search" id="search" ref="searchForm" role="search" :inert="!searchOpen" :aria-hidden="!searchOpen"
         class="w-full  lg:w-auto fixed inset-0 z-30 py-5 px-4 bg-white transition-all duration-500 origin-top scale-y-0">
-        <div class="flex items-center justify-between mb-4">
-            <router-link :to="{ name: 'frontend.home' }"
-                class="router-link-active router-link-exact-active flex-shrink-0">
-                <img class="w-28 sm:w-32" :src="setting.theme_logo" alt="logo">
-            </router-link>
-            <button type="button" @click.prevent="hideTarget('search', 'search-active')"
-                :aria-label="$t('button.close')" class="w-11 h-11 flex items-center justify-center">
-                <i class="lab-line-circle-cross text-xl text-danger" aria-hidden="true"></i>
-            </button>
-        </div>
-        <div
-            class="w-full h-10 rounded-3xl flex items-center gap-2 px-4 mb-4 border border-gray-100 bg-gray-100 transition-all duration-300 focus-within:border-primary focus-within:bg-white">
-            <button class="lab-line-search text-lg flex-shrink-0" :aria-label="$t('label.search')"></button>
-            <input ref="mobileSearchInput" id="searchSomething" v-model="searchProduct" @input="searchElement" class="w-full min-w-0 h-full" :aria-label="$t('label.search')"
-                type="search" :placeholder="$t('label.search') + '...'">
-        </div>
-        <div class="lg:hidden h-[calc(100vh_-_140px)] rounded-xl overflow-y-auto p-4 bg-gray-100">
-            <ul v-if="searchProductLists.length > 0" id="searchProductLists">
-                <li :key="searchProductList.name"
-                    class="py-1 hover:px-2 whitespace-nowrap overflow-hidden text-ellipsis rounded-lg transition-all duration-300 hover:bg-white hover:text-primary"
-                    v-for="searchProductList in searchProductLists">
-                    <router-link class="block w-full py-2" @click="hideTarget('search', 'search-active')"
-                        :to="{ name: 'frontend.product.details', params: { slug: searchProductList.slug } }">{{ searchProductList.name }}</router-link>
-                </li>
-            </ul>
-        </div>
+        <!-- Contents only from the first open, or once the page is idle after loading (see whenPanelNeeded). -->
+        <template v-if="searchReady">
+            <div class="flex items-center justify-between mb-4">
+                <router-link :to="{ name: 'frontend.home' }"
+                    class="router-link-active router-link-exact-active flex-shrink-0">
+                    <img class="w-28 sm:w-32" :src="setting.theme_logo" alt="logo">
+                </router-link>
+                <button type="button" @click.prevent="hideTarget('search', 'search-active')"
+                    :aria-label="$t('button.close')" class="w-11 h-11 flex items-center justify-center">
+                    <i class="lab-line-circle-cross text-xl text-danger" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div
+                class="w-full h-10 rounded-3xl flex items-center gap-2 px-4 mb-4 border border-gray-100 bg-gray-100 transition-all duration-300 focus-within:border-primary focus-within:bg-white">
+                <button class="lab-line-search text-lg flex-shrink-0" :aria-label="$t('label.search')"></button>
+                <input ref="mobileSearchInput" id="searchSomething" v-model="searchProduct" @input="searchElement" class="w-full min-w-0 h-full" :aria-label="$t('label.search')"
+                    type="search" :placeholder="$t('label.search') + '...'">
+            </div>
+            <div class="lg:hidden h-[calc(100vh_-_140px)] rounded-xl overflow-y-auto p-4 bg-gray-100">
+                <ul v-if="searchProductLists.length > 0" id="searchProductLists">
+                    <li :key="searchProductList.name"
+                        class="py-1 hover:px-2 whitespace-nowrap overflow-hidden text-ellipsis rounded-lg transition-all duration-300 hover:bg-white hover:text-primary"
+                        v-for="searchProductList in searchProductLists">
+                        <router-link class="block w-full py-2" @click="hideTarget('search', 'search-active')"
+                            :to="{ name: 'frontend.product.details', params: { slug: searchProductList.slug } }">{{ searchProductList.name }}</router-link>
+                    </li>
+                </ul>
+            </div>
+        </template>
     </form>
     <!-- Mobile Search End -->
 
@@ -408,6 +411,8 @@ import forEach from "lodash/forEach";
 import axios from 'axios';
 import { useCanvas } from "../../../composables/canvas";
 import cartBump from "../../../composables/cartBump";
+import whenPanelNeeded from "../../../services/whenPanelNeeded";
+import phoneService from "../../../services/phoneService";
 
 
 export default {
@@ -433,6 +438,8 @@ export default {
             accountOpen: false,
             categoryMenuOpen: false,
             searchOpen: false,
+            // The phone search sheet's contents; see whenPanelNeeded.
+            searchReady: false,
             searchTimer: null,
             enums: {
                 activityEnum: activityEnum,
@@ -516,8 +523,12 @@ export default {
 
             return campaigns;
         },
+        // "01709786330", however it was saved in Settings -> Company.
         helplineNumber: function () {
-            return this.setting?.company_phone || '01709786330';
+            return phoneService.display(this.setting?.company_phone || '01709786330', this.setting?.company_calling_code);
+        },
+        helplineDial: function () {
+            return phoneService.dial(this.setting?.company_phone || '01709786330', this.setting?.company_calling_code);
         },
         /**
          * The Community link, normalised for use in href.
@@ -563,6 +574,9 @@ export default {
         this.currentRoute = this.$route.matched.length ? this.$route.path : window.location.pathname;
         this.loading.isActive = true;
         this.orderPermissionCheck();
+        this.stopSearchWatch = whenPanelNeeded(this.$refs.searchForm, 'search-active', () => {
+            this.searchReady = true;
+        });
 
         // Close the account dropdown on an outside click or Escape. The
         // trigger stops propagation, so its own click never reaches this.
@@ -679,6 +693,7 @@ export default {
 
     },
     beforeUnmount() {
+        this.stopSearchWatch?.();
         window.clearTimeout(this.searchTimer);
         // Listeners are on document, so they outlive the component unless
         // removed — every navigation would otherwise leak another pair.
@@ -686,6 +701,9 @@ export default {
         document.removeEventListener('keydown', this.onAccountKeydown);
     },
     methods: {
+        phoneText: function (phone, countryCode) {
+            return phoneService.display(phone, countryCode);
+        },
         closeAccountMenu: function (event) {
             if (!this.$refs.categoryMenu?.contains(event.target)) {
                 this.categoryMenuOpen = false;
@@ -710,6 +728,8 @@ export default {
             targetService.showTarget(id, cClass);
             if (id === 'search') {
                 this.searchOpen = true;
+                // So the input exists by the time it is focused below.
+                this.searchReady = true;
                 this.$nextTick(() => this.$refs.mobileSearchInput?.focus());
             }
         },

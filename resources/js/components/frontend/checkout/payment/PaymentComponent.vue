@@ -77,30 +77,14 @@
                     </template>
 
                     <template #action>
-                        <!-- Not a <label>: the policy links live inside the
-                             text, and a label would swallow their clicks. -->
-                        <div class="co-terms">
-                            <button type="button" class="co-cbx" :class="agreed ? 'checked' : ''"
-                                    role="checkbox" :aria-checked="agreed"
-                                    :aria-label="$t('message.agree_to_store_policies')"
-                                    @click.prevent="agreed = !agreed">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"
-                                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M20 6 9 17l-5-5" />
-                                </svg>
-                            </button>
-                            <div v-if="legalPages.length > 0">
-                                {{ $t('message.agree_to_policies') }}
-                                <template v-for="(page, index) in legalPages" :key="page.id"><router-link
-                                        :to="{ name: 'frontend.page', params: { slug: page.slug } }">{{ page.title }}</router-link><template
-                                        v-if="index < legalPages.length - 1">, </template></template>.
-                            </div>
-                            <div v-else>{{ $t('message.agree_to_store_policies') }}</div>
-                        </div>
+                        <!-- No "I agree to About us, Legal" tick here: it is
+                             asked once, when an account is created (sign-up and
+                             the guest's create-account panel), not on every
+                             order. -->
 
                         <!-- Desktop keeps the action in the card; on a phone it
                              lives in the bar pinned to the bottom instead. -->
-                        <div class="max-lg:hidden">
+                        <div class="max-lg:hidden mt-4">
                             <button type="button" class="co-place co-confirm" :class="submitting ? 'is-busy' : ''"
                                     :disabled="submitting" @click.prevent="confirmOrder">
                                 <span v-if="submitting" class="co-spin" aria-hidden="true"></span>
@@ -152,8 +136,8 @@ import alertService from "../../../../services/alertService";
 import appService from "../../../../services/appService";
 import sourceEnum from "../../../../enums/modules/sourceEnum";
 import askEnum from "../../../../enums/modules/askEnum";
-import menuSectionEnum from "../../../../enums/modules/menuSectionEnum";
 import ENV from "../../../../config/env";
+import phoneService from "../../../../services/phoneService";
 import pixelService from "../../../../services/pixelService";
 import ActivityEnum from "../../../../enums/modules/activityEnum";
 import orderTypeEnum from "../../../../enums/modules/orderTypeEnum";
@@ -179,7 +163,9 @@ export default {
             // The "Placing your order..." screen, from the moment the order is
             // sent until the browser leaves for the payment step.
             placing: false,
-            agreed: true,
+            // Set once this page is on its way back to the delivery step, so
+            // a dead session is announced once, not once per failed request.
+            leaving: false,
             form: {}
         }
     },
@@ -194,16 +180,12 @@ export default {
         profile: function () {
             return this.$store.getters.authInfo;
         },
+        authStatus: function () {
+            return this.$store.getters.authStatus;
+        },
         isGuest: function () {
             const user = this.$store.getters.authInfo;
             return !!user && parseInt(user.is_guest, 10) === askEnum.YES;
-        },
-        // Already fetched by the footer on every page, so this reads the store
-        // rather than firing a second request for the same list.
-        legalPages: function () {
-            const pages = this.$store.getters['frontendPage/lists'] || [];
-
-            return pages.filter(page => page.menu_section_id === menuSectionEnum.LEGAL);
         },
         paymentMethod: function () {
             return this.$store.getters['frontendCart/paymentMethod'];
@@ -278,7 +260,7 @@ export default {
                 return outlet.id ? {
                     heading: this.$t('label.pick_up_address'),
                     name: outlet.name,
-                    phone: outlet.phone ? ((outlet.country_code || '') + ' ' + outlet.phone).trim() : '',
+                    phone: phoneService.display(outlet.phone, outlet.country_code),
                     address: [outlet.address, outlet.state].filter(Boolean).join(', '),
                 } : null;
             }
@@ -288,12 +270,33 @@ export default {
             return address.id ? {
                 heading: this.$t('label.deliver_to'),
                 name: address.full_name,
-                phone: address.phone ? ((address.country_code || '') + ' ' + address.phone).trim() : '',
+                phone: phoneService.display(address.phone, address.country_code),
                 address: [address.address, address.state].filter(Boolean).join(', '),
             } : null;
         },
     },
+    watch: {
+        // Any request that finds the session revoked signs the store out
+        // (app.js), and then nothing on this page can be bought.
+        authStatus: function (value) {
+            if (!value) {
+                this.sessionEnded();
+            }
+        }
+    },
+    created() {
+        // Reached with no session at all (a reopened tab, a bookmark): no
+        // order can be placed from here, so go where one can.
+        if (!this.$store.getters.authStatus) {
+            this.leaving = true;
+            this.$router.replace({ name: 'frontend.checkout.checkout' });
+        }
+    },
     mounted() {
+        if (this.leaving) {
+            return;
+        }
+
         // "Reached checkout but did not buy" - the audience worth retargeting
         // hardest, and the step Meta optimises towards before a purchase exists.
         // Normally already sent from the checkout step; this covers a shopper
@@ -388,6 +391,29 @@ export default {
                 this.submitting = false;
             }
         },
+        /**
+         * An order can only be placed with a session: a guest's (started by
+         * the delivery form) or a customer's. Without one - it ended, or this
+         * page was reopened from history after it did - the order endpoint
+         * answers "Unauthenticated." to every press of Confirm Order. Back to
+         * the delivery step, which starts a fresh guest session; the cart
+         * stays as it is.
+         */
+        sessionEnded: function () {
+            if (this.leaving) {
+                return;
+            }
+            this.leaving = true;
+            this.placing = false;
+            this.submitting = false;
+
+            if (this.$store.getters.authStatus) {
+                this.$store.dispatch('loginDataReset');
+            }
+
+            alertService.error(this.$t('message.checkout_session_ended'));
+            this.$router.replace({ name: 'frontend.checkout.checkout' });
+        },
         selectPaymentMethod: function (paymentMethod) {
             this.$store.dispatch("frontendCart/paymentMethod", paymentMethod);
         },
@@ -406,6 +432,13 @@ export default {
         notifyOrderError: function (err) {
             const data = err && err.response ? err.response.data : null;
 
+            // The session behind this checkout is gone; "Unauthenticated."
+            // told the customer nothing they could act on.
+            if (err && err.response && err.response.status === 401) {
+                this.sessionEnded();
+                return;
+            }
+
             if (data && data.errors && typeof data.errors === 'object') {
                 forEach(data.errors, (error) => {
                     alertService.error(Array.isArray(error) ? error[0] : error);
@@ -422,11 +455,6 @@ export default {
         },
         confirmOrder: function () {
             if (this.submitting) {
-                return;
-            }
-
-            if (!this.agreed) {
-                alertService.error(this.$t('message.agree_to_store_policies'));
                 return;
             }
 

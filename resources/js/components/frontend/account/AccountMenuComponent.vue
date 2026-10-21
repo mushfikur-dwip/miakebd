@@ -6,7 +6,7 @@
                     class=" w-full h-full object-cover rounded-full border-2 border-white">
             </RouterLink>
             <h3 class="capitalize text-lg font-semibold text-center mb-0.5">{{ profile.name }}</h3>
-            <p class="text-center text-text" v-if="profile.phone">{{ profile.country_code }}{{ profile.phone }}</p>
+            <p class="text-center text-text" v-if="profile.phone" dir="ltr">{{ phoneText(profile.phone, profile.country_code) }}</p>
         </div>
         <nav class="flex flex-col">
             <router-link
@@ -65,6 +65,8 @@
 </template>
 
 <script>
+import phoneService from "../../../services/phoneService";
+
 export default {
     name: "AccountMenuComponent",
     data() {
@@ -85,6 +87,11 @@ export default {
         walletStatus: function () {
             const settings = this.$store.getters['frontendSetting/lists'];
             return settings.wallet_status ?? true;
+        },
+    },
+    methods: {
+        phoneText: function (phone, countryCode) {
+            return phoneService.display(phone, countryCode);
         },
     }
 };

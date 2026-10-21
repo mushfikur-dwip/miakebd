@@ -23,6 +23,7 @@ class BlogPost extends Model implements HasMedia
         'slug',
         'excerpt',
         'content',
+        'videos',
         'author_name',
         'created_by',
         'is_featured',
@@ -43,6 +44,7 @@ class BlogPost extends Model implements HasMedia
         'is_featured'      => 'boolean',
         'views'            => 'integer',
         'published_at'     => 'datetime',
+        'videos'           => 'array',
         'status'           => 'integer',
     ];
 

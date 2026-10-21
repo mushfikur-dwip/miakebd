@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Support\BlogVideo;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
@@ -19,6 +20,7 @@ class BlogDetailsResource extends JsonResource
             'slug'            => $this->slug,
             'excerpt'         => $this->summary,
             'content'         => $this->content,
+            'videos'          => BlogVideo::normalizeList($this->videos),
             'cover'           => $this->cover,
             'category'        => $this->category ? [
                 'name' => $this->category->name,

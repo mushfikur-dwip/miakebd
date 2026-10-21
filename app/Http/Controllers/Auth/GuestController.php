@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use App\Support\OtpSendLimitException;
 
 /**
  * Guest checkout.
@@ -151,7 +152,7 @@ class GuestController extends Controller
         try {
             $this->otpManagerService->otpPhone($request);
         } catch (Exception $exception) {
-            return new JsonResponse(['status' => false, 'message' => $exception->getMessage()], 422);
+            return new JsonResponse(['status' => false, 'message' => $exception->getMessage()], $exception instanceof OtpSendLimitException ? 429 : 422);
         }
 
         return new JsonResponse([

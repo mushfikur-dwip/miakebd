@@ -1,4 +1,35 @@
 {
+    "product_form": {
+        "not_saved": "Product was not saved",
+        "check_fields": "Fix the following fields and save again. Select an error to go to its field."
+    },
+    "blog_video": {
+        "heading": "Videos",
+        "hint": "Add up to 10 public YouTube, Facebook or TikTok videos. Paste the video link; no embed code is needed.",
+        "video": "Video",
+        "add": "Add video",
+        "remove": "Remove",
+        "url": "Video URL",
+        "shape": "Video shape",
+        "auto": "Auto (based on link)",
+        "landscape": "Landscape",
+        "portrait": "Portrait",
+        "square": "Square",
+        "custom": "Custom ratio",
+        "custom_ratio": "Width:height",
+        "ratio_hint": "Auto uses portrait for Shorts, Reels and TikTok; otherwise landscape. Choose the actual shape for other videos. Custom example: 1080:1920.",
+        "details": "Video details & transcript (optional)",
+        "seo_hint": "For video search metadata, add the actual video title, description, original upload date and a public thumbnail URL. YouTube thumbnails are filled automatically. A written transcript helps readers and search engines understand the video.",
+        "title": "Video title",
+        "description": "Video description",
+        "thumbnail_url": "Thumbnail image URL (HTTPS)",
+        "upload_date": "Original video upload date",
+        "transcript": "Video transcript",
+        "preview": "Preview video",
+        "full_url_hint": "Use the full video page URL from your browser. For a short TikTok or Facebook share link, open it first and copy the full URL. The video must be public and allow embedding.",
+        "watch_on": "Watch on {provider}",
+        "uploaded": "Uploaded"
+    },
     "menu": {
         "license": "License",
         "create": "Create",
@@ -911,7 +942,8 @@
         "full_address_placeholder": "House / flat, road, area, thana",
         "delivery_details": "Delivery details",
         "deliver_to": "Delivering to",
-        "added": "Added"
+        "added": "Added",
+        "create_account_one_click": "Create your account in one click"
     },
     "button": {
         "try_again": "Try again",
@@ -1161,7 +1193,7 @@
         "tags_hint": "Use tags (keywords) to show related products",
         "guest_checkout_intro": "Order in under a minute. Just your name and a mobile number, no password to remember.",
         "guest_phone_hint": "We use this to confirm your delivery and send order updates.",
-        "guest_can_create_account_later": "You can turn this into a full account after checkout.",
+        "guest_can_create_account_later": "You can create your account in one click on the next step.",
         "sign_in_for_faster_checkout": "Sign in to use your saved details.",
         "perk_saved_addresses": "Your saved delivery addresses",
         "perk_order_history": "Every past order in one place",
@@ -1184,7 +1216,7 @@
         "get_some_extra_note": "Apply a coupon code to this order",
         "agree_to_policies": "I have read and agree to the",
         "agree_to_store_policies": "I have read and agree to the store policies.",
-        "guest_no_account_needed": "No account needed — create one after checkout if you want.",
+        "guest_no_account_needed": "No account needed to place this order.",
         "select_delivery_method": "Choose how you want to receive your order",
         "select_a_store_location": "Please select a store location.",
         "shipping_charge_from_address": "The delivery charge is calculated from the district on your shipping address.",
@@ -1227,6 +1259,11 @@
         "order_placed_thanks_plain": "Thank you! We've received your order.",
         "placing_your_order": "Placing your order…",
         "confirming_your_order": "Confirming your order…",
-        "dont_close_this_page": "Please don't close this page"
+        "dont_close_this_page": "Please don't close this page",
+        "guest_account_note": "Use coupons and keep this order in your history. We text a code to the number you gave for delivery.",
+        "guest_account_created": "Your account is ready. You can apply a coupon now.",
+        "checkout_session_ended": "Your checkout session ended. Please enter your delivery details again — your cart is safe.",
+        "agree_policies_required": "Please tick the box to agree to the store policies.",
+        "coupon_after_account": "Coupons are used from an account. Create yours below in one click and {code} is applied right after."
     }
 }

@@ -21,7 +21,8 @@
                 </li>
                 <li class="flex items-center gap-2.5">
                     <i class="lab lab-line-call-calling lab-font-size-14"></i>
-                    <span class="text-sm leading-6 text-heading">{{ outlet.country_code }}{{ outlet.phone }}</span>
+                    <a :href="phoneDial(outlet.phone, outlet.country_code)" dir="ltr"
+                       class="text-sm leading-6 text-heading">{{ phoneText(outlet.phone, outlet.country_code) }}</a>
                 </li>
             </ul>
         </div>
@@ -35,7 +36,8 @@
             </li>
             <li class="flex items-center gap-2.5">
                 <i class="lab lab-line-call-calling lab-font-size-14"></i>
-                <span class="text-sm font-medium leading-6 text-heading">{{ setting.company_calling_code }}{{ setting.company_phone }}</span>
+                <a :href="phoneDial(setting.company_phone, setting.company_calling_code)" dir="ltr"
+                   class="text-sm font-medium leading-6 text-heading">{{ phoneText(setting.company_phone, setting.company_calling_code) }}</a>
             </li>
         </ul>
     </div>
@@ -45,9 +47,18 @@
 
 
 import statusEnum from "../../../enums/modules/statusEnum";
+import phoneService from "../../../services/phoneService";
 
 export default {
     name: "ContactUsComponent",
+    methods: {
+        phoneText: function (phone, countryCode) {
+            return phoneService.display(phone, countryCode);
+        },
+        phoneDial: function (phone, countryCode) {
+            return phoneService.dial(phone, countryCode) || null;
+        },
+    },
     computed: {
         outlets: function () {
             return this.$store.getters['frontendOutlet/lists'];

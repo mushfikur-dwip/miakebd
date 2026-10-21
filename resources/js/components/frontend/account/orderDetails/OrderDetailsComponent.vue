@@ -139,8 +139,8 @@
                         <li class="flex flex-wrap sm:flex-nowrap gap-2">
                             <span class="text-sm font-semibold capitalize w-20 flex-shrink-0">{{ $t('label.phone')
                                 }}:</span>
-                            <span class="text-sm font-normal capitalize" dir="ltr">{{ address.country_code }} {{
-                                address.phone
+                            <span class="text-sm font-normal capitalize" dir="ltr">{{
+                                phoneText(address.phone, address.country_code)
                             }}</span>
                         </li>
                         <li class="flex flex-wrap sm:flex-nowrap gap-2" v-if="address.email">
@@ -177,8 +177,8 @@
                         <li class="flex flex-wrap sm:flex-nowrap gap-2" v-if="outletAddress.phone">
                             <span class="text-sm font-semibold capitalize w-20 flex-shrink-0">{{ $t('label.phone')
                                 }}:</span>
-                            <span class="text-sm font-normal capitalize" dir="ltr">{{ outletAddress.country_code }}
-                                {{ outletAddress.phone }}</span>
+                            <span class="text-sm font-normal capitalize" dir="ltr">{{
+                                phoneText(outletAddress.phone, outletAddress.country_code) }}</span>
                         </li>
                         <li class="flex flex-wrap sm:flex-nowrap gap-2" v-if="outletAddress.email">
                             <span class="text-sm font-semibold capitalize w-20 flex-shrink-0">{{ $t('label.email')
@@ -298,6 +298,7 @@ import OrderSuccessComponent from "./OrderSuccessComponent.vue";
 import orderBridge from "../../../../services/orderBridge";
 import orderTypeEnum from "../../../../enums/modules/orderTypeEnum";
 import askEnum from "../../../../enums/modules/askEnum";
+import phoneService from "../../../../services/phoneService";
 
 export default {
     name: "OrderDetailsComponent",
@@ -463,6 +464,9 @@ export default {
         clearTimeout(this.successTimer);
     },
     methods: {
+        phoneText: function (phone, countryCode) {
+            return phoneService.display(phone, countryCode);
+        },
         showSuccess: function () {
             clearTimeout(this.successTimer);
             this.successReady = true;

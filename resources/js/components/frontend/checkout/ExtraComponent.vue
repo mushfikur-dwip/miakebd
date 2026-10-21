@@ -1,26 +1,14 @@
 <template>
     <LoadingComponent :props="loading" />
 
-    <!-- Guest checkout: coupons are counted per user row and every guest
-         checkout creates a new one, so they need a real account. -->
-    <div v-if="isGuest" class="co-lock">
-        <span class="co-lock-icon flex-shrink-0" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                 stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="11" width="18" height="11" rx="2" />
-                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-            </svg>
-        </span>
-        <div class="flex-auto">
-            <b>{{ $t('message.coupon_needs_account_title') }}</b>
-            <p>{{ $t('message.coupon_needs_account_note') }}</p>
-            <router-link :to="{ name: 'auth.login' }" class="co-lock-cta">
-                {{ $t('button.one_click_login') }}
-            </router-link>
-        </div>
-    </div>
-
-    <div v-else class="co-extra">
+    <!-- Everyone sees the coupon box and the shop's codes, guests included:
+         the ads promise a first-purchase code, and most of that traffic
+         checks out as a guest. A code is USED only from an account (the
+         shop's rule; the server refuses guests - limit_per_user counts user
+         rows and every guest checkout is a new one). So a guest's Apply keeps
+         the code, points at the one-click account panel below, and applies it
+         the moment the account exists. -->
+    <div class="co-extra">
         <h4>
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M11.59 2H4a2 2 0 0 0-2 2v7.59a2 2 0 0 0 .59 1.41l8.41 8.41a2 2 0 0 0 2.83 0l7.17-7.17a2 2 0 0 0 0-2.83L13 2.59A2 2 0 0 0 11.59 2ZM7 8.5A1.5 1.5 0 1 1 8.5 7 1.5 1.5 0 0 1 7 8.5Z" />
@@ -54,6 +42,9 @@
                 </button>
             </form>
             <small class="db-field-alert" v-if="couponError">{{ couponError }}</small>
+            <p v-else-if="isGuest && pendingCode" class="co-cpn-note" role="status">
+                {{ $t('message.coupon_after_account', { code: pendingCode }) }}
+            </p>
 
             <div v-if="coupons.length > 0" class="co-coupons">
                 <button v-for="coupon in coupons" :key="coupon.id" type="button"
@@ -64,23 +55,28 @@
             </div>
         </template>
     </div>
+
+    <GuestAccountComponent v-if="isGuest" ref="account" />
 </template>
 
 <script>
 import alertService from "../../../services/alertService";
 import LoadingComponent from "../components/LoadingComponent.vue";
 import askEnum from "../../../enums/modules/askEnum";
+import GuestAccountComponent from "./GuestAccountComponent.vue";
 
 export default {
     name: "ExtraComponent",
-    components: { LoadingComponent },
+    components: { LoadingComponent, GuestAccountComponent },
     data() {
         return {
             loading: {
                 isActive: false
             },
             code: null,
-            couponError: ""
+            couponError: "",
+            // A guest's code, held until their account exists.
+            pendingCode: null
         }
     },
     computed: {
@@ -102,29 +98,39 @@ export default {
         }
     },
     mounted() {
-        // A guest cannot apply any of them, so skip the request entirely.
-        if (this.isGuest) {
-            // A coupon left over from an earlier order is still sitting in
-            // localStorage, and the guest panel renders no remove button — so
-            // there was no way to get rid of it. OrderRequest rejects any
-            // coupon_id from a guest, which made every order after the first
-            // one fail with nothing on screen explaining why. Drop it here so
-            // an already-stuck browser heals itself on the next checkout.
-            if (this.hasCoupon) {
-                this.$store.dispatch("frontendCart/destroyCoupon").then().catch();
-            }
-
-            return;
+        // A coupon left in localStorage from an earlier signed-in order would
+        // show as applied to a guest, who cannot use it: PaymentComponent sends
+        // no coupon_id for a guest, and the order would then carry a discount
+        // with no coupon behind it and be refused. Dropped here.
+        if (this.isGuest && this.hasCoupon) {
+            this.$store.dispatch("frontendCart/destroyCoupon").then().catch();
         }
 
-        this.loading.isActive = true;
-        this.$store.dispatch("frontendCoupon/lists", {}).then(() => {
-            this.loading.isActive = false;
-        }).catch(() => {
-            this.loading.isActive = false;
-        });
+        // The codes are public; guests see them too.
+        this.loadCoupons();
+    },
+    watch: {
+        // The guest's account was just created in the panel below: use the
+        // code they tried. A watcher, not an event from the panel - the panel
+        // is removed in the same update that turns them into a customer, and
+        // an unmounted component's events are dropped.
+        isGuest: function (value, before) {
+            if (before && !value && this.pendingCode) {
+                this.code = this.pendingCode;
+                this.pendingCode = null;
+                this.applyCoupon();
+            }
+        }
     },
     methods: {
+        loadCoupons() {
+            this.loading.isActive = true;
+            this.$store.dispatch("frontendCoupon/lists", {}).then(() => {
+                this.loading.isActive = false;
+            }).catch(() => {
+                this.loading.isActive = false;
+            });
+        },
         pickCoupon(coupon) {
             this.code = coupon.code;
             this.couponError = "";
@@ -132,6 +138,20 @@ export default {
         },
         applyCoupon() {
             if (!this.code) {
+                return;
+            }
+
+            // Coupons are used from an account. Keep the code, say so, and
+            // bring the one-click account panel into view; the watcher above
+            // applies the code once the account exists.
+            if (this.isGuest) {
+                this.couponError = "";
+                this.pendingCode = this.code;
+                this.$nextTick(() => {
+                    if (this.$refs.account) {
+                        this.$refs.account.attention();
+                    }
+                });
                 return;
             }
 
@@ -168,63 +188,17 @@ export default {
 </script>
 
 <style scoped>
-.co-lock {
-    display: flex;
-    gap: 11px;
-    align-items: flex-start;
-    margin: 14px 0;
-    padding: 14px;
-    border-radius: 11px;
-    background: linear-gradient(140deg, #ffffff, rgb(var(--primary) / 0.045));
-    border: 1px solid rgb(var(--primary) / 0.16);
-}
-
-.co-lock-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
+/* A guest's Apply: the code waits for the account panel below. Information,
+   not an error - nothing they did was wrong. */
+.co-cpn-note {
+    margin: 8px 0 0;
+    padding: 8px 11px;
     border-radius: 9px;
-    color: rgb(var(--primary));
-    background: rgb(var(--primary) / 0.08);
-}
-
-.co-lock-icon svg {
-    width: 15px;
-    height: 15px;
-}
-
-.co-lock b {
-    display: block;
-    margin-bottom: 2px;
-    font-size: 14px;
-    font-weight: 700;
-}
-
-.co-lock p {
-    margin: 0 0 10px;
     font-size: 12px;
-    color: #6e7191;
-}
-
-.co-lock-cta {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    height: 36px;
-    padding: 0 16px;
-    border-radius: 99px;
-    font-size: 12.5px;
-    font-weight: 700;
-    color: #ffffff;
-    background: rgb(var(--primary));
-    transition: filter 0.2s ease, transform 0.2s ease;
-}
-
-.co-lock-cta:hover {
-    filter: brightness(1.2);
-    transform: translateY(-1px);
+    line-height: 1.5;
+    color: #1f1f39;
+    background: #ffffff;
+    border: 1px dashed rgb(var(--primary) / 0.35);
 }
 
 /* Applied coupon */
@@ -309,13 +283,11 @@ export default {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .co-lock-cta,
     .co-applied-remove,
     .co-coupon {
         transition: none;
     }
 
-    .co-lock-cta:hover,
     .co-applied-remove:hover,
     .co-coupon:hover {
         transform: none;

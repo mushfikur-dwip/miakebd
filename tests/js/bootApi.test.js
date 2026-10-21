@@ -60,3 +60,20 @@ test('the product store asks for exactly the URL RootController::productBootApi(
     await storeContext(frontendProduct).dispatch('show', { slug: 'toner', review_limit: 3 });
     assert.deepEqual(urls, [KEY]);
 });
+
+test('the hero slider asks for exactly the URL RootController::heroBootApi() inlines', async () => {
+    const { loadStoreModule, storeContext } = await import('./helpers/loadStoreModule.js');
+    const { default: requestQuery } = await import('../../resources/js/services/requestQuery.js');
+    const { default: statusEnum } = await import('../../resources/js/enums/modules/statusEnum.js');
+    const { default: sliderPositionEnum } = await import('../../resources/js/enums/modules/sliderPositionEnum.js');
+    const urls = [];
+    const { frontendSlider } = await loadStoreModule(new URL('../../resources/js/store/modules/frontend/frontendSlider.js', import.meta.url), {
+        axios: { get: async (url) => { urls.push(url); return { data: { data: [] } }; } },
+        appService: { requestHandler: requestQuery },
+    });
+    // SliderComponent's sliderProps.search.
+    await storeContext(frontendSlider).dispatch('lists', {
+        paginate: 0, order_column: 'id', order_type: 'desc', status: statusEnum.ACTIVE, position: sliderPositionEnum.HERO,
+    });
+    assert.deepEqual(urls, ['frontend/slider?paginate=0&order_column=id&order_type=desc&status=5&position=5']);
+});

@@ -221,6 +221,13 @@
     .swiper.banner-swiper { min-height: 0 }
     .thumb-swiper .swiper-slide-thumb-active { @apply border-primary }
     .thumb-swiper .swiper-slide-thumb-active img { @apply border-white }
+    /* The product gallery starts Swiper one frame after its first paint
+       (ProductDetailsComponent::initGallery). Until then the thumbnails take
+       the width, gap and first-active border Swiper will give them, so
+       nothing moves when it starts. */
+    .thumb-swiper:not(.swiper-initialized) .swiper-slide { width: calc((100% - 36px) / 4); margin-right: 12px }
+    .thumb-swiper:not(.swiper-initialized) .swiper-slide:first-child { @apply border-primary }
+    .thumb-swiper:not(.swiper-initialized) .swiper-slide:first-child img { @apply border-white }
     /*==================================
             CLIENT SIDE PART END
     ==================================*/

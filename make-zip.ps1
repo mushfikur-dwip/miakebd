@@ -1,15 +1,17 @@
 <#
   Build an update ZIP for an existing Suglow Laravel installation.
-  Includes source, locked dependency manifests, built frontend and shared assets.
+  Includes source, built frontend and shared assets. Full mode also includes
+  locked dependency manifests; -AppOnly retains the server's installed packages.
   Excludes secrets, dependencies, uploads, database files and server rewrite rules.
 
   Run after npm.cmd run build:
-    ./make-zip.ps1 -Name BRAND-DIRECTORY-2026-10-19 -Extra @('DEPLOY-BRAND-DIRECTORY-2026-10-19.md', 'DEPLOY-HOMEPAGE-ADMIN-2026-10-19.md', 'DEPLOY-PHP83-FIX-2026-10-19.md')
+    ./make-zip.ps1 -Name QUICK-UPDATE-2026-10-21 -AppOnly -Extra DEPLOY-QUICK-UPDATE-2026-10-21.md
 #>
 param(
     [Parameter(Mandatory = $true)]
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')][string]$Name,
-    [string[]]$Extra = @()
+    [string[]]$Extra = @(),
+    [switch]$AppOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -49,6 +51,18 @@ $files = @(
     'public\robots.txt', 'public\llms.txt',
     'public\firebase-cdn.txt', 'public\firebase-content.txt'
 ) + $Extra
+
+if ($AppOnly) {
+    $dirs = @($dirs | Where-Object { $_ -notin @('tests', 'scripts') })
+    $files = @($files | Where-Object {
+        $_ -notin @(
+            'composer.json', 'composer.lock', 'package.json', 'package-lock.json',
+            'vite.config.js', 'tailwind.config.js', 'postcss.config.js',
+            'phpunit.xml', 'phpstan.neon', 'DEPLOY-REVIEW.md', 'DEPLOY-STEPS.md',
+            'CODE-REVIEW.md'
+        )
+    }) + 'scripts\deploy-update.sh'
+}
 
 $entries = New-Object 'System.Collections.Generic.List[string]'
 foreach ($dir in $dirs) {
@@ -102,7 +116,7 @@ try {
     }
     $manifest = [ordered]@{
         release = $Name
-        format = 'existing-installation-update'
+        format = if ($AppOnly) { 'existing-dependencies-update' } else { 'existing-installation-update' }
         created_utc = [DateTime]::UtcNow.ToString('o')
         files = $manifestFiles.ToArray()
     } | ConvertTo-Json -Depth 5

@@ -1,5 +1,5 @@
 <template>
-    <LoadingComponent :props="loading" />
+    <LoadingComponent :props="displayLoading" />
     <SmSidebarModalCreateComponent :props="addButton" />
 
     <div id="sidebar" @click.self="reset"
@@ -7,10 +7,20 @@
         <div class="w-full max-w-xl h-screen overflow-x-hidden thin-scrolling bg-white ms-auto ltr:translate-x-full rtl:-translate-x-full">
         <div class="drawer-header">
             <h3 class="drawer-title">{{ $t("menu.products") }}</h3>
-            <button class="fa-solid fa-xmark close-btn" @click="reset"></button>
+            <button :disabled="saving" class="fa-solid fa-xmark close-btn" @click="reset"></button>
         </div>
         <div class="drawer-body">
-            <form @submit.prevent="save">
+            <form ref="productForm" @submit.prevent="save" :aria-busy="saving">
+                <div v-if="saveError" ref="errorSummary" role="alert" tabindex="-1"
+                    class="mb-5 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+                    <p class="font-semibold">{{ $t('product_form.not_saved') }}</p>
+                    <p class="mt-1">{{ errorItems.length ? $t('product_form.check_fields') : saveError }}</p>
+                    <ul v-if="errorItems.length" class="mt-2 list-disc ps-5 space-y-1">
+                        <li v-for="(error, index) in errorItems" :key="`${error.field}-${index}`">
+                            <button type="button" class="text-start underline" @click="focusError(error.field)">{{ error.message }}</button>
+                        </li>
+                    </ul>
+                </div>
                 <div class="form-row">
                     <div class="form-col-12 sm:form-col-6">
                         <label for="name" class="db-field-title required">{{ $t("label.name") }}</label>
@@ -313,11 +323,11 @@
 
                     <div class="col-12">
                         <div class="flex flex-wrap gap-3 mt-4">
-                            <button type="submit" class="db-btn py-2 text-white bg-primary">
+                            <button type="submit" :disabled="saving" class="db-btn py-2 text-white bg-primary disabled:opacity-50">
                                 <i class="lab lab-fill-save"></i>
                                 <span>{{ $t("label.save") }}</span>
                             </button>
-                            <button type="button" class="modal-btn-outline modal-close" @click="reset">
+                            <button type="button" :disabled="saving" class="modal-btn-outline modal-close" @click="reset">
                                 <i class="lab lab-fill-close-circle"></i>
                                 <span>{{ $t("button.close") }}</span>
                             </button>
@@ -341,6 +351,7 @@ import appService from "../../../services/appService";
 import VueTagsInput from "@sipec/vue3-tags-input";
 import { quillEditor } from 'vue3-quill';
 import { useCanvas } from "../../../composables/canvas";
+import { productFormErrors } from "../../../services/productFormErrors.js";
 
 
 export default {
@@ -371,6 +382,8 @@ export default {
                 }
             },
             errors: {},
+            saveError: "",
+            saving: false,
             productCategories: [],
             units: [],
             productBrands: [],
@@ -441,6 +454,12 @@ export default {
         });
     },
     computed: {
+        displayLoading: function () {
+            return { ...this.loading, isActive: this.saving || this.loading.isActive };
+        },
+        errorItems: function () {
+            return Object.entries(this.errors).flatMap(([field, messages]) => messages.map(message => ({ field, message })));
+        },
         addButton: function () {
             return { title: this.$t("button.add_product") }
         },
@@ -496,9 +515,11 @@ export default {
             return appService.onlyNumber(e);
         },
         reset: function () {
+            if (this.saving) return;
             useCanvas().closeCanvas('sidebar');
             this.$store.dispatch('product/reset').then().catch();
             this.errors = {};
+            this.saveError = "";
             this.$props.props.form = {
                 name: "",
                 sku: "",
@@ -532,50 +553,66 @@ export default {
                 this.loading.isActive = false;
             });
         },
-        save: function () {
+        focusError: function (field) {
+            const id = field.split('.')[0];
+            const form = this.$refs.productForm;
+            const target = [...(form?.querySelectorAll('[id]') || [])].find(element => element.id === id);
+            if (!target) return;
+            const control = target.matches('input,textarea,select,button,[contenteditable="true"]')
+                ? target : target.querySelector('input,textarea,select,button,[contenteditable="true"]');
+            target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            control?.focus({ preventScroll: true });
+        },
+        showSaveError: function (err) {
+            const result = productFormErrors(err, this.$t('message.something_went_wrong'));
+            this.errors = result.fields;
+            this.saveError = result.message;
+            return this.$nextTick(() => {
+                this.$refs.errorSummary?.focus({ preventScroll: true });
+                this.$refs.errorSummary?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+            });
+        },
+        save: async function () {
+            if (this.saving) return;
+            this.saving = true;
+            this.saveError = "";
+            this.errors = {};
+            this.loading.isActive = true;
             try {
                 this.props.form.tags = JSON.stringify(this.props.form.convertTags);
                 const tempId = this.$store.getters['product/temp'].temp_id;
-                this.loading.isActive = true;
-                this.$store.dispatch('product/save', this.props).then((res) => {
-                    useCanvas().closeCanvas('sidebar');
-                    this.loading.isActive = false;
-                    alertService.successFlip((tempId === null ? 0 : 1), this.$t('menu.products'));
-                    this.props.form = {
-                        name: "",
-                        sku: "",
-                        product_category_id: null,
-                        barcode_id: null,
-                        buying_price: "",
-                        selling_price: "",
-                        tax_id: [],
-                        product_brand_id: null,
-                        status: statusEnum.ACTIVE,
-                        can_purchasable: askEnum.NO,
-                        pos_only: askEnum.NO,
-                        show_stock_out: activityEnum.DISABLE,
-                        refundable: askEnum.NO,
-                        maximum_purchase_quantity: "",
-                        low_stock_quantity_warning: "",
-                        unit_id: null,
-                        weight: "",
-                        warranty: "",
-                        tags: "",
-                        convertTags: [],
-                        description: "",
-                    }
-                    this.getSku();
-                    this.errors = {};
-                }).catch((err) => {
-                    this.loading.isActive = false;
-                    this.errors = {};
-                    if (err.response && err.response.data && err.response.data.errors) {
-                        this.errors = err.response.data.errors;
-                    } else {
-                        alertService.error(err.response.data.message);
-                    }
-                })
+                await this.$store.dispatch('product/save', this.props);
+                useCanvas().closeCanvas('sidebar');
+                alertService.successFlip((tempId === null ? 0 : 1), this.$t('menu.products'));
+                this.props.form = {
+                    name: "",
+                    sku: "",
+                    product_category_id: null,
+                    barcode_id: null,
+                    buying_price: "",
+                    selling_price: "",
+                    tax_id: [],
+                    product_brand_id: null,
+                    status: statusEnum.ACTIVE,
+                    can_purchasable: askEnum.NO,
+                    pos_only: askEnum.NO,
+                    show_stock_out: activityEnum.DISABLE,
+                    refundable: askEnum.NO,
+                    maximum_purchase_quantity: "",
+                    low_stock_quantity_warning: "",
+                    unit_id: null,
+                    weight: "",
+                    warranty: "",
+                    tags: "",
+                    convertTags: [],
+                    description: "",
+                };
+                this.getSku();
+                this.errors = {};
             } catch (err) {
+                await this.showSaveError(err);
+            } finally {
+                this.saving = false;
                 this.loading.isActive = false;
             }
         }

@@ -317,11 +317,12 @@
          the structured data above uses them: this sits inside a <script>. --}}
     <script>window.__BOOT_SETTING__ = {!! json_encode($bootSetting ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!};</script>
 
-    {{-- API answers the page's first screen needs (today: the product, on a
-         product page), keyed by the URL the app requests them under, so the
-         app draws them without another round trip. Used once, by a guest in
-         English only - see resources/js/services/bootApi.js and
-         RootController::productBootApi(). Same HEX flags as above. --}}
+    {{-- API answers the page's first screen needs (the hero slides on the home
+         page, the product on a product page), keyed by the URL the app
+         requests them under, so the app draws them without another round
+         trip. Used once, by a guest in English only - see
+         resources/js/services/bootApi.js and RootController::bootAnswer().
+         Same HEX flags as above. --}}
     @if (!empty($bootApi))
         <script>window.__BOOT_API__ = {!! json_encode(['locale' => 'en', 'responses' => $bootApi], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!};</script>
     @endif
@@ -582,6 +583,7 @@
                 @if (!empty($blogPost['image']))
                     <img src="{{ $blogPost['image'] }}" alt="{{ $blogPost['name'] }}" width="1200" height="630" style="max-width:100%;height:auto">
                 @endif
+                @include('partials.blog-videos', ['videos' => $blogPost['videos'] ?? []])
                 {!! $blogPost['body'] !!}
                 <p><a href="{{ $siteUrl }}/blog">More articles on the Suglow blog</a> ·
                    <a href="{{ $siteUrl }}/product">Shop authentic cosmetics</a></p>

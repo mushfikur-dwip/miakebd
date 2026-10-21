@@ -48,6 +48,27 @@ trait ResolvesMediaUrls
     }
 
     /**
+     * The first of `$conversions` that is really on disk (same check as
+     * conversionUrl()), else the original upload.
+     *
+     * @param array<int, string> $conversions
+     */
+    protected function firstConversionUrl(?Media $media, array $conversions, string $fallback): string
+    {
+        if (!$media) {
+            return asset($fallback);
+        }
+
+        foreach ($conversions as $conversion) {
+            if ($media->hasGeneratedConversion($conversion) && self::conversionFileExists($media, $conversion)) {
+                return self::encodeMediaUrl($media->getUrl($conversion));
+            }
+        }
+
+        return self::encodeMediaUrl($media->getUrl());
+    }
+
+    /**
      * Is the generated file actually there?
      *
      * A local stat, memoised per media id and conversion for the life of the

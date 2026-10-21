@@ -105,6 +105,10 @@
                     errors.password[0]
                 }}</small>
             </div>
+            <div class="mb-6">
+                <PolicyAgreeComponent v-model="agreed" />
+                <small class="db-field-alert" v-if="errors.agree">{{ errors.agree }}</small>
+            </div>
             <button
                 type="submit"
                 class="font-bold text-center w-full h-12 leading-12 rounded-full bg-primary text-white capitalize mb-6"
@@ -133,14 +137,18 @@ import ENV from "../../../config/env";
 import askEnum from "../../../enums/modules/askEnum";
 import alertService from "../../../services/alertService";
 import router from "../../../router";
+import PolicyAgreeComponent from "../components/PolicyAgreeComponent.vue";
 export default {
     name: "LoginComponent",
-    components: { LoadingComponent },
+    components: { LoadingComponent, PolicyAgreeComponent },
     data() {
         return {
             loading: {
                 isActive: false,
             },
+            // Creating an account is where the store policies are agreed to
+            // (checkout no longer asks), so it starts unticked.
+            agreed: false,
             form: {
                 name: "",
                 email: "",
@@ -178,6 +186,11 @@ export default {
             return appService.phoneNumber(e);
         },
         signup: function () {
+            if (!this.agreed) {
+                this.errors = { agree: this.$t("message.agree_policies_required") };
+                return;
+            }
+
             try {
                 this.loading.isActive = true;
                 this.form.country_code = "+880";

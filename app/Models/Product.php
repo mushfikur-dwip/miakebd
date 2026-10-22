@@ -53,7 +53,9 @@ class Product extends Model implements HasMedia
         'shipping_type',
         'shipping_cost',
         'is_product_quantity_multiply',
-
+        // Derived from the name by seo:generate (App\Support\ProductTypes).
+        'seo_type',
+        'seo_concerns',
     ];
     protected array $dates = ['deleted_at'];
     protected $casts = [

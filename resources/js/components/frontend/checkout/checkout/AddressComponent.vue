@@ -218,7 +218,7 @@ export default {
 
 .addr-district {
     font-weight: 600;
-    color: #1f1f39 !important;
+    color: rgb(var(--heading)) !important;
 }
 
 .addr-buttons {
@@ -260,8 +260,8 @@ export default {
 }
 
 .addr-cancel {
-    color: #1f1f39;
-    background: #f7f7fc;
+    color: rgb(var(--heading));
+    background: rgb(var(--cream));
 }
 
 .addr-cancel:hover {
@@ -293,7 +293,7 @@ export default {
     display: block;
     height: 86px;
     border-radius: 10px;
-    background: linear-gradient(90deg, #f3f4f7 0%, #fafafc 50%, #f3f4f7 100%);
+    background: linear-gradient(90deg, rgb(var(--cream-deep)) 0%, rgb(var(--cream)) 50%, rgb(var(--cream-deep)) 100%);
     background-size: 200% 100%;
     animation: addr-shimmer 1.2s ease-in-out infinite;
 }

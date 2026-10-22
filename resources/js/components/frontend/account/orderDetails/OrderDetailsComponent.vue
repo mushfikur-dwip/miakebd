@@ -238,7 +238,7 @@
                             </div>
                         </li>
                     </ul>
-                    <ul class="flex flex-col gap-2 py-4 mx-4 border-b border-dashed border-[#EFF0F6]">
+                    <ul class="flex flex-col gap-2 py-4 mx-4 border-b border-dashed border-cream-deep">
                         <li class="flex items-center justify-between">
                             <span class="capitalize">{{ $t('label.subtotal') }}</span>
                             <span class="font-medium">{{ order.subtotal_currency_price }}</span>

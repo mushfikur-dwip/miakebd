@@ -312,7 +312,7 @@ class GuestController extends Controller
         $token      = $user->createToken($tokenName)->plainTextToken;
         $permission = PermissionResource::collection($this->permissionService->permission($user->roles[0]));
 
-        return new JsonResponse(array_merge([
+        $response = new JsonResponse(array_merge([
             'status'            => true,
             'message'           => $message,
             'token'             => $token,
@@ -321,5 +321,9 @@ class GuestController extends Controller
             'permission'        => $permission,
             'defaultPermission' => AppLibrary::defaultPermission($permission),
         ], $extra), $status);
+
+        // The shop's own JavaScript gets the token as an HttpOnly cookie
+        // instead of in the JSON - see AuthCookie.
+        return \App\Support\AuthCookie::issue($response, request(), $token);
     }
 }

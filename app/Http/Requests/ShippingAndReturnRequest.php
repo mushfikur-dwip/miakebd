@@ -4,10 +4,20 @@ namespace App\Http\Requests;
 
 use App\Enums\ShippingType;
 use App\Rules\IniAmount;
+use App\Http\Requests\Concerns\SanitizesHtml;
 use Illuminate\Foundation\Http\FormRequest;
 
 class ShippingAndReturnRequest extends FormRequest
 {
+    use SanitizesHtml;
+
+    // Rich text shown with v-html later (App\Support\HtmlSanitizer):
+    // formatting stays, scripts and event handlers go, before validation.
+    protected function prepareForValidation(): void
+    {
+        $this->sanitizeHtmlFields(['shipping_and_return']);
+    }
+
     /**
      * Determine if the user is authorized to make this request.
      *

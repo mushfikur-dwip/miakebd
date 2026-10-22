@@ -3,7 +3,11 @@ import axios from "axios";
 export const auth = {
     state: {
         authStatus: false,
+        // The token itself is in an HttpOnly cookie now; this stays null
+        // after a sign-in and is only ever set on sessions from before that.
         authToken: null,
+        // Bumped on every sign-in and sign-out - see services/sessionGuard.js.
+        authEpoch: 0,
         authInfo: {},
         authMenu: [],
         resetInfo: {
@@ -21,6 +25,9 @@ export const auth = {
         },
         authToken: function (state) {
             return state.authToken;
+        },
+        authEpoch: function (state) {
+            return state.authEpoch || 0;
         },
         authInfo: function (state) {
             return state.authInfo;
@@ -66,6 +73,24 @@ export const auth = {
                 axios
                     .post("auth/login", payload)
                     .then((res) => {
+                        // A staff sign-in from a new device answers 202 with
+                        // a challenge instead of a session: nothing is signed
+                        // in until loginOtp succeeds.
+                        if (!res.data.mfa_required) {
+                            context.commit("authLogin", res.data);
+                        }
+                        resolve(res);
+                    })
+                    .catch((err) => {
+                        reject(err);
+                    });
+            });
+        },
+        loginOtp: function (context, payload) {
+            return new Promise((resolve, reject) => {
+                axios
+                    .post("auth/login/otp", payload)
+                    .then((res) => {
                         context.commit("authLogin", res.data);
                         resolve(res);
                     })
@@ -73,6 +98,9 @@ export const auth = {
                         reject(err);
                     });
             });
+        },
+        loginOtpResend: function (context, payload) {
+            return axios.post("auth/login/otp/resend", payload);
         },
         authcheck: function (context, payload) {
             return new Promise((resolve, reject) => {
@@ -242,16 +270,23 @@ export const auth = {
     mutations: {
         authLogin: function (state, payload) {
             state.authStatus = true;
-            state.authToken = payload.token;
+            // null when the server put the token in the cookie instead.
+            state.authToken = payload.token || null;
+            state.authEpoch = (state.authEpoch || 0) + 1;
             state.authInfo = payload.user;
             state.authMenu = payload.menu;
             state.authPermission = payload.permission;
             state.authDefaultPermission = payload.defaultPermission;
             state.authDefaultMenu = payload.defaultMenu;
         },
+        // The token this page still held has been moved into the cookie.
+        authTokenMoved: function (state) {
+            state.authToken = null;
+        },
         authLogout: function (state) {
             state.authStatus = false;
             state.authToken = null;
+            state.authEpoch = (state.authEpoch || 0) + 1;
             state.authInfo = {};
             state.authMenu = [];
             state.authPermission = {};

@@ -36,6 +36,22 @@ class SecurityHeaders
 
         $response->headers->set('X-Permitted-Cross-Domain-Policies', 'none');
 
+        // The part of a Content-Security-Policy that cannot break anything:
+        // no plugins (<object>/<embed>), no <base href> rewriting where
+        // relative links go, and framing only by this site (X-Frame-Options
+        // in CSP terms, for browsers that read the newer header). Script and
+        // style sources are deliberately not listed - see the class comment.
+        //
+        // Added to, never over, a policy a response already carries: served
+        // uploads come with "sandbox" (PublicStorageFile), which must stay.
+        $baseline = "object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
+        $existing = trim((string) $response->headers->get('Content-Security-Policy'));
+        if ($existing === '') {
+            $response->headers->set('Content-Security-Policy', $baseline);
+        } elseif (!str_contains($existing, 'object-src')) {
+            $response->headers->set('Content-Security-Policy', rtrim($existing, '; ') . '; ' . $baseline);
+        }
+
         // Nothing on the site uses the camera, microphone or location, so no
         // script running here - an analytics snippet, a compromised package -
         // may ask a shopper for them. Payment is left at the browser default:

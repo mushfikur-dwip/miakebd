@@ -63,10 +63,18 @@ return Application::configure(basePath: dirname(__DIR__))
             CaptureTikTokClickId::class,
             \App\Http\Middleware\QueueLandingEvents::class,
         ]);
+        // The sign-in token travels in an HttpOnly cookie for the shop's own
+        // JavaScript (App\Support\AuthCookie); this copies it into the
+        // Authorization header Sanctum reads, before any route middleware.
+        $middleware->api(prepend: [
+            \App\Http\Middleware\AuthTokenFromCookie::class,
+        ]);
         // Meta's and TikTok's own cookies, read by their pixels in the browser
         // and by the Conversions/Events APIs on the server. Encrypting them
         // would make both see gibberish. They hold ad ids, nothing of ours.
-        $middleware->encryptCookies(except: ['_fbc', '_fbp', '_ttp', CaptureTikTokClickId::COOKIE]);
+        // The auth cookie is a Sanctum token, itself a random secret that is
+        // only ever compared by hash; the web group must not try to decrypt it.
+        $middleware->encryptCookies(except: ['_fbc', '_fbp', '_ttp', CaptureTikTokClickId::COOKIE, \App\Support\AuthCookie::NAME]);
         $middleware->validateCsrfTokens(
             except: [
                 '/payment/sslcommerz/*',

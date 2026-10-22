@@ -196,7 +196,7 @@ export default {
     border-radius: 9px;
     font-size: 12px;
     line-height: 1.5;
-    color: #1f1f39;
+    color: rgb(var(--heading));
     background: #ffffff;
     border: 1px dashed rgb(var(--primary) / 0.35);
 }
@@ -277,7 +277,7 @@ export default {
     overflow: hidden;
     font-size: 10.5px;
     line-height: 1.4;
-    color: #6e7191;
+    color: rgb(var(--text));
     text-overflow: ellipsis;
     white-space: nowrap;
 }

@@ -131,6 +131,26 @@ class LoginLock
         ));
     }
 
+    /**
+     * Has this browser completed a sign-in to this account before? Staff
+     * sign-ins skip the one-time code on such a device (StaffLoginOtp).
+     */
+    public static function deviceTrusted(Request $request, User $user): bool
+    {
+        $device = self::readCookie($request);
+        if (!$device) {
+            return false;
+        }
+
+        foreach (self::accountsOf($user) as $account) {
+            if (isset($device['a'][self::accountHash($account)])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** [key, limit] pairs that apply; the first is this login's own bucket. */
     private function buckets(): array
     {

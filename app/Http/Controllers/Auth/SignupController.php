@@ -307,10 +307,10 @@ class SignupController extends Controller
 
             if ($user) {
                 Auth::guard('web')->loginUsingId($user->id);
-                $this->token = $user->createToken('auth_token')->plainTextToken;
+                $this->token = $user->createToken(\App\Support\TokenIdle::nameFor($user))->plainTextToken;
                 $permission = PermissionResource::collection($this->permissionService->permission($user->roles[0]));
                 $defaultPermission = AppLibrary::defaultPermission($permission);
-                return new JsonResponse([
+                $response = new JsonResponse([
                     'status' => true,
                     'message' => trans('all.message.register_successfully'),
                     'token' => $this->token,
@@ -319,6 +319,13 @@ class SignupController extends Controller
                     'permission' => $permission,
                     'defaultPermission' => $defaultPermission,
                 ], 201);
+
+                // A browser that just proved the number is one the account
+                // signs in from (LoginLock), and the shop's own JavaScript
+                // gets the token as an HttpOnly cookie (AuthCookie).
+                \App\Support\LoginLock::trustDevice($request, $response, $user);
+
+                return \App\Support\AuthCookie::issue($response, $request, $this->token);
             } else {
                 return response(['status' => false, 'message' => trans('all.message.register_not_completed')], 422);
             }

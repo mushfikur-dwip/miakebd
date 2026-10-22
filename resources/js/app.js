@@ -42,18 +42,27 @@ axios.defaults.baseURL = API_URL + '/api';
 axios.interceptors.request.use(
     config => {
         config.headers['x-api-key'] = API_KEY;
-        // Vuex already restores persisted state safely. Reading it directly
-        // also uses the current login and avoids parsing corrupt localStorage
-        // on every request (which previously prevented every API call).
+        // The sign-in token lives in an HttpOnly cookie the browser sends on
+        // its own (App\Support\AuthCookie); this header asks the server to
+        // keep it there and never put a token in a JSON answer. The cookie
+        // alone signs nothing: the server also wants x-api-key above, which
+        // no other site's page can send.
+        config.headers['X-Token-Cookie'] = '1';
+        // A token still held from before the cookie existed is sent as
+        // before until the page has moved it into the cookie (below).
         const token = store.getters.authToken;
-        config.headers['Authorization'] = token ? `Bearer ${token}` : '';
+        if (token) {
+            config.headers['Authorization'] = `Bearer ${token}`;
+        }
+        // Which sign-in this request belongs to - see services/sessionGuard.js.
+        config.authEpoch = store.getters.authEpoch;
         const language = store.state.globalState?.lists?.language_code;
         if (language) {
             config.headers['x-localization'] = language;
         }
         // An answer the server already put in the page (the product, on a
         // product page) - see services/bootApi.js.
-        const boot = takeBootResponse(config, { boot: window.__BOOT_API__, guest: !token, language });
+        const boot = takeBootResponse(config, { boot: window.__BOOT_API__, guest: !store.getters.authStatus, language });
         if (boot) {
             config.adapter = bootAdapter(boot);
         }
@@ -84,12 +93,27 @@ axios.interceptors.response.use(
         // over (see services/sessionGuard.js). Forget it here, once, so every
         // screen falls back to its signed-out state - checkout to the guest
         // form - instead of each request failing with "Unauthenticated.".
-        if (isDeadSession(error, store.getters.authToken)) {
+        if (isDeadSession(error, {
+            authStatus: store.getters.authStatus,
+            authToken: store.getters.authToken,
+            authEpoch: store.getters.authEpoch,
+        })) {
             store.dispatch('loginDataReset');
         }
         return Promise.reject(error);
     },
 );
+
+// A session that began before this release still keeps its token in
+// localStorage. Move it into the HttpOnly cookie once and forget it here, so
+// nobody is signed out by the change and no script on the page can read it
+// afterwards. A dead token is answered 401, which the interceptor above
+// turns into a signed-out store.
+if (store.getters.authToken) {
+    axios.post('auth/cookie')
+        .then(() => store.commit('authTokenMoved'))
+        .catch(() => {});
+}
 
 const app = createApp(DefaultComponent);
 // <vue-select> is on admin screens and one account page, none of them a first

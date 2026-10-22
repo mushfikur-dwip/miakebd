@@ -50,9 +50,9 @@
                             </td>
                             <td class="p-4 border-b group-last:border-0 border-gray-100">
 
-                                <div class="flex items-center gap-1 w-20 p-1 rounded-full bg-[#F7F7FC]">
+                                <div class="flex items-center gap-1 w-20 p-1 rounded-full bg-cream">
                                     <button @click.prevent="quantityDecrement(index, product)" type="button"
-                                        :class="product.quantity === 1 ? 'cursor-not-allowed text-[#A0A3BD]' : 'text-primary'"
+                                        :class="product.quantity === 1 ? 'cursor-not-allowed text-muted' : 'text-primary'"
                                         class="lab-fill-circle-minus text-lg leading-none">
                                     </button>
                                     <input type="number" :id="'quantityInput' + index"
@@ -60,8 +60,8 @@
                                         v-on:keypress="onlyNumber($event)" v-model="product.quantity"
                                         class="text-center w-full h-5 text-sm font-medium">
                                     <button @click.prevent="quantityIncrement(index, product)" type="button"
-                                        :class="product.quantity === product.order_quantity ? 'cursor-not-allowed text-[#A0A3BD]' : 'text-primary'"
-                                        class="lab-fill-circle-plus text-lg leading-none text-[#A0A3BD]"></button>
+                                        :class="product.quantity === product.order_quantity ? 'cursor-not-allowed text-muted' : 'text-primary'"
+                                        class="lab-fill-circle-plus text-lg leading-none text-muted"></button>
                                 </div>
                             </td>
                         </tr>

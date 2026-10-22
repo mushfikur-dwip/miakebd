@@ -50,6 +50,8 @@ class ProductReviewController extends Controller
 
     public function show(ProductReview $productReview): \Illuminate\Foundation\Application|\Illuminate\Http\Response|ProductReviewResource|\Illuminate\Contracts\Foundation\Application|\Illuminate\Contracts\Routing\ResponseFactory
     {
+        $this->assertOwned($productReview);
+
         try {
             return new ProductReviewResource($this->productReviewService->show($productReview));
         } catch (Exception $exception) {

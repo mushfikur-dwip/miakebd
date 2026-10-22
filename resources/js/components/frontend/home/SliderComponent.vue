@@ -4,7 +4,7 @@
          paint. The fade held it at opacity 0 until the observer fired, so the
          banner - preloaded by master.blade.php and already downloaded - was
          counted as painted 0.6-1s late. -->
-    <section class="mb-4 sm:mb-20">
+    <section v-if="sliders.length > 0 || !fetched" class="mb-4 sm:mb-20">
         <div class="container">
             <!-- Plain Swiper markup, turned into the carousel one frame after
                  the first slide has been painted (initHero). swiper/vue
@@ -26,19 +26,16 @@
                      its own copies of them while looping - was left showing
                      blank slides. -->
                 <div v-for="(slider, index) in sliders" :key="slider.id" class="swiper-slide">
-                    <!-- The box takes its height from .hero-box::before, and
-                         everything in it is pinned to that box. It used to
-                         hang on aspect-ratio plus a chain of h-full, and on a
-                         customer's phone (2026-10-21) the banner was drawn at
-                         its own height, low inside an empty grey box. This
-                         layout has no chain left to lose. -->
+                    <!-- Reserve the banner's shape before image decode and
+                         carousel setup. Scoped media rules below also keep
+                         older product-image CSS from making it square. -->
                     <div class="hero-box relative overflow-hidden rounded-2xl sm:rounded-3xl isolate"
                         :class="phoneImages ? 'hero-box--phone' : ''">
                         <component :is="safeLink(slider.link) ? 'a' : 'div'" :href="safeLink(slider.link) || null"
-                            class="absolute inset-0 block">
-                            <picture class="block w-full h-full">
+                            class="hero-media absolute inset-0 block">
+                            <picture class="hero-picture block w-full h-full">
                                 <source v-if="phoneImages" media="(max-width: 639px)" :srcset="slider.mobile_image">
-                                <img class="block w-full h-full object-cover"
+                                <img class="hero-image block w-full h-full object-cover" width="1689" height="600"
                                     :src="slider.image" :alt="slider.title || 'Suglow'"
                                     :loading="index === 0 ? 'eager' : 'lazy'"
                                     :fetchpriority="index === 0 ? 'high' : 'auto'" decoding="async">
@@ -64,8 +61,8 @@
                 </div>
                 </div>
                 <template v-if="sliders.length > 1">
-                    <div ref="heroPrev" class="swiper-button-prev"></div>
-                    <div ref="heroNext" class="swiper-button-next"></div>
+                    <button ref="heroPrev" type="button" :aria-label="$t('label.previous')" class="swiper-button-prev"></button>
+                    <button ref="heroNext" type="button" :aria-label="$t('label.next')" class="swiper-button-next"></button>
                     <div ref="heroPagination" class="swiper-pagination"></div>
                 </template>
             </div>
@@ -80,6 +77,8 @@
 
 <script>
 import 'swiper/css';
+import 'swiper/css/navigation';
+import 'swiper/css/pagination';
 import Swiper from 'swiper';
 import {Navigation, Pagination, Autoplay} from 'swiper/modules';
 import afterPaint from "../../../services/afterPaint";
@@ -148,7 +147,9 @@ export default {
                 slidesPerView: 1,
                 speed: 1000,
                 loop: many,
-                navigation: many ? { prevEl: heroPrev, nextEl: heroNext } : false,
+                // The theme supplies one arrow through ::after. Swiper 12
+                // otherwise injects a second SVG into each button.
+                navigation: many ? { prevEl: heroPrev, nextEl: heroNext, addIcons: false } : false,
                 pagination: many ? { el: heroPagination, clickable: true } : false,
                 autoplay: many ? { delay: 2500 } : false,
             });
@@ -198,6 +199,15 @@ export default {
 </script>
 
 <style scoped>
+.banner-swiper {
+    min-height: 0;
+}
+
+.banner-swiper > .swiper-wrapper,
+.banner-swiper > .swiper-wrapper > .swiper-slide {
+    height: auto;
+}
+
 /* The hero's shape, from a padding spacer rather than aspect-ratio: padding
    works in every browser, and the slide's link, picture and caption are all
    pinned to this box, so none of them depends on a percentage height
@@ -206,6 +216,26 @@ export default {
     content: "";
     display: block;
     padding-top: 35.524%;
+}
+
+/* Own the whole media box rather than relying on low-specificity utility
+   classes. A cached legacy `.swiper-slide img` rule forced banners into a
+   square with object-fit:contain: at 1120px wide, its 398px image started
+   361px below the top and only a bottom strip survived the hero's clipping. */
+.banner-swiper .hero-media,
+.banner-swiper .hero-picture,
+.banner-swiper .hero-image {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.banner-swiper .hero-image {
+    aspect-ratio: auto;
+    object-fit: cover;
+    object-position: center;
 }
 
 /* Every slide has a 2:1 phone image: phones show those instead. */

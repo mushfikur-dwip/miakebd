@@ -295,7 +295,7 @@ export default {
     margin: 0;
     font-size: 12px;
     line-height: 1.55;
-    color: #6e7191;
+    color: rgb(var(--text));
 }
 
 .gacc :deep(.co-terms) {
@@ -371,7 +371,7 @@ export default {
 }
 
 .gacc-code input::placeholder {
-    color: #c6c7cf;
+    color: rgb(var(--line-strong));
 }
 
 .gacc-code input:focus {

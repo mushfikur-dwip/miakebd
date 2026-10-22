@@ -108,17 +108,9 @@
                     </ul>
 
                     <h4 class="text-base font-bold capitalize mt-3 mb-3 !text-heading">{{ $t('label.follow_us') }}</h4>
-                    <nav class="flex flex-wrap items-center gap-6 mb-7"
-                        v-if="setting.social_media_facebook || setting.social_media_twitter || setting.social_media_instagram || setting.social_media_youtube">
-                        <a v-if="setting.social_media_facebook" target="_blank" :href="setting.social_media_facebook"
-                            class="lab-fill-facebook w-7 h-7 !leading-7 text-center rounded-full text-sm !text-heading bg-slate-200 transition-all duration-300 hover:text-white hover:bg-primary"></a>
-                        <a v-if="setting.social_media_twitter" target="_blank" :href="setting.social_media_twitter"
-                            class="lab-fill-x w-7 h-7 !leading-7 text-center rounded-full text-sm !text-heading bg-slate-200 transition-all duration-300 hover:text-white hover:bg-primary"></a>
-                        <a v-if="setting.social_media_instagram" target="_blank" :href="setting.social_media_instagram"
-                            class="lab-fill-instagram w-7 h-7 !leading-7 text-center rounded-full text-sm !text-heading bg-slate-200 transition-all duration-300 hover:text-white hover:bg-primary"></a>
-                        <a v-if="setting.social_media_youtube" target="_blank" :href="setting.social_media_youtube"
-                            class="lab-fill-youtube w-7 h-7 !leading-7 text-center rounded-full text-sm !text-heading bg-slate-200 transition-all duration-300 hover:text-white hover:bg-primary"></a>
-                    </nav>
+                    <SocialLinksComponent :setting="setting" :label="$t('label.follow_us')" size="14px"
+                        nav-class="flex flex-wrap items-center gap-6 mb-7"
+                        link-class="w-7 h-7 inline-flex items-center justify-center rounded-full !text-heading bg-slate-200 transition-all duration-300 hover:!text-white hover:bg-primary" />
                     <p class="text-xs font-medium !text-heading">{{ setting.site_copyright }}</p>
                 </div>
             </template>
@@ -134,9 +126,11 @@ import activityEnum from "../../../enums/modules/activityEnum";
 import campaignTypeEnum from "../../../enums/modules/campaignTypeEnum";
 import lazyPanel from "../../../composables/lazyPanel";
 import phoneService from "../../../services/phoneService";
+import SocialLinksComponent from "../../frontend/components/SocialLinksComponent.vue";
 
 export default {
     name: "FrontendMobileSideBarComponent",
+    components: { SocialLinksComponent },
     mixins: [lazyPanel],
     data() {
         return {

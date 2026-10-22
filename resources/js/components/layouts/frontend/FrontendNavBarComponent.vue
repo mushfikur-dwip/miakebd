@@ -1,6 +1,6 @@
 <template>
     <!-- Offer Banner -->
-    <div v-if="setting.site_offer_banner_text" class="hidden lg:block w-full bg-[rgb(232,194,179)] text-black py-1 px-4 text-center animate-slideDown">
+    <div v-if="setting.site_offer_banner_text" class="hidden lg:block w-full bg-blush text-heading py-1 px-4 text-center animate-slideDown">
         <p class="text-sm sm:text-base font-medium">{{ setting.site_offer_banner_text }}</p>
     </div>
 
@@ -226,7 +226,7 @@
                     <div v-if="logged" v-show="accountOpen"
                         class="w-60 absolute top-full ltr:-right-10 rtl:-left-10 z-50 rounded-2xl overflow-hidden shadow-card bg-white"
                         @click="accountOpen = false">
-                        <div class="flex items-center gap-3 p-4 border-b border-[#EFF0F6]">
+                        <div class="flex items-center gap-3 p-4 border-b border-cream-deep">
                             <img :src="profile.image" alt="avatar"
                                 class="w-11 h-11 rounded-full object-cover flex-shrink-0">
                             <dl class="w-full">
@@ -243,7 +243,7 @@
                                 v-if="profile.role_id !== enums.roleEnum.CUSTOMER && Object.keys(authDefaultPermission).length > 0"
                                 class="flex items-center gap-3 px-4 py-2 transition-all duration-500 hover:bg-gray-100"
                                 :to="{ path: '/admin/' + defaultMenu?.url }">
-                                <i class="text-sm text-[#A0A3BD]" :class="defaultMenu?.icon"></i>
+                                <i class="text-sm text-muted" :class="defaultMenu?.icon"></i>
                                 <span class="text-sm font-medium capitalize whitespace-nowrap">
                                     {{ $t('menu.' + defaultMenu?.language) }}
                                 </span>
@@ -252,7 +252,7 @@
                             <router-link
                                 class="flex items-center gap-3 px-4 py-2 transition-all duration-500 hover:bg-gray-100"
                                 :to="{ name: 'frontend.account.orderHistory' }">
-                                <i class="text-sm text-[#A0A3BD] lab-fill-bag"></i>
+                                <i class="text-sm text-muted lab-fill-bag"></i>
                                 <span class="text-sm font-medium capitalize whitespace-nowrap">
                                     {{ $t('menu.order_history') }}
                                 </span>
@@ -261,7 +261,7 @@
                             <router-link
                                 class="flex items-center gap-3 px-4 py-2 transition-all duration-500 hover:bg-gray-100"
                                 :to="{ name: 'frontend.account.returnOrders' }">
-                                <i class="text-sm text-[#A0A3BD] lab-fill-refresh"></i>
+                                <i class="text-sm text-muted lab-fill-refresh"></i>
                                 <span class="text-sm font-medium capitalize whitespace-nowrap">
                                     {{ $t('menu.return_orders') }}
                                 </span>
@@ -270,7 +270,7 @@
                             <router-link
                                 class="flex items-center gap-3 px-4 py-2 transition-all duration-500 hover:bg-gray-100"
                                 :to="{ name: 'frontend.account.accountInfo' }">
-                                <i class="text-sm text-[#A0A3BD] lab-fill-user"></i>
+                                <i class="text-sm text-muted lab-fill-user"></i>
                                 <span class="text-sm font-medium capitalize whitespace-nowrap">
                                     {{ $t('menu.account_info') }}
                                 </span>
@@ -279,7 +279,7 @@
                             <router-link
                                 class="flex items-center gap-3 px-4 py-2 transition-all duration-500 hover:bg-gray-100"
                                 :to="{ name: 'frontend.account.changePassword' }">
-                                <i class="text-sm text-[#A0A3BD] lab-fill-key"></i>
+                                <i class="text-sm text-muted lab-fill-key"></i>
                                 <span class="text-sm font-medium capitalize whitespace-nowrap">
                                     {{ $t('menu.change_password') }}
                                 </span>
@@ -288,7 +288,7 @@
                             <router-link
                                 class="flex items-center gap-3 px-4 py-2 transition-all duration-500 hover:bg-gray-100"
                                 :to="{ name: 'frontend.account.address' }">
-                                <i class="text-sm text-[#A0A3BD] lab-fill-location"></i>
+                                <i class="text-sm text-muted lab-fill-location"></i>
                                 <span class="text-sm font-medium capitalize whitespace-nowrap">
                                     {{ $t('menu.address') }}
                                 </span>
@@ -296,7 +296,7 @@
 
                             <button @click.prevent="logout()"
                                 class="flex items-center gap-3 px-4 py-2 transition-all duration-500 hover:bg-gray-100">
-                                <i class="text-sm text-[#A0A3BD] lab-fill-logout"></i>
+                                <i class="text-sm text-muted lab-fill-logout"></i>
                                 <span class="text-sm font-medium capitalize whitespace-nowrap">
                                     {{ $t('button.logout') }}
                                 </span>
@@ -326,13 +326,22 @@
                 <button @click.prevent="openCanvas('cart-canvas')" type="button" :aria-label="$t('label.cart')"
                     class="hidden lg:block flex-shrink-0 relative" :class="cartBump ? 'cart-bump' : ''">
                     <i
-                        class="lab-line-bag text-xl w-10 h-10 !leading-10 text-center rounded-full bg-secondary text-white"></i>
+                        class="lab-line-bag text-xl w-10 h-10 !leading-10 text-center rounded-full bg-primary text-white"></i>
                     <span v-if="carts.length > 0"
                         class="absolute top-4 ltr:right-1 rtl:left-1 text-[10px] font-medium h-4 px-1 leading-[14px] text-center rounded-full border border-heading text-white bg-primary">
                         {{ carts.length }}
                     </span>
                 </button>
                 <!-- Card Button End -->
+
+                <!-- Social Start: the shop's profiles (Admin > Settings > Social
+                     Media) as round outlined icons at the top-right corner, as
+                     on the owner's reference. Desktop only: phones have them in
+                     the menu and the footer, and the phone header has no room. -->
+                <SocialLinksComponent :setting="setting" :label="$t('label.follow_us')" size="15px"
+                    nav-class="hidden lg:flex items-center gap-2 flex-shrink-0 ltr:pl-4 rtl:pr-4 ltr:border-l rtl:border-r border-line"
+                    link-class="w-[34px] h-[34px] inline-flex items-center justify-center rounded-full border-[1.5px] border-line-strong text-text transition-colors duration-300 hover:border-primary hover:text-primary" />
+                <!-- Social End -->
             </div>
         </div>
     </header>
@@ -413,11 +422,12 @@ import { useCanvas } from "../../../composables/canvas";
 import cartBump from "../../../composables/cartBump";
 import whenPanelNeeded from "../../../services/whenPanelNeeded";
 import phoneService from "../../../services/phoneService";
+import SocialLinksComponent from "../../frontend/components/SocialLinksComponent.vue";
 
 
 export default {
     name: "FrontendNavbarComponent",
-    components: { MenuChildrenComponent },
+    components: { MenuChildrenComponent, SocialLinksComponent },
     mixins: [cartBump],
     setup() {
         // No scroll listener: the header is position: sticky (see the template).

@@ -24,4 +24,4 @@ php artisan migrate --force
 php artisan route:cache
 php artisan view:cache
 php artisan up
-printf 'Update complete. Check the homepage introduction and Shop by Brand > Show More.\n'
+printf 'Update complete. Refresh the browser and check the updated features.\n'

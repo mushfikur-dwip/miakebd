@@ -62,6 +62,8 @@ class SettingResource extends JsonResource
             'social_media_instagram'                => $this->info['social_media_instagram'],
             'social_media_twitter'                  => $this->info['social_media_twitter'],
             'social_media_youtube'                  => $this->info['social_media_youtube'],
+            // Added 2026-10-23; installs from before have no row for it.
+            'social_media_tiktok'                   => $this->info['social_media_tiktok'] ?? null,
             'cookies_details_page_id'               => $this->info['cookies_details_page_id'],
             'cookies_summary'                       => $this->info['cookies_summary'],
             'notification_fcm_api_key'              => $this->info['notification_fcm_api_key'],

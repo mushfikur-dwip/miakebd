@@ -377,7 +377,7 @@ export default {
     font-size: 12.5px;
     font-weight: 600;
     text-align: center;
-    color: #6e7191;
+    color: rgb(var(--text));
 }
 
 .co-back:hover {

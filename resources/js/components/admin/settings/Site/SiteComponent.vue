@@ -360,6 +360,38 @@
                     </div>
 
                     <div class="form-col-12 sm:form-col-6">
+                        <label class="db-field-title required" for="staff_login_otp_enable">{{
+                            $t("label.staff_login_otp")
+                        }}</label>
+                        <div class="db-field-radio-group">
+                            <div class="db-field-radio">
+                                <div class="custom-radio">
+                                    <input :value="enums.activityEnum.ENABLE" v-model="form.site_staff_login_otp"
+                                        id="staff_login_otp_enable" type="radio" class="custom-radio-field" />
+                                    <span class="custom-radio-span"></span>
+                                </div>
+                                <label for="staff_login_otp_enable" class="db-field-label">
+                                    {{ $t("label.enable") }}
+                                </label>
+                            </div>
+                            <div class="db-field-radio">
+                                <div class="custom-radio">
+                                    <input :value="enums.activityEnum.DISABLE" v-model="form.site_staff_login_otp"
+                                        type="radio" id="staff_login_otp_disable" class="custom-radio-field" />
+                                    <span class="custom-radio-span"></span>
+                                </div>
+                                <label for="staff_login_otp_disable" class="db-field-label">
+                                    {{ $t("label.disable") }}
+                                </label>
+                            </div>
+                        </div>
+                        <small class="block mt-1 text-xs text-gray-500">{{ $t("message.staff_login_otp_hint") }}</small>
+                        <small class="db-field-alert" v-if="errors.site_staff_login_otp">
+                            {{ errors.site_staff_login_otp[0] }}
+                        </small>
+                    </div>
+
+                    <div class="form-col-12 sm:form-col-6">
                         <label class="db-field-title required" for="app_debug">{{ $t("label.app_debug") }}</label>
                         <div class="db-field-radio-group">
                             <div class="db-field-radio">
@@ -564,6 +596,7 @@ export default {
                 site_checkout_notice: null,
                 site_checkout_notice_status: null,
                 site_receipt_footer: null,
+                site_staff_login_otp: null,
             },
             enums: {
                 dateFormatEnum: dateFormatEnum,
@@ -655,6 +688,7 @@ export default {
                     site_checkout_notice: res.data.data.site_checkout_notice,
                     site_checkout_notice_status: res.data.data.site_checkout_notice_status,
                     site_receipt_footer: res.data.data.site_receipt_footer,
+                    site_staff_login_otp: res.data.data.site_staff_login_otp,
                 }
                 console.log('✅ Form after loading:', this.form);
                 console.log('🎯 Offer Banner in form:', this.form.site_offer_banner_text);

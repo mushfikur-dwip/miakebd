@@ -12,7 +12,7 @@
     <div v-if="theme === 'frontend'" class="storefront-shell pb-[84px] lg:pb-0">
         <a class="storefront-skip-link" href="#main">Skip to content</a>
         <!-- Offer Banner for Mobile -->
-        <div v-if="setting.site_offer_banner_text" class="lg:hidden w-full bg-[rgb(232,194,179)] text-black py-[0.25rem] px-4 text-center animate-slideDown">
+        <div v-if="setting.site_offer_banner_text" class="lg:hidden w-full bg-blush text-heading py-[0.25rem] px-4 text-center animate-slideDown">
             <p class="text-sm font-medium">{{ setting.site_offer_banner_text }}</p>
         </div>
 
@@ -160,6 +160,18 @@ export default {
             } else {
                 this.theme = "backend";
             }
+        },
+        // The shop's colours come from the Suglow logo; the admin panel keeps
+        // its own (app.css, :root.admin-theme). On <html>, so teleported
+        // dialogs and bars follow too. While an admin address is still
+        // loading, the class the server sent stays as it is.
+        theme: {
+            immediate: true,
+            handler(theme) {
+                if (theme === "backend" || theme === "frontend") {
+                    document.documentElement.classList.toggle("admin-theme", theme === "backend");
+                }
+            },
         },
         displayMode() {
             this.displayModeDefine();

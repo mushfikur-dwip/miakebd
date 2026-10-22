@@ -5,11 +5,21 @@ namespace App\Http\Requests;
 use App\Enums\Ask;
 use App\Models\ProductVariation;
 use App\Rules\IniAmount;
+use App\Http\Requests\Concerns\SanitizesHtml;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class ProductRequest extends FormRequest
 {
+    use SanitizesHtml;
+
+    // Rich text shown with v-html later (App\Support\HtmlSanitizer):
+    // formatting stays, scripts and event handlers go, before validation.
+    protected function prepareForValidation(): void
+    {
+        $this->sanitizeHtmlFields(['description']);
+    }
+
     /**
      * Determine if the user is authorized to make this request.
      *

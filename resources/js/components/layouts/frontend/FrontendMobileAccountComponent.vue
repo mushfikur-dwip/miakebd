@@ -32,7 +32,7 @@
                             class="profile-link font-medium flex items-center gap-4 capitalize py-3 px-4 group hover:text-primary transition-all duration-500"
                             :to="{ name: 'admin.dashboard' }">
                             <i
-                                class="lab-fill-dashboard text-[#A0A3BD] group-hover:text-primary transition-all duration-500"></i>
+                                class="lab-fill-dashboard text-muted group-hover:text-primary transition-all duration-500"></i>
                             <span>{{ $t('menu.dashboard') }}</span>
                         </router-link>
 
@@ -41,7 +41,7 @@
                             class="profile-link font-medium flex items-center gap-4 capitalize py-3 px-4 group hover:text-primary transition-all duration-500"
                             :to="{ name: 'frontend.account.overview' }">
                             <i
-                                class="lab lab-fill-dashboard text-[#A0A3BD] group-hover:text-primary transition-all duration-500"></i>
+                                class="lab lab-fill-dashboard text-muted group-hover:text-primary transition-all duration-500"></i>
                             <span>{{ $t('menu.overview') }}</span>
                         </router-link>
 
@@ -49,7 +49,7 @@
                             v-on:click="hideTarget('mobile-profile-canvas', 'canvas-active')"
                             :to="{ name: 'frontend.account.orderHistory' }"
                             class="profile-link font-medium flex items-center gap-4 capitalize py-3 px-4 group hover:text-primary transition-all duration-500">
-                            <i class="lab-fill-bag text-[#A0A3BD] group-hover:text-primary transition-all duration-500"></i>
+                            <i class="lab-fill-bag text-muted group-hover:text-primary transition-all duration-500"></i>
                             <span>{{ $t('menu.order_history') }}</span>
                         </router-link>
 
@@ -58,7 +58,7 @@
                             :to="{ name: 'frontend.account.returnOrders' }"
                             class="profile-link font-medium flex items-center gap-4 capitalize py-3 px-4 group hover:text-primary transition-all duration-500">
                             <i
-                                class="lab-fill-refresh text-[#A0A3BD] group-hover:text-primary transition-all duration-500"></i>
+                                class="lab-fill-refresh text-muted group-hover:text-primary transition-all duration-500"></i>
                             <span>{{ $t('menu.return_orders') }}</span>
                         </router-link>
 
@@ -67,7 +67,7 @@
                             :to="{ name: 'frontend.account.wallet' }"
                             class="profile-link font-medium flex items-center gap-4 capitalize py-3 px-4 group hover:text-primary transition-all duration-500">
                             <i
-                                class="lab-fill-wallet text-[#A0A3BD] group-hover:text-primary transition-all duration-500"></i>
+                                class="lab-fill-wallet text-muted group-hover:text-primary transition-all duration-500"></i>
                             <span>{{ $t('label.wallet_balance') }}</span>
                         </router-link>
 
@@ -76,7 +76,7 @@
                             :to="{ name: 'frontend.account.accountInfo' }"
                             class="profile-link font-medium flex items-center gap-4 capitalize py-3 px-4 group hover:text-primary transition-all duration-500">
                             <i
-                                class="lab-fill-user text-[#A0A3BD] group-hover:text-primary transition-all duration-500"></i>
+                                class="lab-fill-user text-muted group-hover:text-primary transition-all duration-500"></i>
                             <span>{{ $t('menu.account_info') }}</span>
                         </router-link>
 
@@ -84,7 +84,7 @@
                             v-on:click="hideTarget('mobile-profile-canvas', 'canvas-active')"
                             :to="{ name: 'frontend.account.changePassword' }"
                             class="profile-link font-medium flex items-center gap-4 capitalize py-3 px-4 group hover:text-primary transition-all duration-500">
-                            <i class="lab-fill-key text-[#A0A3BD] group-hover:text-primary transition-all duration-500"></i>
+                            <i class="lab-fill-key text-muted group-hover:text-primary transition-all duration-500"></i>
                             <span>{{ $t('menu.change_password') }}</span>
                         </router-link>
 
@@ -93,14 +93,14 @@
                             :to="{ name: 'frontend.account.address' }"
                             class="profile-link font-medium flex items-center gap-4 capitalize py-3 px-4 group hover:text-primary transition-all duration-500">
                             <i
-                                class="lab-fill-location text-[#A0A3BD] group-hover:text-primary transition-all duration-500"></i>
+                                class="lab-fill-location text-muted group-hover:text-primary transition-all duration-500"></i>
                             <span>{{ $t('menu.address') }}</span>
                         </router-link>
 
                         <button v-on:click="hideTarget('mobile-profile-canvas', 'canvas-active')" @click.prevent="logout()"
                             class="profile-link font-medium flex items-center gap-4 capitalize py-3 px-4 group hover:text-primary transition-all duration-500">
                             <i
-                                class="lab-fill-logout text-[#A0A3BD] group-hover:text-primary transition-all duration-500"></i>
+                                class="lab-fill-logout text-muted group-hover:text-primary transition-all duration-500"></i>
                             <span>{{ $t('button.logout') }}</span>
                         </button>
                     </nav>

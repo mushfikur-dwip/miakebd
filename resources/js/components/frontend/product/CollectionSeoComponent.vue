@@ -115,7 +115,7 @@ export default {
     gap: 28px;
     margin-top: 8px;
     padding-top: 28px;
-    border-top: 1px solid #f0f1f4;
+    border-top: 1px solid rgb(var(--cream-deep));
 }
 
 .cseo-h2 {
@@ -123,7 +123,7 @@ export default {
     font-size: 19px;
     font-weight: 700;
     line-height: 1.3;
-    color: #1f1f39;
+    color: rgb(var(--heading));
 }
 
 .cseo-p {
@@ -131,7 +131,7 @@ export default {
     margin: 0 0 10px;
     font-size: 14.5px;
     line-height: 1.7;
-    color: #6e7191;
+    color: rgb(var(--text));
 }
 
 .cseo-chips {
@@ -147,9 +147,9 @@ export default {
     padding: 7px 13px;
     font-size: 13.5px;
     font-weight: 600;
-    color: #1f1f39;
+    color: rgb(var(--heading));
     background: #ffffff;
-    border: 1px solid #e4e5ea;
+    border: 1px solid rgb(var(--line));
     border-radius: 99px;
     transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
 }
@@ -175,7 +175,7 @@ export default {
 }
 
 .cseo-q {
-    border-bottom: 1px solid #f0f1f4;
+    border-bottom: 1px solid rgb(var(--cream-deep));
 }
 
 .cseo-q summary {
@@ -184,7 +184,7 @@ export default {
     font-size: 15px;
     font-weight: 600;
     line-height: 1.45;
-    color: #1f1f39;
+    color: rgb(var(--heading));
     list-style: none;
     cursor: pointer;
 }
@@ -224,7 +224,7 @@ export default {
     padding: 0 32px 16px 0;
     font-size: 14.5px;
     line-height: 1.7;
-    color: #6e7191;
+    color: rgb(var(--text));
 }
 
 @media (prefers-reduced-motion: reduce) {

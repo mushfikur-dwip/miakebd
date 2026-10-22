@@ -2,7 +2,7 @@
     <dl v-if="variations.length > 0" class="flex flex-wrap items-center gap-x-6 gap-y-3 mb-6">
         <dt v-for="variationLabel in variations.slice(0, 1)" :key="variationLabel" class="capitalize text-lg font-semibold">{{ variationLabel.product_attribute_name }}:</dt>
         <dd class="flex flex-wrap items-center gap-3">
-            <button @click="selectVariation(variation)" :class="selectedVariationId === variation.id ? 'text-white bg-primary' : ''" type="button" v-for="(variation, index) in variations" :key="index" class="px-3 h-8 leading-8 text-center rounded-full text-sm font-medium capitalize flex-shrink-0 cursor-pointer text-secondary bg-[#F7F7FC]">
+            <button @click="selectVariation(variation)" :class="selectedVariationId === variation.id ? 'text-white bg-primary' : ''" type="button" v-for="(variation, index) in variations" :key="index" class="px-3 h-8 leading-8 text-center rounded-full text-sm font-medium capitalize flex-shrink-0 cursor-pointer text-secondary bg-cream">
                 {{ variation.product_attribute_option_name }}
             </button>
         </dd>

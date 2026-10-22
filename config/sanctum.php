@@ -56,6 +56,25 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Idle Expiration Minutes
+    |--------------------------------------------------------------------------
+    |
+    | A token that has not been used for this long is refused and deleted
+    | (App\Support\TokenIdle). Unlike 'expiration' this never signs out
+    | anyone who is actually using the site: a customer who comes back within
+    | 90 days, or a staff member who works within 14, keeps their session. A
+    | token copied out of a lost phone stops working on its own. 0 turns a
+    | limit off.
+    |
+    */
+
+    'idle' => [
+        'staff'    => (int) env('SANCTUM_STAFF_IDLE_MINUTES', 14 * 24 * 60),
+        'customer' => (int) env('SANCTUM_CUSTOMER_IDLE_MINUTES', 90 * 24 * 60),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Sanctum Middleware
     |--------------------------------------------------------------------------
     |

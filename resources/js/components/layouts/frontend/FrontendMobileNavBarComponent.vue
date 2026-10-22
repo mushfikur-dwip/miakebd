@@ -13,7 +13,7 @@
         <button @click="showTarget('cart-canvas', 'canvas-active')" type="button" class="relative isolate -mt-11" :aria-label="$t('label.cart')"
                 :class="cartBump ? 'cart-bump' : ''">
             <i class="lab-line-bag text-lg w-12 h-12 !leading-12 text-center rounded-full shadow-cart bg-primary text-white"></i>
-            <span v-if="carts.length > 0" class="absolute top-5 ltr:right-1.5 rtl:left-1.5 text-[10px] font-medium h-4 px-1 leading-[14px] text-center rounded-full border border-primary bg-[#FFBC1F]">
+            <span v-if="carts.length > 0" class="absolute top-5 ltr:right-1.5 rtl:left-1.5 text-[10px] font-medium h-4 px-1 leading-[14px] text-center rounded-full border border-primary bg-gold">
                 {{ carts.length }}
             </span>
         </button>

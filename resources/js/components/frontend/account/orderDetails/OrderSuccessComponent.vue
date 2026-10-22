@@ -91,8 +91,9 @@
 <script>
 import orderBridge from "../../../../services/orderBridge";
 
-// Brand colour first so it dominates, then a warm, festive spread.
-const COLOURS = ["rgb(var(--primary))", "#F5B83D", "#2AC769", "#FF8FA3", "#5AB2FF", "#A78BFA", "rgb(var(--primary))"];
+// The logo's colours: its rose first so it dominates, then gold, blush,
+// light gold and espresso.
+const COLOURS = ["rgb(var(--primary))", "rgb(var(--gold))", "rgb(var(--blush))", "#DEC186", "rgb(var(--secondary))", "rgb(var(--primary-light))", "rgb(var(--primary))"];
 const SHAPES = ["rect", "dot", "strip"];
 
 // Fixed rather than random, so the burst looks the same every time and no two
@@ -232,7 +233,7 @@ export default {
     overflow-x: hidden;
     /* No backdrop blur: blurring the whole page behind a moving card is what
        made the entrance stutter on lower-end phones. */
-    background: rgb(17 17 34 / 0.55);
+    background: rgb(var(--secondary) / 0.55);
 }
 
 .os-card {
@@ -244,7 +245,7 @@ export default {
     text-align: center;
     background: #ffffff;
     border-radius: 22px;
-    box-shadow: 0 24px 60px -12px rgb(17 17 34 / 0.35);
+    box-shadow: 0 24px 60px -12px rgb(var(--secondary) / 0.35);
     /* Settles in without bouncing - an overshoot on the whole card read as a
        jolt rather than a celebration. */
     animation: os-card-in 0.6s cubic-bezier(0.16, 1, 0.3, 1) backwards;
@@ -260,14 +261,14 @@ export default {
     width: 32px;
     height: 32px;
     border-radius: 99px;
-    color: #8a8ca3;
-    background: #f5f5f9;
+    color: rgb(var(--muted));
+    background: rgb(var(--cream));
     transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 .os-x:hover {
-    color: #1f1f39;
-    background: #ececf2;
+    color: rgb(var(--heading));
+    background: rgb(var(--line));
 }
 
 .os-x svg {
@@ -385,7 +386,7 @@ export default {
     font-size: 23px;
     font-weight: 800;
     letter-spacing: -0.01em;
-    color: #1f1f39;
+    color: rgb(var(--heading));
 }
 
 .os-text {
@@ -393,7 +394,7 @@ export default {
     max-width: 290px;
     font-size: 14.5px;
     line-height: 1.55;
-    color: #6e7191;
+    color: rgb(var(--text));
 }
 
 .os-in {
@@ -408,7 +409,7 @@ export default {
     padding: 14px 15px;
     text-align: left;
     border-radius: 14px;
-    background: #f8f8fb;
+    background: rgb(var(--cream));
 }
 
 .os-rows {
@@ -424,12 +425,12 @@ export default {
     gap: 12px;
     min-height: 22px;
     font-size: 13.5px;
-    color: #6e7191;
+    color: rgb(var(--text));
 }
 
 .os-row b {
     font-weight: 700;
-    color: #1f1f39;
+    color: rgb(var(--heading));
     text-align: right;
 }
 
@@ -448,7 +449,7 @@ export default {
     height: 14px;
     margin: 4px 0;
     border-radius: 6px;
-    background: linear-gradient(90deg, #ececf2 0%, #f6f6fa 50%, #ececf2 100%);
+    background: linear-gradient(90deg, rgb(var(--line)) 0%, rgb(var(--cream)) 50%, rgb(var(--line)) 100%);
     background-size: 200% 100%;
     animation: os-shimmer 1.2s ease-in-out infinite;
 }
@@ -510,7 +511,7 @@ export default {
     padding: 6px;
     font-size: 14px;
     font-weight: 600;
-    color: #6e7191;
+    color: rgb(var(--text));
     transition: color 0.2s ease;
 }
 

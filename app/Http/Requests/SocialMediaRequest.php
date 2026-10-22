@@ -28,6 +28,7 @@ class SocialMediaRequest extends FormRequest
             'social_media_youtube'   => ['nullable', 'url', 'max:190'],
             'social_media_instagram' => ['nullable', 'url', 'max:190'],
             'social_media_twitter'   => ['nullable', 'url', 'max:190'],
+            'social_media_tiktok'    => ['nullable', 'url', 'max:190'],
         ];
     }
 }

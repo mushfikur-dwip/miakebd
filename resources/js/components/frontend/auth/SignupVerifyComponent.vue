@@ -19,7 +19,7 @@
                     </span>
                 </label>
                 <input type="text" v-model="props.form.token"
-                    class="w-full h-12 px-4 rounded-lg text-base border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500" />
+                    class="w-full h-12 px-4 rounded-lg text-base border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500" />
                 <small class="db-field-alert" v-if="errors">{{ errors }}</small>
                 <small class="block mt-3 text-center text-sm font-medium">{{ $t('label.not_receive_code') }}
                     <button v-if="props.form.phone" @click.prevent="resendCodeToPhone" type="button"

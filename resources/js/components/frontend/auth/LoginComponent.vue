@@ -8,7 +8,54 @@
             alt="banners"
             class="w-full hidden sm:block sm:max-w-xs md:max-w-sm flex-shrink-0 object-cover"
         />
-        <form class="w-full p-6" @submit.prevent="login">
+        <!-- The second step of a staff sign-in (App\Support\StaffLoginOtp):
+             the password was right, a code went to the account's phone or
+             email, and nothing is signed in until it is typed here. -->
+        <form v-if="mfa.challenge" class="w-full p-6" @submit.prevent="verifyOtp">
+            <div class="text-center mb-8">
+                <h3 class="capitalize text-2xl mb-2 font-bold text-primary">
+                    {{ $t("label.sign_in_code") }}
+                </h3>
+                <p class="font-medium">{{ $t("message.login_code_enter", { destination: mfa.destination }) }}</p>
+                <div
+                    v-if="mfa.error"
+                    class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 mt-5 rounded relative"
+                    role="alert"
+                >
+                    <span class="block sm:inline">{{ mfa.error }}</span>
+                </div>
+            </div>
+            <div class="mb-6">
+                <label for="loginOtp" class="text-sm font-medium capitalize mb-1 field-title required">
+                    {{ $t("label.code") }}
+                </label>
+                <input
+                    v-model="mfa.code"
+                    id="loginOtp"
+                    type="text"
+                    inputmode="numeric"
+                    autocomplete="one-time-code"
+                    maxlength="6"
+                    autofocus
+                    class="w-full h-12 px-4 rounded-lg text-2xl tracking-[0.4em] text-center border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
+                />
+                <small class="block mt-3 text-center text-sm font-medium">{{ $t("label.not_receive_code") }}
+                    <button type="button" class="font-bold text-primary" @click.prevent="resendOtp">
+                        {{ $t("button.resend_code") }}
+                    </button>
+                </small>
+            </div>
+            <button
+                type="submit"
+                class="font-bold text-center w-full h-12 leading-12 rounded-full bg-primary text-white capitalize mb-6"
+            >
+                {{ $t("button.verify") }}
+            </button>
+            <button type="button" class="block w-full text-center font-bold text-primary" @click.prevent="cancelOtp">
+                {{ $t("label.back_to_sign_in") }}
+            </button>
+        </form>
+        <form v-else class="w-full p-6" @submit.prevent="login">
             <div class="text-center mb-8">
                 <h3 class="capitalize text-2xl mb-2 font-bold text-primary">
                     {{ $t("label.sign_in") }}
@@ -50,7 +97,7 @@
                 <div
                     v-if="toggleValue"
                     :class="errors.phone ? 'invalid' : ''"
-                    class="flex items-center gap-1.5 px-4 h-12 rounded-lg border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
+                    class="flex items-center gap-1.5 px-4 h-12 rounded-lg border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
                 >
                     <div class="w-fit flex-shrink-0 px-2">
                         <span class="flex items-center gap-1">
@@ -75,7 +122,7 @@
                     :class="errors.email ? 'invalid' : ''"
                     id="formEmail"
                     type="text"
-                    class="w-full h-12 px-4 rounded-lg text-base border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
+                    class="w-full h-12 px-4 rounded-lg text-base border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
                 />
                 <small class="db-field-alert" v-if="errors.email_or_phone">{{
                     errors.email_or_phone
@@ -106,7 +153,7 @@
                     :class="errors.password ? 'invalid' : ''"
                     id="formPassword"
                     type="password"
-                    class="w-full h-12 px-4 rounded-lg text-base border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
+                    class="w-full h-12 px-4 rounded-lg text-base border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
                 />
                 <small class="db-field-alert" v-if="errors.password">{{
                     errors.password[0]
@@ -223,6 +270,12 @@ export default {
                 country_code: "+880",
                 password: "",
             },
+            mfa: {
+                challenge: null,
+                destination: "",
+                code: "",
+                error: "",
+            },
             flag: "",
             errors: {},
             permissions: {},
@@ -262,23 +315,17 @@ export default {
                     .dispatch("login", this.form)
                     .then((res) => {
                         this.loading.isActive = false;
-                        alertService.success(res.data.message);
-                        this.$store
-                            .dispatch("frontendWishlist/lists")
-                            .then()
-                            .catch();
-                        if (this.carts.length > 0) {
-                            router.push({ name: "frontend.checkout" });
-                        } else {
-                            router.push({ name: "frontend.home" });
+                        if (res.data.mfa_required) {
+                            this.mfa = {
+                                challenge: res.data.challenge,
+                                destination: res.data.destination,
+                                code: "",
+                                error: "",
+                            };
+                            this.errors = {};
+                            return;
                         }
-                        router.push({ name: "frontend.home" });
-                        setTimeout(() => {
-                            appService.recursiveRouter(
-                                router.options.routes,
-                                this.$store.getters.authPermission
-                            );
-                        }, 1000);
+                        this.afterLogin(res);
                     })
                     .catch((err) => {
                         this.loading.isActive = false;
@@ -304,6 +351,76 @@ export default {
                 this.inputLabel = this.$t("label.email");
                 this.inputButton = this.$t("label.use_phone_instead");
             }
+        },
+        afterLogin: function (res) {
+            alertService.success(res.data.message);
+            // The install's 123456 and friends: let in, told to change it.
+            if (res.data.weak_password) {
+                alertService.warning(this.$t("message.weak_password"), "top-center");
+            }
+            this.$store
+                .dispatch("frontendWishlist/lists")
+                .then()
+                .catch();
+            if (this.carts.length > 0) {
+                router.push({ name: "frontend.checkout" });
+            } else {
+                router.push({ name: "frontend.home" });
+            }
+            router.push({ name: "frontend.home" });
+            setTimeout(() => {
+                appService.recursiveRouter(
+                    router.options.routes,
+                    this.$store.getters.authPermission
+                );
+            }, 1000);
+        },
+        verifyOtp: function () {
+            if (!this.mfa.challenge) {
+                return;
+            }
+            this.loading.isActive = true;
+            this.mfa.error = "";
+            this.$store
+                .dispatch("loginOtp", { challenge: this.mfa.challenge, token: this.mfa.code })
+                .then((res) => {
+                    this.loading.isActive = false;
+                    this.mfa.challenge = null;
+                    this.afterLogin(res);
+                })
+                .catch((err) => {
+                    this.loading.isActive = false;
+                    const errors = err.response && err.response.data && err.response.data.errors;
+                    this.mfa.error = (errors && (errors.validation || (errors.token && errors.token[0])))
+                        || (err.response && err.response.data && err.response.data.message)
+                        || this.$t("message.check_connection");
+                    // Out of guesses, or the code ran out: back to the password.
+                    if (err.response && err.response.status === 429) {
+                        this.mfa.code = "";
+                    }
+                });
+        },
+        resendOtp: function () {
+            if (!this.mfa.challenge) {
+                return;
+            }
+            this.loading.isActive = true;
+            this.$store
+                .dispatch("loginOtpResend", { challenge: this.mfa.challenge })
+                .then((res) => {
+                    this.loading.isActive = false;
+                    this.mfa.error = "";
+                    alertService.success(res.data.message || this.$t("message.login_code_resent"), "bottom-center");
+                })
+                .catch((err) => {
+                    this.loading.isActive = false;
+                    const errors = err.response && err.response.data && err.response.data.errors;
+                    this.mfa.error = (errors && errors.validation) || this.$t("message.check_connection");
+                });
+        },
+        cancelOtp: function () {
+            this.mfa = { challenge: null, destination: "", code: "", error: "" };
+            this.form.password = "";
         },
         close: function () {
             this.errors = {};

@@ -32,6 +32,13 @@ class AppServiceProvider extends ServiceProvider
     {
         Schema::defaultStringLength(191);
 
+        // A token nobody has used for a while is refused and deleted
+        // (config sanctum.idle, App\Support\TokenIdle). Runs inside Sanctum's
+        // own validity check, before last_used_at is stamped for this request.
+        \Laravel\Sanctum\Sanctum::authenticateAccessTokensUsing(
+            fn(\Laravel\Sanctum\PersonalAccessToken $token, bool $isValid) => $isValid && !\App\Support\TokenIdle::expired($token)
+        );
+
         // Every export: customer-typed text starting with "=" is written as
         // text, never as a live formula. See the class.
         config(['excel.value_binder.default' => \App\Support\SafeExcelValueBinder::class]);

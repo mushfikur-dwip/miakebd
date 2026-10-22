@@ -40,6 +40,14 @@
                             errors.social_media_twitter[0]
                         }}</small>
                     </div>
+                    <div class="form-col-12 sm:form-col-6">
+                        <label for="social_media_tiktok" class="db-field-title">{{ $t("label.tiktok") }}</label>
+                        <input v-model="form.social_media_tiktok" v-bind:class="errors.social_media_tiktok ? 'invalid' : ''
+                            " type="text" id="social_media_tiktok" class="db-field-control" placeholder="https://www.tiktok.com/@..." />
+                        <small class="db-field-alert" v-if="errors.social_media_tiktok">{{
+                            errors.social_media_tiktok[0]
+                        }}</small>
+                    </div>
                     <div class="form-col-12">
                         <button type="submit" class="db-btn text-white bg-primary">
                             <i class="lab lab-fill-save"></i>
@@ -69,6 +77,7 @@ export default {
                 social_media_youtube: "",
                 social_media_instagram: "",
                 social_media_twitter: "",
+                social_media_tiktok: "",
             },
             errors: {},
         };
@@ -84,6 +93,7 @@ export default {
                         social_media_youtube: res.data.data.social_media_youtube,
                         social_media_instagram: res.data.data.social_media_instagram,
                         social_media_twitter: res.data.data.social_media_twitter,
+                        social_media_tiktok: res.data.data.social_media_tiktok,
                     };
                     this.loading.isActive = false;
                 })

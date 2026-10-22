@@ -568,13 +568,13 @@ export default {
     padding-bottom: 14px;
     font-size: 13.5px;
     line-height: 1.5;
-    color: #6e7191;
+    color: rgb(var(--text));
 }
 
 .pay-deliver b {
     font-size: 14.5px;
     font-weight: 700;
-    color: #1f1f39;
+    color: rgb(var(--heading));
 }
 
 .co-back {
@@ -583,7 +583,7 @@ export default {
     font-size: 12.5px;
     font-weight: 600;
     text-align: center;
-    color: #6e7191;
+    color: rgb(var(--text));
 }
 
 .co-back:hover {

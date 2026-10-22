@@ -18,7 +18,7 @@
                     <nav class="flex items-center gap-3">
                         <button v-for="rate in 5" @click="activeRate = rate" type="button"
                             :class="{ '!text-[#F6A609]': activeRate >= rate }"
-                            class="lab-fill-star text-4xl text-[#D9DBE9]"></button>
+                            class="lab-fill-star text-4xl text-line"></button>
                     </nav>
                     <small class="db-field-alert" v-if="errors.star">
                         {{ errors.star[0] }}
@@ -41,7 +41,7 @@
                             <img v-if="imageUrl[index]" :src="imageUrl[index]" alt="product"
                                 class="rounded-lg w-20 h-20 object-cover" />
                             <label v-if="!imageUrl[index]"
-                                class="relative rounded-lg w-20 h-20 flex flex-col items-center justify-center gap-1 cursor-pointer bg-[#EFF0F6]">
+                                class="relative rounded-lg w-20 h-20 flex flex-col items-center justify-center gap-1 cursor-pointer bg-cream-deep">
                                 <input @change="handleImageUpload($event, index)" type="file"
                                     class="absolute inset-0 -z-10 rounded-lg opacity-0">
                                 <i class="lab-fill-image text-xl text-text cursor-pointer"></i>

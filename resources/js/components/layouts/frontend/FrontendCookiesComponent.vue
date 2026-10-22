@@ -10,7 +10,7 @@
         </p>
         <div class="flex items-center gap-4">
             <button @click.prevent="change(false)" type="button"
-                class="w-full h-[38px] rounded-r ltr:rounded-l-3xl rtl:rounded-r-3xl tracking-wide text-center font-bold capitalize border border-[#D9DBE9] bg-white text-heading">{{
+                class="w-full h-[38px] rounded-r ltr:rounded-l-3xl rtl:rounded-r-3xl tracking-wide text-center font-bold capitalize border border-line bg-white text-heading">{{
                     $t('button.decline') }}</button>
             <button @click.prevent="change(true)" type="button"
                 class="w-full h-[38px] rounded-l ltr:rounded-r-3xl rtl:rounded-l-3xl tracking-wide text-center font-bold capitalize border border-primary bg-primary text-white">{{

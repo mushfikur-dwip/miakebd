@@ -3,13 +3,19 @@
 namespace App\Http\Requests;
 
 use App\Support\BlogVideo;
+use App\Http\Requests\Concerns\SanitizesHtml;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class BlogPostRequest extends FormRequest
 {
+    use SanitizesHtml;
+
     protected function prepareForValidation(): void
     {
+        // Rich text shown with v-html later: formatting stays, scripts go.
+        $this->sanitizeHtmlFields(['content']);
+
         // The admin saves images with FormData, so its video list is JSON.
         // Ordinary API callers may still submit an array. Malformed JSON is
         // left intact and rejected by the array rule instead of clearing data.

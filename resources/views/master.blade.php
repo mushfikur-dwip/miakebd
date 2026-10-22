@@ -1,5 +1,8 @@
 <!DOCTYPE html>
-<html dir="ltr" lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+{{-- admin-theme: the admin panel keeps its own colours (app.css); the shop
+     uses the palette taken from the Suglow logo. DefaultComponent keeps the
+     class in step when the app moves between the two. --}}
+<html dir="ltr" lang="{{ str_replace('_', '-', app()->getLocale()) }}"@if (request()->is('admin', 'admin/*')) class="admin-theme"@endif>
 
 <head>
     <!-- REQUIRED META TAGS -->

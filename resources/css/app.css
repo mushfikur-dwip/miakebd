@@ -3,20 +3,64 @@
 @tailwind utilities;
 
 @layer base {
+    /* The storefront palette, taken from the Suglow logo (the live theme
+       logo, sampled 2026-10-23): a rose-gold "S" (#CB9787 to #E5AF9F), a gold
+       ring (#C69E5F), a blush-to-cream ground (#EAC4BD, #F6F1DD) and a dark
+       espresso wordmark (#312820). The template's navy and bluish greys are
+       gone from the shop; every colour below is one of those or a tone of one.
+       Values are "R G B" so Tailwind's opacity modifiers work. */
     :root {
-        /* Suglow rose, taken from the logo badge.
-           #A9616B. The logo's own pinks are far paler (#F0D0C0 / #F0C0C0), but
-           every primary button in this theme is `bg-primary text-white`, and
-           white on that blush measures 2.5:1 — unreadable, and an accessibility
-           failure. #A9616B is the lightest rose in the same family that still
-           clears WCAG AA at 4.56:1, so "Add to Cart" stays legible.
-           The true blush tones live below, where they sit behind dark text. */
-        --primary: 169 97 107;
-        --primary-light: 249 233 227;
-        --primary-slate: 253 246 242;
+        /* The logo's rose, as lively as the pinks Shajgoj and Daraz sell with
+           (#C15246), and still dark enough for white text at 4.6:1 (WCAG AA):
+           the logo's own rose is 2.4:1, unreadable on a button. Same hue
+           family as the "S"; the old #A9616B was a cooler, duller pink. */
+        --primary: 193 82 70;
+        /* Hover and pressed, Add to Cart's words, rose links: 6.84:1 on white. */
+        --primary-dark: 153 61 51;
+        /* The logo's blush: Add to Cart's fill (dark rose words on it read
+           at 5.45:1), and light backgrounds. */
+        --primary-light: 248 225 217;
+        --primary-slate: 252 247 242;
+        /* The wordmark: headings, badges and the footer. */
+        --secondary: 49 40 32;
+        --heading: 49 40 32;
+        /* Warm greys in place of the template's blue-greys, at the same
+           lightness: body text 5.45:1 on white, muted text, borders. */
+        --text: 116 103 97;
+        --muted: 167 155 150;
+        --line: 230 217 210;
+        --line-strong: 208 195 187;
+        --cream: 250 246 242;
+        --cream-deep: 245 239 234;
+        /* Keyboard focus in the brand colour instead of the template's blue. */
+        --focus: 153 61 51;
+        /* Accents straight from the logo: the gold ring and the blush. */
+        --gold: 198 158 95;
+        --blush: 234 196 189;
         --client-font: 'Urbanist', sans-serif;
         --admin-font: 'Public Sans', sans-serif;
         --icon-font: 'Iconly';
+    }
+
+    /* The admin panel keeps the colours it had. DefaultComponent puts this
+       class on <html> for admin pages, and master.blade.php already sends it
+       with any /admin address, so the first paint is right too. */
+    :root.admin-theme {
+        --primary: 169 97 107;
+        --primary-dark: 135 74 83;
+        --primary-light: 249 233 227;
+        --primary-slate: 253 246 242;
+        --secondary: 31 31 57;
+        --heading: 31 31 57;
+        --text: 110 113 145;
+        --muted: 160 163 189;
+        --line: 217 219 233;
+        --line-strong: 198 199 207;
+        --cream: 247 247 252;
+        --cream-deep: 239 240 246;
+        --focus: 0 108 192;
+        --gold: 198 158 95;
+        --blush: 234 196 189;
     }
     body { @apply font-client text-base font-normal scroll-smooth bg-white }
 
@@ -108,8 +152,8 @@
     .left-arrow { @apply after:content-["\e038"] after:font-icon after:text-sm flex items-center justify-between gap-1.5 }
 
     /* TRACKING */
-    .order-track-list { @apply flex items-center justify-between px-2 mx-2 md:mx-10 mb-24 relative before:absolute before:top-0 before:left-0 before:w-full before:h-1 before:bg-[#EFF0F6] }
-    .order-track-item { @apply relative before:absolute before:-top-1/2 before:left-1/2 before:-translate-y-1/2 before:-translate-x-1/2 before:w-9 before:h-9 before:rounded-full before:border-[4px] before:border-white before:bg-[#D9DBE9] }
+    .order-track-list { @apply flex items-center justify-between px-2 mx-2 md:mx-10 mb-24 relative before:absolute before:top-0 before:left-0 before:w-full before:h-1 before:bg-cream-deep }
+    .order-track-item { @apply relative before:absolute before:-top-1/2 before:left-1/2 before:-translate-y-1/2 before:-translate-x-1/2 before:w-9 before:h-9 before:rounded-full before:border-[4px] before:border-white before:bg-line }
     .order-track-item.check { @apply before:bg-[#2AC769] before:content-['\f058'] before:font-icon before:font-bold before:text-white before:text-sm before:leading-7 before:text-center }
     .order-track-status { @apply absolute -bottom-16 left-1/2 -translate-x-1/2 text-sm leading-[18px] text-center capitalize }
 
@@ -240,7 +284,7 @@
     .site-footer {
         background:
             linear-gradient(to bottom, rgb(255 255 255 / 0.04), transparent 240px),
-            #1F1F39;
+            rgb(var(--secondary));
         border-top: 2px solid rgb(var(--primary));
     }
     /* Small, spaced and muted. The old 22px solid-white headings competed with
@@ -600,7 +644,7 @@
     ================================*/
     .co-card {
         background: #ffffff;
-        border: 1px solid #e8e9ee;
+        border: 1px solid rgb(var(--line));
         border-radius: 13px;
     }
 
@@ -609,7 +653,7 @@
         align-items: center;
         gap: 9px;
         padding: 13px 17px;
-        border-bottom: 1px solid #f0f1f4;
+        border-bottom: 1px solid rgb(var(--cream-deep));
     }
 
     .co-card-icon {
@@ -644,7 +688,7 @@
         font-size: 13px;
         font-weight: 600;
         white-space: nowrap;
-        color: #006cc0;
+        color: rgb(var(--primary-dark));
     }
 
     .co-card-link:hover {
@@ -662,7 +706,7 @@
         font-weight: 700;
         letter-spacing: 0.09em;
         text-transform: uppercase;
-        color: #6e7191;
+        color: rgb(var(--text));
     }
 
     /* Selectable option cards — delivery zone, outlet, payment method. */
@@ -680,14 +724,14 @@
         padding: 12px 13px;
         text-align: left;
         background: #ffffff;
-        border: 1.5px solid #e4e5ea;
+        border: 1.5px solid rgb(var(--line));
         border-radius: 10px;
         cursor: pointer;
         transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
     }
 
     .co-opt:hover {
-        border-color: #c9cad2;
+        border-color: rgb(var(--line-strong));
     }
 
     .co-opt:active {
@@ -704,7 +748,7 @@
         flex: 0 0 15px;
         height: 15px;
         margin-top: 2px;
-        border: 1.5px solid #c6c7cf;
+        border: 1.5px solid rgb(var(--line-strong));
         border-radius: 99px;
         transition: border-color 0.2s ease;
     }
@@ -732,7 +776,7 @@
     .co-opt-text {
         display: block;
         min-width: 0;
-        color: #1f1f39;
+        color: rgb(var(--heading));
     }
 
     .co-opt-text b {
@@ -746,7 +790,7 @@
         display: block;
         font-size: 12px;
         line-height: 1.45;
-        color: #6e7191;
+        color: rgb(var(--text));
     }
 
     .co-opt-text img {
@@ -759,9 +803,9 @@
         margin-top: 11px;
         padding: 9px 12px;
         font-size: 12.5px;
-        color: #20548a;
-        background: #f4f8fd;
-        border: 1px solid #dce9f7;
+        color: rgb(var(--primary-dark));
+        background: rgb(var(--primary-slate));
+        border: 1px solid rgb(var(--primary-light));
         border-radius: 8px;
     }
 
@@ -775,7 +819,7 @@
         display: flex;
         gap: 11px;
         padding: 13px 0;
-        border-bottom: 1px solid #f0f1f4;
+        border-bottom: 1px solid rgb(var(--cream-deep));
     }
 
     .co-items > .co-item:last-child {
@@ -810,7 +854,7 @@
     .co-item-text span {
         display: block;
         font-size: 11.5px;
-        color: #6e7191;
+        color: rgb(var(--text));
     }
 
     .co-item .co-price {
@@ -840,7 +884,7 @@
     .co-row.total {
         margin-top: 6px;
         padding-top: 13px;
-        border-top: 1px solid #f0f1f4;
+        border-top: 1px solid rgb(var(--cream-deep));
         font-size: 16px;
         font-weight: 700;
     }
@@ -856,7 +900,7 @@
         align-items: flex-start;
         margin: 13px 0;
         font-size: 12.5px;
-        color: #6e7191;
+        color: rgb(var(--text));
     }
 
     .co-cbx {
@@ -867,7 +911,7 @@
         height: 16px;
         margin-top: 2px;
         border-radius: 4px;
-        border: 1.5px solid #c6c7cf;
+        border: 1.5px solid rgb(var(--line-strong));
         color: #ffffff;
         font-size: 10px;
         cursor: pointer;
@@ -910,7 +954,7 @@
         font-size: 15.5px;
         font-weight: 700;
         color: #ffffff;
-        background: #1a1a20;
+        background: rgb(var(--secondary));
         transition: filter 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
     }
 
@@ -931,7 +975,7 @@
         margin: 10px 0 0;
         font-size: 11.5px;
         text-align: center;
-        color: #6e7191;
+        color: rgb(var(--text));
     }
 
     /* Coupon / voucher panel. Tinted with the brand pinks so it reads as its
@@ -952,7 +996,7 @@
         margin: 0 0 12px;
         font-size: 15px;
         font-weight: 700;
-        color: #1f1f39;
+        color: rgb(var(--heading));
     }
 
     .co-extra h4 svg {
@@ -972,9 +1016,9 @@
         padding: 6px 13px;
         font-size: 12px;
         font-weight: 600;
-        color: #6e7191;
+        color: rgb(var(--text));
         background: #ffffff;
-        border: 1px solid #e4e5ea;
+        border: 1px solid rgb(var(--line));
         border-radius: 99px;
         transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
     }
@@ -1012,7 +1056,7 @@
         font-size: 13px;
         text-transform: uppercase;
         letter-spacing: 0.05em;
-        color: #a0a3bd;
+        color: rgb(var(--muted));
     }
 
     .co-cpn input:focus {
@@ -1073,7 +1117,7 @@
         padding: 10px 13px;
         padding-bottom: calc(10px + env(safe-area-inset-bottom));
         background: #ffffff;
-        border-top: 1px solid #e8e9ee;
+        border-top: 1px solid rgb(var(--line));
         box-shadow: 0 -6px 18px -12px rgb(0 0 0 / 0.28);
     }
 
@@ -1096,7 +1140,7 @@
     .co-bar-total span {
         display: block;
         font-size: 10.5px;
-        color: #6e7191;
+        color: rgb(var(--text));
     }
 
     .co-bar-total b {
@@ -1115,7 +1159,7 @@
         font-size: 14px;
         font-weight: 700;
         color: #ffffff;
-        background: #1a1a20;
+        background: rgb(var(--secondary));
         border-radius: 9px;
         transition: filter 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
     }
@@ -1199,9 +1243,9 @@
 
     @media (hover: hover) {
         .co-opt.co-pay:hover {
-            border-color: #d4d5dc;
+            border-color: rgb(var(--line-strong));
             transform: translateY(-1px);
-            box-shadow: 0 10px 22px -16px rgb(31 31 57 / 0.45);
+            box-shadow: 0 10px 22px -16px rgb(var(--secondary) / 0.45);
         }
     }
 
@@ -1258,7 +1302,7 @@
         font-size: 14px;
         font-weight: 700;
         line-height: 1.3;
-        color: #1f1f39;
+        color: rgb(var(--heading));
     }
 
     .co-pay-text span {
@@ -1266,7 +1310,7 @@
         margin-top: 2px;
         font-size: 12px;
         line-height: 1.4;
-        color: #6e7191;
+        color: rgb(var(--text));
     }
 
     .co-pay-check {
@@ -1276,7 +1320,7 @@
         flex: 0 0 22px;
         height: 22px;
         border-radius: 999px;
-        border: 1.5px solid #c6c7cf;
+        border: 1.5px solid rgb(var(--line-strong));
         color: #ffffff;
         transition: background-color 0.2s ease, border-color 0.2s ease;
     }
@@ -1336,7 +1380,7 @@
         align-items: center;
         justify-content: center;
         padding: 16px;
-        background: rgb(17 17 34 / 0.55);
+        background: rgb(var(--secondary) / 0.55);
         overscroll-behavior: contain;
         touch-action: none;
         transition: opacity 0.24s ease;
@@ -1352,7 +1396,7 @@
         text-align: center;
         background: #ffffff;
         border-radius: 22px;
-        box-shadow: 0 24px 60px -12px rgb(17 17 34 / 0.35);
+        box-shadow: 0 24px 60px -12px rgb(var(--secondary) / 0.35);
         animation: ob-in 0.45s cubic-bezier(0.16, 1, 0.3, 1) backwards;
     }
 
@@ -1417,14 +1461,14 @@
         font-size: 16.5px;
         font-weight: 700;
         line-height: 1.35;
-        color: #1f1f39;
+        color: rgb(var(--heading));
     }
 
     .ob-text {
         margin-top: 4px;
         font-size: 13px;
         line-height: 1.45;
-        color: #6e7191;
+        color: rgb(var(--text));
     }
 
     /* Sent anywhere but the success card (e.g. to log in): fade it all. */
@@ -1503,7 +1547,7 @@
     .co-help {
         margin-top: 22px;
         padding: 18px 16px;
-        border: 1px solid #e8e9ee;
+        border: 1px solid rgb(var(--line));
         border-radius: 13px;
         background: rgb(var(--primary-slate));
         text-align: center;
@@ -1514,14 +1558,14 @@
         font-size: 15.5px;
         font-weight: 700;
         line-height: 1.4;
-        color: #1a1a20;
+        color: rgb(var(--secondary));
     }
 
     .co-help-text {
         margin: 5px 0 0;
         font-size: 13px;
         line-height: 1.6;
-        color: #6e7191;
+        color: rgb(var(--text));
     }
 
     .co-help-actions {
@@ -1590,7 +1634,7 @@
         font-size: 13px;
         font-weight: 600;
         font-variant-numeric: tabular-nums;
-        color: #6e7191;
+        color: rgb(var(--text));
     }
 
     .co-help-number:hover {
@@ -1833,7 +1877,7 @@ input[type="search"]::-webkit-search-results-decoration { display: none; }
 /* Storefront styling stays inside the customer shell so dashboard screens
    keep their own spacing and controls. */
 .storefront-shell {
-    color: #302a30;
+    color: rgb(var(--heading));
     background: #fffdfb;
     padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
 }
@@ -1851,15 +1895,15 @@ input[type="search"]::-webkit-search-results-decoration { display: none; }
     padding: 12px 20px;
     border-radius: 999px;
     color: white;
-    background: #1f1f39;
+    background: rgb(var(--heading));
     transform: translateY(-180%);
 }
 
 .storefront-skip-link:focus { transform: translateY(0); }
-.storefront-header { border-bottom: 1px solid #f0e8e4; }
+.storefront-header { border-bottom: 1px solid rgb(var(--line) / 0.6); }
 .storefront-header-row > * { min-width: 0; }
 .storefront-category-menu { position: static; }
-.storefront-mega-menu { border-top: 1px solid #f0e8e4; }
+.storefront-mega-menu { border-top: 1px solid rgb(var(--line) / 0.6); }
 .storefront-mega-menu > .container > div { max-height: 70vh; overflow-y: auto; }
 .storefront-mega-menu nav:first-child { flex-wrap: wrap; }
 .storefront-mega-menu nav:first-child > a { flex-shrink: 0; }
@@ -1887,14 +1931,14 @@ input[type="search"]::-webkit-search-results-decoration { display: none; }
 }
 
 .storefront-welcome h1 {
-    color: #33292e;
+    color: rgb(var(--heading));
     font-size: clamp(28px, 3.4vw, 44px);
     font-weight: 700;
     line-height: 1.15;
     letter-spacing: -0.035em;
 }
 
-.storefront-intro { margin-top: 10px; color: #6f656c; font-size: 14px; line-height: 1.6; white-space: pre-line; }
+.storefront-intro { margin-top: 10px; color: rgb(var(--text)); font-size: 14px; line-height: 1.6; white-space: pre-line; }
 .storefront-shop-link {
     display: inline-flex;
     align-items: center;
@@ -1902,9 +1946,9 @@ input[type="search"]::-webkit-search-results-decoration { display: none; }
     gap: 14px;
     min-height: 44px;
     padding: 10px 22px;
-    border: 1px solid #ddc4c2;
+    border: 1px solid rgb(var(--primary) / 0.35);
     border-radius: 999px;
-    color: #7e4350;
+    color: rgb(var(--primary-dark));
     background: #fff;
     font-size: 14px;
     font-weight: 700;
@@ -1914,24 +1958,24 @@ input[type="search"]::-webkit-search-results-decoration { display: none; }
 .storefront-categories .storefront-eyebrow { margin-bottom: 6px; }
 .storefront-category-card {
     padding: 8px;
-    border: 1px solid #efe4df;
+    border: 1px solid rgb(var(--line) / 0.75);
     background: #fff;
     transition: border-color 0.2s, box-shadow 0.2s;
 }
-.storefront-category-card:hover { border-color: #c18d94; box-shadow: 0 6px 20px #623d4910; }
+.storefront-category-card:hover { border-color: rgb(var(--primary) / 0.6); box-shadow: 0 6px 20px rgb(var(--secondary) / 0.06); }
 .storefront-product-card {
     display: flex;
     flex-direction: column;
     min-width: 0;
-    border: 1px solid #eee6e2;
-    box-shadow: 0 2px 8px #402b3505;
+    border: 1px solid rgb(var(--line) / 0.7);
+    box-shadow: 0 2px 8px rgb(var(--secondary) / 0.02);
 }
 .storefront-product-info { flex: 1; }
 .storefront-product-actions { margin-top: auto; padding-top: 8px; }
 .storefront-product-rating { min-height: 22px; }
-.storefront-product-card .pi { background-color: #faf7f4; }
-.storefront-benefit { padding: 20px; border: 1px solid #efe4df; border-radius: 18px; background: #fff; }
-.storefront-mobile-nav { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid #eee6e2; }
+.storefront-product-card .pi { background-color: rgb(var(--cream)); }
+.storefront-benefit { padding: 20px; border: 1px solid rgb(var(--line) / 0.75); border-radius: 18px; background: #fff; }
+.storefront-mobile-nav { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid rgb(var(--line) / 0.7); }
 .storefront-mobile-nav > :is(a, button) { min-width: 44px; min-height: 44px; justify-content: center; }
 .storefront-shell .footer-heading { color: rgb(255 255 255 / 0.7); }
 .storefront-shell .footer-link { white-space: normal; line-height: 1.5; }
@@ -1939,7 +1983,7 @@ input[type="search"]::-webkit-search-results-decoration { display: none; }
 @media (min-width: 1024px) {
     .storefront-shell { padding-bottom: 0; }
     .storefront-header-row { flex-wrap: wrap; gap: 0 20px; padding-top: 14px; }
-    .storefront-header .header-nav { order: 10; width: 100%; flex-basis: 100%; margin-top: 12px; border-top: 1px solid #f1eae6; }
+    .storefront-header .header-nav { order: 10; width: 100%; flex-basis: 100%; margin-top: 12px; border-top: 1px solid rgb(var(--line) / 0.6); }
     .storefront-header .header-nav-list { justify-content: flex-start; flex-wrap: wrap; gap: 0 28px; }
     .storefront-header .header-nav-menu { padding-top: 13px; padding-bottom: 13px; font-size: 14px; }
     .storefront-header .storefront-desktop-search { flex: 1; width: auto; min-width: 180px; }

@@ -159,6 +159,14 @@ Route::prefix('auth')->middleware(['installed', 'apiKey', 'localization'])->name
     // Throttled against password spraying — nothing in this group was rate
     // limited, and the app registers no global API limiter.
     Route::post('/login', [LoginController::class, 'login'])->middleware('throttle:10,1,login');
+    // The second step of a staff sign-in (App\Support\StaffLoginOtp): the
+    // code is six digits and a challenge allows five guesses, so these limits
+    // are about not letting one address hammer the cache, not about guessing.
+    Route::post('/login/otp', [LoginController::class, 'loginOtp'])->middleware('throttle:10,1,login-otp');
+    Route::post('/login/otp/resend', [LoginController::class, 'loginOtpResend'])->middleware('throttle:3,1,login-otp-resend');
+    // Moves a token the page still holds into the HttpOnly cookie (one-off,
+    // for sessions that began before the cookie existed - AuthCookie).
+    Route::post('/cookie', [LoginController::class, 'cookie'])->middleware(['auth:sanctum', 'throttle:10,1,auth-cookie']);
 
     // The OTP is only otp_digit_limit digits (4 by default) and a code stays
     // usable until it expires, so an unthrottled verify endpoint is a few

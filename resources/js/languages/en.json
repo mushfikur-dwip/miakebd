@@ -151,6 +151,8 @@
         "campaigns": "Campaigns"
     },
     "label": {
+        "sign_in_code": "Sign-in code",
+        "staff_login_otp": "Staff login code (OTP)",
         "all_brands": "All brands",
         "homepage_introduction": "Homepage introduction",
         "homepage_label": "Homepage label",
@@ -257,6 +259,7 @@
         "youtube": "Youtube",
         "instagram": "Instagram",
         "twitter": "Twitter",
+        "tiktok": "TikTok",
         "cookies_details_page": "Cookies Details Page",
         "cookies_summary": "Cookies Summary",
         "status": "Status",
@@ -1010,6 +1013,7 @@
         "add_benefit": "Add Benefit",
         "favorite": "Favorite",
         "add_to_cart": "Add to Cart",
+        "buy_now": "Buy Now",
         "add_supplier": "Add Supplier",
         "add_purchase": "Add Purchase",
         "add_return": "Add Return",
@@ -1092,6 +1096,10 @@
         "something_wrong": "Something Wrong."
     },
     "message": {
+        "login_code_enter": "Enter the 6-digit code sent to {destination}.",
+        "login_code_resent": "The code was sent again.",
+        "weak_password": "Your password is a common default. Change it now from your profile.",
+        "staff_login_otp_hint": "Staff signing in from a new device must enter a code sent by SMS (or email). Customers are never asked. A device that has signed in before is remembered for 90 days.",
         "brand_list_load_error": "Brands could not be loaded. Please try again.",
         "no_brands_found": "No brands match your search.",
         "no_brands_available": "No brands are available yet.",

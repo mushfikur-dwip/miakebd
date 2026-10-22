@@ -53,6 +53,8 @@ class SiteResource extends JsonResource
             "site_checkout_notice"                       => \App\Support\CheckoutNotice::text($this->info),
             "site_checkout_notice_status"                => \App\Support\CheckoutNotice::status($this->info),
             "site_receipt_footer"                        => $this->info['site_receipt_footer'] ?? null,
+            // On until switched off; absent on a live site until Settings > Site is next saved.
+            "site_staff_login_otp"                       => (int) ($this->info['site_staff_login_otp'] ?? \App\Enums\Activity::ENABLE),
         ];
     }
 }

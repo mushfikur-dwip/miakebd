@@ -92,7 +92,7 @@
                                     setting.site_default_currency_symbol, setting.site_currency_position)
                             }}
                         </span>
-                        <del v-if="product.is_offer" class="text-lg font-bold text-shopperz-red">
+                        <del v-if="product.is_offer" class="text-lg font-bold text-text">
                             {{
                                 currencyFormat(temp.oldPrice, setting.site_digit_after_decimal_point,
                                     setting.site_default_currency_symbol, setting.site_currency_position)
@@ -101,8 +101,8 @@
                     </h3>
 
                     <div class="flex flex-wrap items-center gap-2 border-b border-gray-100 mb-6 pb-6">
-                        <starRating border-color="#FFBC1F" :rounded-corners="true" :padding="2.5" :border-width="2.5"
-                            :star-size="11" class="-mt-0.5" inactive-color="#FFFFFF" active-color="#FFBC1F"
+                        <starRating border-color="#C69E5F" :rounded-corners="true" :padding="2.5" :border-width="2.5"
+                            :star-size="11" class="-mt-0.5" inactive-color="#FFFFFF" active-color="#C69E5F"
                             :round-start-rating="false" :show-rating="false" :read-only="true" :max-rating="5"
                             :rating="(product.rating_star / product.rating_star_count)" />
                         <div v-if="product.rating_star_count > 0" class="flex items-center gap-1">
@@ -121,22 +121,33 @@
                     <VariationComponent v-if="initialVariations.length > 0 && variationComponent"
                         :method="selectedVariationMethod" :variations="initialVariations" />
 
+                    <!-- Favourite and quantity on one row, as on the owner's
+                         reference: a square filled heart (the logo's rose,
+                         deeper with a filled heart once saved) beside a
+                         bordered stepper with rose - and + icons. The
+                         "Quantity" label stays for screen readers. -->
                     <dl class="flex flex-wrap items-center gap-x-6 gap-y-3 mb-8">
-                        <dt class="capitalize text-lg font-semibold">{{ $t('label.quantity') }}:</dt>
-                        <dd class="flex items-center gap-6">
+                        <dt class="sr-only">{{ $t('label.quantity') }}</dt>
+                        <dd class="flex flex-wrap items-center gap-3">
+                            <button type="button" @click="wishlist(product.wishlist = !product.wishlist)"
+                                :aria-label="$t('button.favorite')" :title="$t('button.favorite')" :aria-pressed="!!product.wishlist"
+                                :class="product.wishlist ? 'bg-primary-dark' : 'bg-primary hover:bg-primary-dark'"
+                                class="shrink-0 w-12 h-12 rounded-xl flex items-center justify-center text-white text-xl transition-colors duration-300">
+                                <i :class="product.wishlist ? 'lab-fill-heart' : 'lab-line-heart'"></i>
+                            </button>
                             <!-- Thumb-sized: the - and + were 18px targets. -->
-                            <div class="flex items-center gap-1 w-32 p-1 rounded-full bg-[#F7F7FC]">
+                            <div class="flex items-center gap-1 w-32 h-12 px-1 rounded-xl border border-line bg-white">
                                 <button @click.prevent="quantityDecrement" type="button" :aria-label="$t('label.quantity') + ' -'"
                                     :class="temp.quantity === 1 ? 'cursor-not-allowed' : ''"
-                                    class="lab-fill-circle-minus w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-full text-xl leading-none transition-all duration-300 hover:text-primary"></button>
+                                    class="lab-fill-circle-minus w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-full text-xl leading-none text-primary transition-all duration-300 hover:text-primary-dark"></button>
                                 <input type="number" v-model.number="temp.quantity" v-on:keypress="onlyNumber($event)"
                                     v-on:keyup="quantityUp" v-on:blur="quantityUp" :aria-label="$t('label.quantity')"
                                     class="text-center w-full min-w-0 h-9 text-base font-medium bg-transparent">
                                 <button @click.prevent="quantityIncrement" type="button" :aria-label="$t('label.quantity') + ' +'"
                                     :class="quantityAtLimit(temp) ? 'cursor-not-allowed' : ''"
-                                    class="lab-fill-circle-plus w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-full text-xl leading-none transition-all duration-300 hover:text-primary"></button>
+                                    class="lab-fill-circle-plus w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-full text-xl leading-none text-primary transition-all duration-300 hover:text-primary-dark"></button>
                             </div>
-                            <div v-if="!initialVariations.length || selectedVariation != null">
+                            <div v-if="!initialVariations.length || selectedVariation != null" class="ms-3">
                                 <p v-if="temp.stock > 0" class="capitalize">
                                     {{ $t('label.available') }}:
                                     <b>({{ temp.stock }}) </b>
@@ -151,7 +162,7 @@
 
                     <dl v-if="temp.quantity > 1" class="flex flex-wrap items-center gap-x-6 gap-y-3 mb-8">
                         <dt class="capitalize text-lg font-semibold">{{ $t('label.total_price') }}:</dt>
-                        <dd class="flex items-center gap-6 text-green-500 font-semibold text-lg">
+                        <dd class="flex items-center gap-6 text-primary font-semibold text-lg">
                             {{
                                 currencyFormat(temp.totalPrice, setting.site_digit_after_decimal_point,
                                     setting.site_default_currency_symbol, setting.site_currency_position)
@@ -159,19 +170,24 @@
                         </dd>
                     </dl>
 
-                    <div :ref="watchCartButtons" class="flex flex-wrap items-center gap-8 mb-10">
-                        <button @click.prevent="addToCart" :disabled="enableAddToCardButton" type="button"
-                            :class="enableAddToCardButton === false ? 'shadow-btn-primary !bg-primary' : ''"
-                            class="flex items-center gap-3 px-8 h-12 leading-12 rounded-full transition-all duration-500 bg-slate-400 text-white">
-                            <i class="lab-line-bag text-xl"></i>
-                            <span class="whitespace-nowrap font-bold">{{ $t("button.add_to_cart") }}</span>
+                    <!-- Add to Cart and Buy Now side by side, equal and filled,
+                         as on the owner's reference and on Shajgoj and Daraz:
+                         Add to Cart in the logo's blush with dark rose words,
+                         Buy Now in its rose (straight to checkout with this
+                         quantity and variation). The labels wrap rather than
+                         spill on a 320 px phone. -->
+                    <div :ref="watchCartButtons" class="grid grid-cols-2 gap-3 max-w-md mb-10" :aria-busy="cartSubmitting">
+                        <button @click.prevent="addToCart()" :disabled="enableAddToCardButton || cartSubmitting" type="button"
+                            class="w-full h-12 px-2 sm:px-4 rounded-xl bg-primary-light text-primary-dark font-bold text-sm sm:text-base leading-tight flex items-center justify-center gap-1.5 sm:gap-2 transition-all duration-300 hover:bg-primary hover:text-white disabled:opacity-50 disabled:cursor-not-allowed">
+                            <i class="lab-line-bag text-lg sm:text-xl"></i>
+                            <span class="text-center">{{ $t("button.add_to_cart") }}</span>
                         </button>
-                        <button type="button" @click="wishlist(product.wishlist = !product.wishlist)"
-                            :class="product.wishlist ? 'text-primary' : 'text-secondary'"
-                            class="flex items-center gap-3 px-8 h-12 leading-12 rounded-full transition-all duration-500 shadow-btn-secondary bg-white">
-                            <i :class="product.wishlist ? 'lab-fill-heart' : 'lab-line-heart'"
-                                class="lab-line-heart text-xl"></i>
-                            <span class="whitespace-nowrap font-bold">{{ $t('button.favorite') }}</span>
+                        <button @click.prevent="buyNow" :disabled="enableAddToCardButton || cartSubmitting" type="button"
+                            class="w-full h-12 px-2 sm:px-4 rounded-xl bg-primary text-white font-bold text-sm sm:text-base leading-tight flex items-center justify-center gap-1.5 sm:gap-2 shadow-btn-primary transition-all duration-300 hover:bg-primary-dark disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none">
+                            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
+                            </svg>
+                            <span class="text-center">{{ $t('button.buy_now') }}</span>
                         </button>
                     </div>
 
@@ -191,21 +207,31 @@
                             class="lg:hidden fixed left-0 right-0 bottom-[60px] z-[9] flex items-center gap-3 px-4 pt-2 pb-3 bg-white shadow-[0_-6px_16px_rgba(0,0,0,0.08)]">
                             <div class="min-w-0 flex-1">
                                 <p class="text-xs text-text truncate">{{ product.name }}</p>
-                                <p class="flex items-baseline gap-2">
-                                    <span class="text-lg font-bold">
+                                <p class="flex flex-wrap items-baseline gap-x-2">
+                                    <span class="text-base font-bold">
                                         {{ currencyFormat(temp.price, setting.site_digit_after_decimal_point, setting.site_default_currency_symbol, setting.site_currency_position) }}
                                     </span>
-                                    <del v-if="product.is_offer" class="text-sm font-semibold text-shopperz-red">
+                                    <del v-if="product.is_offer" class="text-xs font-semibold text-text">
                                         {{ currencyFormat(temp.oldPrice, setting.site_digit_after_decimal_point, setting.site_default_currency_symbol, setting.site_currency_position) }}
                                     </del>
                                 </p>
                             </div>
-                            <button type="button" @click.prevent="enableAddToCardButton ? scrollToCartButtons() : addToCart()"
-                                :class="enableAddToCardButton ? 'bg-slate-400' : 'shadow-btn-primary bg-primary'"
-                                class="shrink-0 flex items-center gap-2 px-5 h-11 rounded-full text-white transition-all duration-300">
-                                <i class="lab-line-bag text-lg"></i>
-                                <span class="whitespace-nowrap font-bold">{{ $t("button.add_to_cart") }}</span>
-                            </button>
+                            <!-- The same equal pair as the row above, sized so
+                                 the Bangla "add to cart" fits one line at 360 px.
+                                 With no variation picked yet, both scroll up to
+                                 the picker. -->
+                            <div class="grid grid-cols-2 gap-2 shrink-0 w-[248px] max-w-[76%]">
+                                <button type="button" @click.prevent="enableAddToCardButton ? scrollToCartButtons() : addToCart()"
+                                    :disabled="cartSubmitting"
+                                    class="w-full h-11 px-1.5 rounded-xl bg-primary-light text-primary-dark font-bold text-[13px] leading-tight text-center transition-all duration-300 disabled:opacity-50">
+                                    {{ $t('button.add_to_cart') }}
+                                </button>
+                                <button type="button" @click.prevent="enableAddToCardButton ? scrollToCartButtons() : buyNow()"
+                                    :disabled="cartSubmitting"
+                                    class="w-full h-11 px-1.5 rounded-xl bg-primary text-white font-bold text-[13px] leading-tight text-center shadow-btn-primary transition-all duration-300 disabled:opacity-50">
+                                    {{ $t('button.buy_now') }}
+                                </button>
+                            </div>
                         </div>
                     </Teleport>
                 </div>
@@ -218,33 +244,33 @@
         <div class="container">
             <div class="row">
                 <div class="col-12">
-                    <div class="rounded-[32px] border border-[#D9DBE9]">
+                    <div class="rounded-[32px] border border-line">
                         <nav class="flex flex-wrap items-center p-4 sm:py-6 sm:px-8 gap-3 sm:gap-6">
                             <button type="button"
                                 @click.prevent="multiTargets($event, 'tab-btn', 'tab-div', 'tab_details')"
-                                class="tab-btn active text-sm sm:text-base font-bold leading-5 capitalize py-2 sm:py-3.5 px-5 sm:px-8 rounded-full border border-[#D9DBE9]">
+                                class="tab-btn active text-sm sm:text-base font-bold leading-5 capitalize py-2 sm:py-3.5 px-5 sm:px-8 rounded-full border border-line">
                                 {{ $t('label.details') }}
                             </button>
 
                             <button type="button"
                                 @click.prevent="multiTargets($event, 'tab-btn', 'tab-div', 'tab_videos')"
-                                class="tab-btn text-sm sm:text-base font-bold leading-5 capitalize py-2 sm:py-3.5 px-5 sm:px-8 rounded-full border border-[#D9DBE9]">
+                                class="tab-btn text-sm sm:text-base font-bold leading-5 capitalize py-2 sm:py-3.5 px-5 sm:px-8 rounded-full border border-line">
                                 {{ $t('label.videos') }}
                             </button>
 
                             <button type="button"
                                 @click.prevent="multiTargets($event, 'tab-btn', 'tab-div', 'tab_reviews')"
-                                class="tab-btn text-sm sm:text-base font-bold leading-5 capitalize py-2 sm:py-3.5 px-5 sm:px-8 rounded-full border border-[#D9DBE9]">
+                                class="tab-btn text-sm sm:text-base font-bold leading-5 capitalize py-2 sm:py-3.5 px-5 sm:px-8 rounded-full border border-line">
                                 {{ $t('label.reviews') }}
                             </button>
                             <button type="button"
                                 @click.prevent="multiTargets($event, 'tab-btn', 'tab-div', 'tab_shipping_and_return')"
-                                class="tab-btn text-sm sm:text-base font-bold leading-5 capitalize py-2 sm:py-3.5 px-5 sm:px-8 rounded-full border border-[#D9DBE9]">
+                                class="tab-btn text-sm sm:text-base font-bold leading-5 capitalize py-2 sm:py-3.5 px-5 sm:px-8 rounded-full border border-line">
                                 {{ $t('label.shipping_and_return') }}
                             </button>
                         </nav>
 
-                        <div id="tab_details" class="tab-div active p-4 sm:p-8 sm:pt-6 border-t border-[#D9DBE9]">
+                        <div id="tab_details" class="tab-div active p-4 sm:p-8 sm:pt-6 border-t border-line">
                             <h3 class="capitalize text-2xl sm:text-3xl font-bold mb-4">
                                 {{ $t('label.product_details') }}
                             </h3>
@@ -252,7 +278,7 @@
                             <ProductSeoBlocks :description="product.seo?.description || ''" />
                         </div>
 
-                        <div id="tab_videos" class="tab-div p-4 sm:p-8 sm:pt-6 border-t border-[#D9DBE9]">
+                        <div id="tab_videos" class="tab-div p-4 sm:p-8 sm:pt-6 border-t border-line">
                             <h3 class="capitalize text-2xl sm:text-3xl font-bold mb-4">
                                 {{ $t('label.product_videos') }}
                             </h3>
@@ -274,14 +300,14 @@
                             </div>
                         </div>
 
-                        <div id="tab_reviews" class="tab-div p-4 sm:p-8 sm:pt-6 border-t border-[#D9DBE9]">
+                        <div id="tab_reviews" class="tab-div p-4 sm:p-8 sm:pt-6 border-t border-line">
                             <h3 class="capitalize text-2xl sm:text-3xl font-bold mb-4">
                                 {{ $t('label.product_reviews') }}
                             </h3>
                             <div class="flex flex-wrap items-center gap-2 border-b border-gray-100 mb-6 pb-6">
-                                <starRating border-color="#FFBC1F" :rounded-corners="true" :padding="2.5"
+                                <starRating border-color="#C69E5F" :rounded-corners="true" :padding="2.5"
                                     :border-width="2.5" :star-size="11" class="-mt-0.5" inactive-color="#FFFFFF"
-                                    active-color="#FFBC1F" :round-start-rating="false" :show-rating="false"
+                                    active-color="#C69E5F" :round-start-rating="false" :show-rating="false"
                                     :read-only="true" :max-rating="5"
                                     :rating="(product.rating_star / product.rating_star_count)" />
                                 <div v-if="product.rating_star_count > 0" class="flex items-center gap-1">
@@ -304,7 +330,7 @@
                                     <span class="text-sm font-normal">{{ review.date }}</span>
                                 </h4>
                                 <div class="flex flex-wrap items-center gap-2 mb-3">
-                                    <starRating border-color="#FFBC1F" inactive-color="#FFFFFF" active-color="#FFBC1F"
+                                    <starRating border-color="#C69E5F" inactive-color="#FFFFFF" active-color="#C69E5F"
                                         :rounded-corners="true" :padding="2.5" :border-width="2.5" :star-size="11"
                                         class="-mt-0.5" :round-start-rating="false" :show-rating="false"
                                         :read-only="true" :max-rating="5" :rating="review.star" />
@@ -321,11 +347,11 @@
                             <button v-if="product.rating_star_count > reviews.length" @click.prevent="readMore"
                                 type="button" class="flex items-center justify-center gap-3 w-fit mx-auto text-primary">
                                 <span class="text-lg font-medium capitalize">{{ $t('label.read_more') }}</span>
-                                <i class="lab-line-down-arrow text-sm -mt-1"></i>
+                                <i class="lab-line-chevron-down text-sm"></i>
                             </button>
                         </div>
 
-                        <div id="tab_shipping_and_return" class="tab-div p-4 sm:p-8 sm:pt-6 border-t border-[#D9DBE9]">
+                        <div id="tab_shipping_and_return" class="tab-div p-4 sm:p-8 sm:pt-6 border-t border-line">
                             <h3 class="capitalize text-2xl sm:text-3xl font-bold mb-4">
                                 {{ $t('label.product_shipping_and_return') }}</h3>
                             <div class="text-description" v-html="withImageAlts(product.shipping_and_return)"></div>
@@ -418,13 +444,13 @@ export default {
                 }
             },
             enableAddToCardButton: true,
+            cartSubmitting: false,
             // Whether the page's own Add to Cart row is on screen; the phone's
             // sticky bar shows while it is not. Starts true so the bar never
             // flashes up before the row has been measured.
             cartButtonsVisible: true,
             cartButtonsObserver: null,
             selectedVariation: null,
-            productArray: {},
             variationComponent: false,
             initProduct: {
                 isVariation: false,
@@ -566,7 +592,7 @@ export default {
             const photoSwiper = new Swiper(gallery, {
                 modules: [Navigation, Thumbs],
                 spaceBetween: 10,
-                navigation: { prevEl: galleryPrev, nextEl: galleryNext },
+                navigation: { prevEl: galleryPrev, nextEl: galleryNext, addIcons: false },
                 thumbs: { swiper: thumbSwiper },
             });
             this.gallerySwipers = [photoSwiper, thumbSwiper];
@@ -665,6 +691,9 @@ export default {
         },
         show: function () {
             if (typeof this.$route.params.slug !== "undefined") {
+                this.enableAddToCardButton = true;
+                this.selectedVariation = null;
+                this.variationComponent = false;
                 this.loading.isActive = true;
                 this.props.search.slug = this.$route.params.slug;
                 this.$store.dispatch("frontendProduct/show", this.props.search).then((res) => {
@@ -865,20 +894,20 @@ export default {
         totalPriceSetup: function () {
             this.temp.totalPrice = (this.temp.price * this.temp.quantity);
         },
-        addToCart: function () {
-
-            if (+this.temp.quantity < 1) {
+        buyNow: function () {
+            return this.addToCart({ checkout: true });
+        },
+        addToCart: async function (options = {}) {
+            if (this.cartSubmitting || this.enableAddToCardButton || !this.productReady ||
+                Number(this.temp.stock) <= 0 || (this.initialVariations.length && !this.selectedVariation)) {
                 return false;
             }
 
-            this.enableAddToCardButton = true;
-
-            pixelService.addToCart(
-                { id: this.temp.productId, sku: this.temp.sku, name: this.temp.name, price: this.temp.price },
-                this.temp.quantity
-            );
-
-            this.productArray = {
+            this.cartSubmitting = true;
+            const slug = this.$route.params.slug;
+            const quantity = normalizeQuantity(this.temp.quantity, this.temp);
+            // Snapshot the selected price, variation and quantity before the lookup.
+            const line = {
                 name: this.temp.name,
                 product_id: this.temp.productId,
                 image: this.temp.image,
@@ -888,70 +917,50 @@ export default {
                 stock: this.temp.stock,
                 taxes: this.temp.taxes,
                 shipping: this.temp.shipping,
-                quantity: this.temp.quantity,
+                quantity,
                 discount: this.temp.discount,
                 price: this.temp.price,
                 old_price: this.temp.oldPrice,
-                total_price: this.temp.totalPrice,
+                total_price: this.temp.price * quantity,
                 maximum_purchase_quantity: this.temp.maximum_purchase_quantity,
-                // Product detail always shows the retail price — campaign
-                // pricing is scoped to the campaign page — so a line added
-                // here is always a catalogue line.
                 price_source: 'catalogue',
-                campaign_id: null
+                campaign_id: null,
+            };
+
+            try {
+                if (this.selectedVariation) {
+                    const response = await this.$store.dispatch('frontendProductVariation/ancestorsToString', this.selectedVariation.id);
+                    line.variation_names = response.data.data;
+                }
+                // A slow lookup must not add the old product after navigation.
+                if (this.$route.params.slug !== slug || !this.productReady) {
+                    this.cartSubmitting = false;
+                    return false;
+                }
+                await this.$store.dispatch('frontendCart/lists', line);
+            } catch (error) {
+                const message = ['stockOut', 'maximum_quantity'].includes(error?.message)
+                    ? this.$t('message.maximum_quantity')
+                    : error?.response?.data?.message || this.$t('message.something_went_wrong');
+                alertService.error(message);
+                this.cartSubmitting = false;
+                return false;
             }
 
-            if (this.selectedVariation) {
-                this.$store.dispatch("frontendProductVariation/ancestorsToString", this.selectedVariation.id).then((res) => {
-                    this.productArray.variation_names = res.data.data;
-                    this.variationComponent = false;
-                    this.$store.dispatch("frontendCart/lists", this.productArray).then((res) => {
-                        alertService.success(this.$t('message.add_to_cart'));
-                        this.variationComponent = true;
-                        this.productArray = {};
-                        this.selectedVariation = null;
-                        this.temp.isVariation = this.initProduct.isVariation;
-                        this.temp.variationId = this.initProduct.variationId;
-                        this.temp.sku = this.initProduct.sku;
-                        this.temp.stock = this.initProduct.stock;
-                        this.temp.quantity = this.initProduct.quantity;
-                        this.temp.discount = this.initProduct.discount;
-                        this.temp.price = this.initProduct.price;
-                        this.temp.oldPrice = this.initProduct.oldPrice;
-                        this.temp.totalPrice = this.initProduct.price;
-                        this.temp.maximum_purchase_quantity = this.initProduct.maximum_purchase_quantity;
-                    }).catch((err) => {
-                        alertService.error(this.$t('message.maximum_quantity'));
-                        this.variationComponent = true;
-                        this.selectedVariation = null;
-                        this.temp.stock = this.initProduct.stock;
-                        this.temp.quantity = this.initProduct.quantity;
-                    });
-                }).catch((err) => {
-                });
-            } else {
-                this.$store.dispatch("frontendCart/lists", this.productArray).then((res) => {
+            // The guard stays on until checkout navigation has finished.
+            try {
+                try {
+                    pixelService.addToCart({ id: line.product_id, sku: line.sku, name: line.name, price: line.price }, quantity);
+                } catch (_) {}
+
+                if (options.checkout === true && this.$route.params.slug === slug) {
+                    await this.$router.push({ name: 'frontend.checkout.checkout' });
+                } else {
                     alertService.success(this.$t('message.add_to_cart'));
-                    this.enableAddToCardButton = false;
-                    this.productArray = {};
-                    this.selectedVariation = null;
-                    this.temp.isVariation = this.initProduct.isVariation;
-                    this.temp.variationId = this.initProduct.variationId;
-                    this.temp.sku = this.initProduct.sku;
-                    this.temp.stock = this.initProduct.stock;
-                    this.temp.quantity = this.initProduct.quantity;
-                    this.temp.discount = this.initProduct.discount;
-                    this.temp.price = this.initProduct.price;
-                    this.temp.oldPrice = this.initProduct.oldPrice;
-                    this.temp.totalPrice = this.initProduct.price;
-                    this.temp.maximum_purchase_quantity = this.initProduct.maximum_purchase_quantity;
-                }).catch((err) => {
-                    alertService.error(this.$t('message.maximum_quantity'));
-                    this.enableAddToCardButton = false;
-                    this.selectedVariation = null;
-                    this.temp.stock = this.initProduct.stock;
-                    this.temp.quantity = this.initProduct.quantity;
-                });
+                }
+                return true;
+            } finally {
+                this.cartSubmitting = false;
             }
         }
     },
@@ -971,7 +980,7 @@ export default {
 <style scoped>
 /* Placeholder blocks while the product loads. */
 .pd-skel {
-    background: linear-gradient(100deg, #f1f2f6 30%, #f8f8fb 50%, #f1f2f6 70%);
+    background: linear-gradient(100deg, rgb(var(--cream-deep)) 30%, rgb(var(--cream)) 50%, rgb(var(--cream-deep)) 70%);
     background-size: 220% 100%;
     animation: pd-shimmer 1.3s ease-in-out infinite;
 }

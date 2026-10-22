@@ -38,7 +38,7 @@
                             </div>
 
                             <div class="flex items-start justify-between gap-3">
-                                <div class="flex items-center gap-1 w-28 p-1 rounded-full bg-[#F7F7FC]">
+                                <div class="flex items-center gap-1 w-28 p-1 rounded-full bg-cream">
                                     <button @click.prevent="quantityDecrement(index, cart)" type="button"
                                         :class="cart.quantity === 1 ? 'cursor-not-allowed' : ''"
                                         aria-label="-" class="lab-fill-circle-minus w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-full text-lg leading-none transition-all duration-300 hover:text-primary"></button>

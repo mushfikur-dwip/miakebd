@@ -1,0 +1,144 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import vm from 'node:vm';
+import { transform } from 'esbuild';
+import { parse, compileTemplate } from '@vue/compiler-sfc';
+import * as Vue from 'vue';
+import * as renderer from 'vue/server-renderer';
+import linkService from '../../resources/js/services/linkService.js';
+
+const file = new URL('../../resources/js/components/frontend/home/SliderComponent.vue', import.meta.url);
+const { descriptor } = parse(await fs.readFile(file, 'utf8'));
+const instances = [];
+const callbacks = [];
+class Swiper {
+    constructor(element, options) {
+        this.element = element;
+        this.options = options;
+        this.destroyed = false;
+        instances.push(this);
+    }
+    destroy() { this.destroyed = true; }
+}
+function afterPaint(callback) {
+    const task = { cancelled: false, run() { if (!this.cancelled) callback(); } };
+    callbacks.push(task);
+    return () => { task.cancelled = true; };
+}
+
+const script = { exports: {} };
+vm.runInNewContext((await transform(descriptor.script.content, { format: 'cjs' })).code, {
+    module: script, exports: script.exports,
+    require(name) {
+        if (name === 'swiper') return Swiper;
+        if (name.endsWith('/afterPaint')) return afterPaint;
+        if (name.endsWith('/linkService')) return linkService;
+        if (name.endsWith('/LoadingComponent')) return { render: () => null };
+        return {};
+    },
+});
+const component = script.exports.default;
+const compiled = compileTemplate({ filename: file.pathname, id: component.name, source: descriptor.template.content, ssr: true, ssrCssVars: [] });
+assert.deepEqual(compiled.errors, []);
+const template = { exports: {} };
+vm.runInNewContext((await transform(compiled.code, { format: 'cjs' })).code, {
+    module: template, exports: template.exports,
+    require: name => name === 'vue' ? Vue : renderer,
+});
+const rendered = { ...component, ssrRender: template.exports.ssrRender };
+
+const slide = (id, extra = {}) => ({ id, title: '', image: `/banner-${id}.jpg`, mobile_image: null, link: '/products', ...extra });
+async function render(slides, fetched = true) {
+    const app = Vue.createSSRApp(rendered);
+    app.config.globalProperties.$t = key => key;
+    app.config.globalProperties.$store = { getters: { 'frontendSlider/lists': slides } };
+    app.mixin({ created() { if (this.$options.name === component.name) this.fetched = fetched; } });
+    return renderer.renderToString(app);
+}
+
+function context(slides) {
+    return {
+        ...component.methods,
+        sliders: slides,
+        $refs: { hero: {}, heroPrev: {}, heroNext: {}, heroPagination: {} },
+        $nextTick: callback => Promise.resolve().then(callback),
+    };
+}
+
+test('the first banner is present before Swiper starts, with eager loading and a safe link', async () => {
+    const html = await render([slide(1), slide(2, { link: 'javascript:alert(1)' })]);
+    assert.match(html, /<a[^>]+href="\/products"/);
+    assert.match(html, /src="\/banner-1.jpg"[^>]+loading="eager"[^>]+fetchpriority="high"/);
+    assert.match(html, /src="\/banner-2.jpg"[^>]+loading="lazy"/);
+    assert.equal((html.match(/<img /g) || []).length, 2);
+    assert.ok(!html.includes('javascript:'));
+    assert.ok(!html.includes('swiper-initialized'));
+});
+
+test('a single banner has no dead navigation controls', async () => {
+    const html = await render([slide(1)]);
+    assert.ok(html.includes('/banner-1.jpg'));
+    assert.ok(!html.includes('swiper-button-prev'));
+    assert.ok(!html.includes('swiper-button-next'));
+    assert.ok(!html.includes('swiper-pagination'));
+});
+
+test('an empty loading hero reserves space, but a finished empty request leaves no blank section', async () => {
+    const loading = await render([], false);
+    assert.ok(loading.includes('aria-hidden="true"'));
+    assert.ok(loading.includes('animate-pulse'));
+    const empty = await render([], true);
+    assert.ok(!empty.includes('<section'));
+    assert.ok(!empty.includes('hero-box'));
+});
+
+test('phone pictures are used only when all banners have the matching phone shape', async () => {
+    const all = await render([slide(1, { mobile_image: '/phone-1.jpg' }), slide(2, { mobile_image: '/phone-2.jpg' })]);
+    assert.equal((all.match(/<source /g) || []).length, 2);
+    assert.ok(all.includes('media="(max-width: 639px)"'));
+    assert.ok(all.includes('hero-box--phone'));
+    const mixed = await render([slide(1, { mobile_image: '/phone-1.jpg' }), slide(2)]);
+    assert.ok(!mixed.includes('<source '));
+    assert.ok(!mixed.includes('hero-box--phone'));
+});
+
+test('carousel enhancement waits for paint and does not inject a second arrow', () => {
+    const ctx = context([slide(1), slide(2)]);
+    const before = instances.length;
+    ctx.scheduleHero();
+    assert.equal(instances.length, before);
+    callbacks.at(-1).run();
+    assert.equal(instances.length, before + 1);
+    assert.equal(ctx.heroSwiper.options.navigation.addIcons, false);
+    assert.equal(ctx.heroSwiper.options.navigation.prevEl, ctx.$refs.heroPrev);
+    assert.equal(ctx.heroSwiper.options.navigation.nextEl, ctx.$refs.heroNext);
+    assert.equal(ctx.heroSwiper.options.loop, true);
+});
+
+test('replacing looping slides destroys their old DOM owner before the next enhancement', async () => {
+    const ctx = context([slide(1), slide(2)]);
+    ctx.initHero();
+    const old = ctx.heroSwiper;
+    ctx.sliders = [slide(3)];
+    component.watch.sliders.call(ctx);
+    assert.equal(old.destroyed, true);
+    await Promise.resolve();
+    callbacks.at(-1).run();
+    assert.equal(ctx.heroSwiper.options.loop, false);
+    assert.equal(ctx.heroSwiper.options.navigation, false);
+    assert.equal(ctx.heroSwiper.options.autoplay, false);
+});
+
+test('unmount cancels pending enhancement and a removed hero cannot start Swiper', () => {
+    const ctx = context([slide(1)]);
+    ctx.scheduleHero();
+    const before = instances.length;
+    const pending = callbacks.at(-1);
+    component.beforeUnmount.call(ctx);
+    pending.run();
+    assert.equal(instances.length, before);
+    ctx.$refs.hero = undefined;
+    ctx.initHero();
+    assert.equal(instances.length, before);
+});

@@ -291,7 +291,7 @@ class ForgotPasswordController extends Controller
             LoginLock::clearUser($request, $user);
 
             Auth::guard('web')->loginUsingId($user->id);
-            $this->token = $user->createToken('auth_token')->plainTextToken;
+            $this->token = $user->createToken(\App\Support\TokenIdle::nameFor($user))->plainTextToken;
             $permission        = PermissionResource::collection($this->permissionService->permission($user->roles[0]));
             $defaultPermission = AppLibrary::defaultPermission($permission);
             $response = new JsonResponse([
@@ -307,7 +307,8 @@ class ForgotPasswordController extends Controller
             // Reset by code from this browser: trusted like a password login.
             LoginLock::trustDevice($request, $response, $user);
 
-            return $response;
+            // The shop's own JavaScript gets the token as an HttpOnly cookie.
+            return \App\Support\AuthCookie::issue($response, $request, $this->token);
         } else {
             return new JsonResponse([
                 'errors' => ['message' => [trans('all.message.user_does_not_exist')]]

@@ -286,7 +286,8 @@ export default {
         confettiStyle: function (n) {
             // Deterministic spread — no randomness, so it looks the same every
             // time and never lands badly.
-            const palette = ["#1AB759", "#FFBC1F", "#0072F4", "#FD0063", "#9353DE"];
+            // The logo's colours: rose, gold, blush, light gold, espresso.
+            const palette = ["rgb(var(--primary))", "rgb(var(--gold))", "rgb(var(--blush))", "#DEC186", "rgb(var(--secondary))"];
             return {
                 left: `${(n * 7) % 100}%`,
                 background: palette[n % palette.length],
@@ -490,7 +491,7 @@ export default {
     font-size: 0.95rem;
     font-weight: 500;
     background: #ffffff;
-    border: 1px solid #d9dbe9;
+    border: 1px solid rgb(var(--line));
     border-radius: 0.75rem;
     transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
@@ -516,8 +517,8 @@ export default {
     padding-right: 0.6rem;
     font-size: 0.8rem;
     font-weight: 600;
-    color: #6e7191;
-    border-right: 1px solid #eff0f6;
+    color: rgb(var(--text));
+    border-right: 1px solid rgb(var(--cream-deep));
 }
 
 /* OTP grid */
@@ -541,9 +542,9 @@ export default {
     text-align: center;
     font-size: 1.15rem;
     font-weight: 700;
-    color: #1f1f39;
+    color: rgb(var(--heading));
     background: #ffffff;
-    border: 1.5px solid #d9dbe9;
+    border: 1.5px solid rgb(var(--line));
     border-radius: 0.75rem;
     transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s cubic-bezier(0.22, 1.15, 0.36, 1);
 }
@@ -601,9 +602,9 @@ export default {
     border-radius: 9999px;
     font-weight: 600;
     font-size: 0.9rem;
-    color: #6e7191;
+    color: rgb(var(--text));
     background: transparent;
-    border: 1.5px solid #eff0f6;
+    border: 1.5px solid rgb(var(--cream-deep));
     transition: color 0.2s ease, border-color 0.2s ease;
 }
 

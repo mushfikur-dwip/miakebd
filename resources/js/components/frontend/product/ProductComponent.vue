@@ -133,7 +133,7 @@
                                         </div>
                                         <VueSimpleRangeSlider @mouseup="priceOptionRange" @touchend="priceOptionRange"
                                             :keepJustSignificantFigures="true" popover-content-editable="false"
-                                            significant-figures="1" active-bar-color="#A9616B" bar-color="#D9DBE9"
+                                            significant-figures="1" active-bar-color="rgb(var(--primary))" bar-color="rgb(var(--line))"
                                             class="p-1 w-full" :min="0" :max="maxRange" v-model="productPrice.range" />
                                     </div>
                                 </div>

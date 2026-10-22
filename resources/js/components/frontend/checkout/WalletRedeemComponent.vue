@@ -1,11 +1,11 @@
 <template>
-    <div v-if="isLoggedIn && walletStatus" class="mb-6 rounded-2xl border border-[#6366F1] bg-gradient-to-r from-[#F9FAFB] to-[#EEF2FF] overflow-hidden">
+    <div v-if="isLoggedIn && walletStatus" class="mb-6 rounded-2xl border border-primary bg-gradient-to-r from-cream to-primary-slate overflow-hidden">
         <div class="flex items-center gap-3 p-4">
             <div class="relative flex-shrink-0">
-                <i class="lab-fill-wallet lab-font-size-2xl text-[#6366F1]"></i>
+                <i class="lab-fill-wallet lab-font-size-2xl text-primary"></i>
             </div>
             <div class="flex-auto overflow-hidden">
-                <h4 class="font-semibold leading-5 mb-1 text-[#6366F1] capitalize">
+                <h4 class="font-semibold leading-5 mb-1 text-primary capitalize">
                     {{ $t('label.available_wallet_balance') }}
                 </h4>
                 <h5 class="text-sm font-medium text-heading">
@@ -24,13 +24,13 @@
                         :max="maxWalletAmount"
                         min="0"
                         :placeholder="$t('label.enter_amount')"
-                        class="h-10 flex-auto px-3 rounded-lg border border-[#D9DBE9] text-sm"
+                        class="h-10 flex-auto px-3 rounded-lg border border-line text-sm"
                         :class="error ? 'border-danger' : ''"
                     >
                     <button 
                         @click.prevent="applyWallet" 
                         type="button"
-                        class="h-10 px-4 rounded-lg font-semibold text-sm capitalize text-white bg-[#6366F1] hover:bg-[#5558E3] transition"
+                        class="h-10 px-4 rounded-lg font-semibold text-sm capitalize text-white bg-primary hover:bg-primary-dark transition"
                     >
                         {{ $t('button.apply') }}
                     </button>
@@ -41,7 +41,7 @@
                 </p>
             </div>
 
-            <div v-else class="px-4 pb-4 pt-2 border-t border-[#E0E7FF]">
+            <div v-else class="px-4 pb-4 pt-2 border-t border-primary-light">
                 <div class="flex items-center justify-between">
                     <div>
                         <h5 class="text-sm font-medium text-heading mb-1">{{ $t('label.wallet_discount') }}</h5>

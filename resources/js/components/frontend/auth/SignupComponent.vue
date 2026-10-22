@@ -26,7 +26,7 @@
                     :class="errors.name ? 'invalid' : ''"
                     id="formName"
                     type="text"
-                    class="w-full h-12 px-4 rounded-lg text-base border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
+                    class="w-full h-12 px-4 rounded-lg text-base border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
                 />
                 <small class="db-field-alert" v-if="errors.name">{{
                     errors.name[0]
@@ -42,7 +42,7 @@
                 </label>
                 <div
                     :class="errors.phone ? 'invalid' : ''"
-                    class="flex items-center gap-1.5 px-4 h-12 rounded-lg border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
+                    class="flex items-center gap-1.5 px-4 h-12 rounded-lg border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
                 >
                     <div class="w-fit flex-shrink-0 px-2">
                         <span class="flex items-center gap-1">
@@ -81,7 +81,7 @@
                     :class="errors.email ? 'invalid' : ''"
                     id="formEmail"
                     type="email"
-                    class="w-full h-12 px-4 rounded-lg text-base border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
+                    class="w-full h-12 px-4 rounded-lg text-base border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
                 />
                 <small class="db-field-alert" v-if="errors.email">{{
                     errors.email[0]
@@ -99,7 +99,7 @@
                     :class="errors.password ? 'invalid' : ''"
                     id="formPassword"
                     type="password"
-                    class="w-full h-12 px-4 rounded-lg text-base border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
+                    class="w-full h-12 px-4 rounded-lg text-base border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
                 />
                 <small class="db-field-alert" v-if="errors.password">{{
                     errors.password[0]

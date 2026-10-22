@@ -124,17 +124,9 @@
             <div class="container flex flex-wrap items-center justify-between gap-4 py-5">
                 <p class="text-xs text-white/45">{{ setting.site_copyright }}</p>
 
-                <nav v-if="setting.social_media_facebook || setting.social_media_twitter || setting.social_media_instagram || setting.social_media_youtube"
-                    class="flex flex-wrap items-center gap-3">
-                    <a v-if="setting.social_media_facebook" target="_blank" rel="noopener noreferrer" :href="setting.social_media_facebook"
-                        aria-label="Facebook" class="lab-fill-facebook footer-social"></a>
-                    <a v-if="setting.social_media_twitter" target="_blank" rel="noopener noreferrer" :href="setting.social_media_twitter"
-                        aria-label="X" class="lab-fill-x footer-social"></a>
-                    <a v-if="setting.social_media_instagram" target="_blank" rel="noopener noreferrer" :href="setting.social_media_instagram"
-                        aria-label="Instagram" class="lab-fill-instagram footer-social"></a>
-                    <a v-if="setting.social_media_youtube" target="_blank" rel="noopener noreferrer" :href="setting.social_media_youtube"
-                        aria-label="YouTube" class="lab-fill-youtube footer-social"></a>
-                </nav>
+                <SocialLinksComponent :setting="setting" :label="$t('label.follow_us')" size="14px"
+                    nav-class="flex flex-wrap items-center gap-3"
+                    link-class="footer-social inline-flex items-center justify-center" />
             </div>
         </div>
     </footer>
@@ -149,10 +141,11 @@ import LoadingComponent from "../../frontend/components/LoadingComponent";
 import menuSectionEnum from "../../../enums/modules/menuSectionEnum";
 import forEach from "lodash/forEach";
 import phoneService from "../../../services/phoneService";
+import SocialLinksComponent from "../../frontend/components/SocialLinksComponent.vue";
 
 export default {
     name: "FrontendFooterComponent",
-    components: { LoadingComponent },
+    components: { LoadingComponent, SocialLinksComponent },
     data() {
         return {
             loading: {

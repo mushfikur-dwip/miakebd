@@ -58,6 +58,9 @@ class SiteRequest extends FormRequest
             // Printed under "Thank You" on POS receipts: a return policy, a
             // hotline, a Facebook page. Line breaks are kept.
             'site_receipt_footer'                         => ['nullable', 'string', 'max:500'],
+            // Staff sign-ins ask for a one-time code on a new device - see
+            // App\Support\StaffLoginOtp. Absent means on.
+            'site_staff_login_otp'                        => ['nullable', 'numeric', 'in:' . \App\Enums\Activity::ENABLE . ',' . \App\Enums\Activity::DISABLE],
         ];
     }
 }

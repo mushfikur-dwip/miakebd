@@ -12,7 +12,7 @@
                 <label for="formPassword" class="field-title required">{{
                     $t('label.new_password') }}</label>
                 <input v-model="form.password" :class="errors.password ? 'invalid' : ''" id="formPassword" type="password"
-                    class="w-full h-12 px-4 rounded-lg text-base border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500" />
+                    class="w-full h-12 px-4 rounded-lg text-base border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500" />
                 <small class="db-field-alert" v-if="errors.password">{{ errors.password[0] }}</small>
             </div>
             <div class="mb-6">
@@ -21,7 +21,7 @@
                 }}</label>
                 <input v-model="form.password_confirmation" :class="errors.password_confirmation ? 'invalid' : ''"
                     id="password_confirmation" type="password"
-                    class="w-full h-12 px-4 rounded-lg text-base border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500" />
+                    class="w-full h-12 px-4 rounded-lg text-base border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500" />
                 <small class="db-field-alert" v-if="errors.password_confirmation">{{ errors.password_confirmation[0]
                 }}</small>
             </div>

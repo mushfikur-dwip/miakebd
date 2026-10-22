@@ -71,17 +71,17 @@
             </div>
             <form @submit.prevent="couponChecking" class="w-full flex items-center px-4 mt-4">
                 <input :class="error ? 'invalid' : ''" type="text" v-model="code"
-                    class="h-11 w-full px-3 ltr:rounded-tl-lg rtl:rounded-tr-lg ltr:rounded-bl-lg rtl:rounded-br-lg border ltr:border-r-0 rtl:border-l-0 border-[#D9DBE9]">
+                    class="h-11 w-full px-3 ltr:rounded-tl-lg rtl:rounded-tr-lg ltr:rounded-bl-lg rtl:rounded-br-lg border ltr:border-r-0 rtl:border-l-0 border-line">
                 <button type="submit" class="h-11 px-4 leading-11 ltr:rounded-tr-lg rtl:rounded-tl-lg rtl:rounded-bl-lg ltr:rounded-br-lg rtl:rounded-br-0 rtl:rounded-tr-0
-                capitalize font-semibold text-white bg-[#007FE3]">
+                capitalize font-semibold text-white bg-primary">
                     {{ $t('button.apply') }}
                 </button>
             </form>
             <small class="w-full px-4 pt-0 db-field-alert" v-if="error">{{ error }}</small>
 
             <div v-if="coupons.length > 0" class="p-4 pt-4 flex flex-col gap-4">
-                <div v-for="coupon in coupons" :key="coupon" class="bg-[#EEF7FF] p-4 relative rounded-xl">
-                    <h3 class="py-1 px-2 rounded font-medium text-xs w-fit mb-2 bg-[#FFDB1F]">
+                <div v-for="coupon in coupons" :key="coupon" class="bg-primary-slate p-4 relative rounded-xl">
+                    <h3 class="py-1 px-2 rounded font-medium text-xs w-fit mb-2 bg-gold/30">
                         {{ $t('label.code') }}: {{ coupon.code }}
                     </h3>
                     <h4 class="text-sm font-medium mb-3">

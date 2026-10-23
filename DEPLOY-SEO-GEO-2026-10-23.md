@@ -1,6 +1,8 @@
 # Product, brand, category SEO + GEO + agent readiness (SEO-GEO, 2026-10-23)
 
-ZIP: `suglow-SEO-GEO-2026-10-23.zip`, application-only (app, config, routes, lang, database, resources, public assets, `scripts/deploy-update.sh`). Keeps the server's `vendor/`, Composer manifests, `.env`, storage and uploads. No new Composer package. New JS build `app-udsesgko.js`.
+ZIP: `suglow-SEO-GEO-V2-2026-10-23.zip`, application-only (app, config, routes, lang, database, resources, public assets, `scripts/deploy-update.sh`). Keeps the server's `vendor/`, Composer manifests, `.env`, storage and uploads. No new Composer package. New JS build `app-udsesgko.js`.
+
+**V2 (same day):** the product fact table no longer lists the price and the delivery charge (the page shows the price beside the gallery; the questions state the delivery charge). Same build, same migrations. If V1 is already live, deploy V2 with the same commands; `migrate --force` then changes nothing and the content run need not be repeated.
 
 **Two migrations ship** (both additive): `product_seos.generated_at`, and `products.seo_type` + `products.seo_concerns`. Export the database from phpMyAdmin before `migrate --force`.
 
@@ -8,7 +10,7 @@ ZIP: `suglow-SEO-GEO-2026-10-23.zip`, application-only (app, config, routes, lan
 
 ## What changes for shoppers, Google and AI engines
 
-- **Every product page** now has an about block, a fact table (brand, category, type, size, origin, barcode, price, stock, delivery charge, returns) and five to seven questions with answers (price, authenticity, cash on delivery, stock, size/origin, how to use this kind of product). The same words are in the page's FAQPage markup, in the HTML a crawler reads, and in the Product Details tab. Product markup gains `additionalProperty`, `countryOfOrigin` and a brand `@id` that joins the brand page. "Rated NaN stars" is gone.
+- **Every product page** now has an about block, a fact table (brand, category, type, size, origin, barcode, stock, returns) and five to seven questions with answers (price, authenticity, cash on delivery, stock, size/origin, how to use this kind of product). The same words are in the page's FAQPage markup, in the HTML a crawler reads, and in the Product Details tab. Product markup gains `additionalProperty`, `countryOfOrigin` and a brand `@id` that joins the brand page. "Rated NaN stars" is gone.
 - **Generated SEO text** (`php artisan seo:generate`, daily at 02:20): title, three-block description and keywords for every product nobody wrote SEO for, from the product name and live facts. It never touches a row written in the admin SEO editor or imported from the spreadsheet (those have `generated_at` null), and it refreshes its own rows when prices change.
 - **Brand assignment** (`php artisan brands:backfill`): attaches products to the brand their name states, with aliases (Cera Ve, Dot and Key, POND'S). Creates a brand row only from a known list. Run once after deploy; its dry run lists the names it could not match.
 - **New landing pages** `/product-type/{slug}` (serum, face wash, toner, body lotion, shampoo, lipstick, perfume ...) and `/concern/{slug}` (acne, brightening, anti-aging, hydration, oil control, soothing, hair fall, dandruff). Published only with three or more products; never for a topic that already has a category page (sunscreen, moisturizer, mask). In the sitemap, llms.txt, IndexNow, the footer ("Shop by type"), category and brand pages, and product fact tables.
@@ -26,7 +28,7 @@ ZIP: `suglow-SEO-GEO-2026-10-23.zip`, application-only (app, config, routes, lan
 Upload the zip to `~/domains/suglow.com/public_html`, export the database in phpMyAdmin, then paste once:
 
 ```
-cd ~/domains/suglow.com/public_html && php artisan down --retry=60 && unzip -o -q suglow-SEO-GEO-2026-10-23.zip && rm suglow-SEO-GEO-2026-10-23.zip && composer dump-autoload && php artisan optimize:clear && php artisan migrate --force && php artisan route:cache && php artisan view:cache ; php artisan up ; ls public/build/assets/app-udsesgko.js
+cd ~/domains/suglow.com/public_html && php artisan down --retry=60 && unzip -o -q suglow-SEO-GEO-V2-2026-10-23.zip && rm suglow-SEO-GEO-V2-2026-10-23.zip && composer dump-autoload && php artisan optimize:clear && php artisan migrate --force && php artisan route:cache && php artisan view:cache ; php artisan up ; ls public/build/assets/app-udsesgko.js
 ```
 
 The final `; php artisan up` is deliberately not `&&`: the site comes back even if a middle step fails. The last command prints the file name when the new build is in place.
@@ -36,8 +38,8 @@ The final `; php artisan up` is deliberately not `&&`: the site comes back even 
 ```
 cd ~/domains/suglow.com/public_html
 php artisan down --retry=60
-unzip -o -q suglow-SEO-GEO-2026-10-23.zip
-rm suglow-SEO-GEO-2026-10-23.zip
+unzip -o -q suglow-SEO-GEO-V2-2026-10-23.zip
+rm suglow-SEO-GEO-V2-2026-10-23.zip
 composer dump-autoload
 php artisan optimize:clear
 php artisan migrate --force

@@ -164,8 +164,12 @@ class ProductSeoContentTest extends TestCase
         $this->assertNull($byKey['Type']['url'], 'no type page exists yet, so no link');
         $this->assertSame('250ml', $byKey['Size']['value']);
         $this->assertSame('Korea', $byKey['Origin']['value']);
-        $this->assertSame('৳1,220', $byKey['Price']['value']);
         $this->assertSame('7 days, free returns', $byKey['Returns']['value']);
+        // The price and the delivery charge are shown elsewhere on the page
+        // (owner, 2026-10-23): the table is for what the product is.
+        $this->assertArrayNotHasKey('Price', $byKey);
+        $this->assertArrayNotHasKey('Delivery charge', $byKey);
+        $this->assertSame('Out of stock', $byKey['Availability']['value']);
     }
 
     public function test_the_product_graph_joins_the_brand_page(): void

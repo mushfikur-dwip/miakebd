@@ -91,7 +91,7 @@ class ProductSeoContent
         return [
             'about' => self::about($product, $written),
             'faqs'  => self::faqs($name, $facts, $pricing, $inStock, $type, $written, $money, $rate),
-            'facts' => self::facts($product, $facts, $pricing, $inStock, $type, $concerns, $written, $money, $rate),
+            'facts' => self::facts($product, $facts, $inStock, $type, $concerns, $written),
         ];
     }
 
@@ -197,8 +197,14 @@ class ProductSeoContent
         return array_slice($faqs, 0, self::MAX_FAQS);
     }
 
-    /** @return array<int,array{key: string, value: string, url: ?string}> */
-    private static function facts(Product $product, array $facts, array $pricing, bool $inStock, ?array $type, array $concerns, array $written, string $money, string $rate): array
+    /**
+     * What the product is. The price and the delivery charge are not rows
+     * here: the page already shows the price beside the gallery and the
+     * questions state the delivery charge (owner's call, 2026-10-23).
+     *
+     * @return array<int,array{key: string, value: string, url: ?string}>
+     */
+    private static function facts(Product $product, array $facts, bool $inStock, ?array $type, array $concerns, array $written): array
     {
         $rows = [];
         $add  = function (string $key, ?string $value, ?string $url = null) use (&$rows): void {
@@ -244,9 +250,7 @@ class ProductSeoContent
             $add('Barcode', (string) reset($gtin));
         }
 
-        $add('Price', $pricing['on_sale'] ? "{$money}, regular " . CollectionSeo::money($pricing['regular']) : $money);
         $add('Availability', $inStock ? 'In stock' : 'Out of stock');
-        $add('Delivery charge', "{$rate} nationwide");
         $add('Returns', self::RETURN_DAYS . ' days, free returns');
 
         return $rows;

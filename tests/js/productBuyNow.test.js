@@ -239,3 +239,9 @@ test('the favourite is a square filled button with a white heart, left of the qu
     assert.doesNotMatch((await renderPage()).html, /button\.favorite<\/span>/);
 });
 
+
+test('the star rating is 0 when there are no reviews, never NaN', () => {
+    assert.equal(component.computed.ratingValue.call({ product: { rating_star: 0, rating_star_count: 0 } }), 0);
+    assert.equal(component.computed.ratingValue.call({ product: { rating_star: 9, rating_star_count: 2 } }), 4.5);
+    assert.equal(component.computed.ratingValue.call({ product: {} }), 0);
+});

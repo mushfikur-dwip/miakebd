@@ -37,7 +37,7 @@ class BrandMetaResolver
     private const MISS = '__no_brand__';
 
     /** Versioned: a page cached before the intro and questions existed has no `content`. */
-    private const CACHE_KEY = 'suglow_brand_meta:v2:';
+    private const CACHE_KEY = 'suglow_brand_meta:v3:';
 
     public static function url(string $slug): string
     {
@@ -194,6 +194,7 @@ class BrandMetaResolver
             'dearest'      => $dearest,
             'best_sellers' => CollectionSeo::bestSellers($products),
             'related'      => self::categoriesOf($products),
+            'types'        => CollectionMetaResolver::typesOf((int) $brand->id),
             'own_text'     => $brand->description,
             'admin_text'   => $brand->seo_content,
         ]);
@@ -210,6 +211,8 @@ class BrandMetaResolver
             'price_range' => CollectionSeo::range($min, $max),
             'products'    => $sample,
             'content'     => $content,
+            // The owner's first paragraph about the brand, for llms.txt.
+            'admin_intro' => CollectionSeo::paragraphs($brand->seo_content)[0] ?? null,
             // A brand with nothing on sale still answers, so a link or a tile
             // never 404s - but it is kept out of the index as a thin page.
             'robots'      => $count > 0 ? 'index, follow, max-image-preview:large' : 'noindex, follow',

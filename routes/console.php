@@ -17,6 +17,10 @@ Schedule::command('sitemap:generate')->dailyAt('02:00')->withoutOverlapping();
 // /llms.txt for answer engines, from the live catalogue. See GenerateLlmsTxt.
 Schedule::command('seo:llms')->dailyAt('02:10')->withoutOverlapping();
 
+// Generated SEO text, type and concerns for products nobody wrote SEO for;
+// refreshes generated rows as prices change. See GenerateProductSeo.
+Schedule::command('seo:generate')->dailyAt('02:20')->withoutOverlapping();
+
 // Meta Conversions API: the storefront only stores events; this sends them in
 // one batch a minute. See App\Services\MetaConversionsService.
 Schedule::command('meta:send-events')->everyMinute()->withoutOverlapping(5);

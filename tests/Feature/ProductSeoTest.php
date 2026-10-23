@@ -68,7 +68,7 @@ class ProductSeoTest extends TestCase
 
     private function noscript(string $html): string
     {
-        preg_match('/<noscript>(.*?)<\/noscript>/s', explode('<body>', $html)[1] ?? '', $match);
+        preg_match('/<div id="prerender"(.*?)(?=<div id="app-end")/s', explode('<body>', $html)[1] ?? '', $match);
 
         return $match[1] ?? '';
     }
@@ -106,7 +106,9 @@ class ProductSeoTest extends TestCase
         $schema = $this->schema($this->get('/product/' . $product->slug)->assertOk()->getContent());
 
         $this->assertSame('Skin Care', $schema['category'], 'no control character');
-        $this->assertSame(['@type' => 'Brand', 'name' => 'Care:Nel'], $schema['brand']);
+        // The brand node now carries the brand page's @id (ProductSeoContentTest covers it).
+        $this->assertSame('Brand', $schema['brand']['@type']);
+        $this->assertSame('Care:Nel', $schema['brand']['name']);
         $this->assertSame('https://schema.org/NewCondition', $schema['offers']['itemCondition']);
         $this->assertStringEndsWith('/#organization', $schema['offers']['seller']['@id']);
         // Not on offer: no expiry date is invented for the regular price.

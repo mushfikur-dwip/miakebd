@@ -20,7 +20,7 @@
                          the page by. Every category page used to be headed
                          "Explore All Products". -->
                     <h1 class="text-3xl font-bold capitalize max-sm:text-lg">
-                        {{ pageBrand ? pageBrand.name : (currentCategoryName || $t('label.explore_all_products')) }}
+                        {{ pageBrand ? pageBrand.name : (collectionName || currentCategoryName || $t('label.explore_all_products')) }}
                     </h1>
                     <span v-if="!(loadingContent.isActive && categoryWiseProducts.length === 0)"
                           class="text-xl font-medium capitalize max-sm:text-sm">
@@ -221,7 +221,7 @@
                 </div>
             </div>
 
-            <CollectionSeoComponent :type="seoType" :slug="seoSlug" />
+            <CollectionSeoComponent :type="seoType" :slug="seoSlug" @loaded="onCollectionLoaded" />
         </div>
     </section>
 </template>
@@ -269,6 +269,9 @@ export default {
                 range: [0, 0]
             },
             maxRange: 0,
+            // The heading of a /product-type or /concern page, from the
+            // collection's own intro request (CollectionSeoComponent).
+            collectionName: null,
             productSearchForm: {
                 page: 1,
                 status: StatusEnum.ACTIVE,
@@ -278,6 +281,10 @@ export default {
                 brand: [],
                 // /brand/:brandSlug - the server resolves it to the brand.
                 brand_slug: null,
+                // /product-type/:typeSlug and /concern/:concernSlug - the
+                // columns seo:generate derives from each product name.
+                type: null,
+                concern: null,
                 variation: [],
                 min_price: null,
                 max_price: null
@@ -330,10 +337,16 @@ export default {
             if (this.$route.params.brandSlug) {
                 return "brand";
             }
+            if (this.$route.params.typeSlug) {
+                return "type";
+            }
+            if (this.$route.params.concernSlug) {
+                return "concern";
+            }
             return this.$route.params.slug ? "category" : null;
         },
         seoSlug: function () {
-            return this.$route.params.brandSlug || this.$route.params.slug || null;
+            return this.$route.params.brandSlug || this.$route.params.typeSlug || this.$route.params.concernSlug || this.$route.params.slug || null;
         }
     },
     mounted() {
@@ -354,6 +367,11 @@ export default {
         },
         hideTarget: function (id, cClass) {
             targetService.hideTarget(id, cClass);
+        },
+        // A type or concern page is headed by the collection's name; brand and
+        // category pages already have theirs.
+        onCollectionLoaded: function (seo) {
+            this.collectionName = (this.seoType === "type" || this.seoType === "concern") && seo && seo.name ? seo.name : null;
         },
         ancestorsAndSelf: function () {
             const categorySlug = this.categorySlug;
@@ -378,6 +396,12 @@ export default {
 
             const brandSlug = this.$route.params.brandSlug;
             this.productSearchForm.brand_slug = typeof brandSlug === "string" && brandSlug !== "" ? brandSlug : null;
+
+            const typeSlug = this.$route.params.typeSlug;
+            this.productSearchForm.type = typeof typeSlug === "string" && typeSlug !== "" ? typeSlug : null;
+            const concernSlug = this.$route.params.concernSlug;
+            this.productSearchForm.concern = typeof concernSlug === "string" && concernSlug !== "" ? concernSlug : null;
+            this.collectionName = null;
 
             if (typeof this.$route.query.brand !== "undefined" && this.$route.query.brand !== "") {
                 this.productSearchForm.brand = JSON.stringify([this.$route.query.brand]);

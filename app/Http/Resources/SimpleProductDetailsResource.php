@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use App\Enums\Activity;
 use App\Enums\Ask;
 use App\Libraries\AppLibrary;
+use App\Support\ProductSeoContent;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 class SimpleProductDetailsResource extends JsonResource
@@ -12,7 +13,8 @@ class SimpleProductDetailsResource extends JsonResource
 
     public function toArray($request): array
     {
-        $price = count($this->variations) > 0 ? $this->variation_price : $this->selling_price;
+        $price   = count($this->variations) > 0 ? $this->variation_price : $this->selling_price;
+        $content = ProductSeoContent::build($this->resource);
 
         return [
             'id'                        => $this->id,
@@ -37,7 +39,14 @@ class SimpleProductDetailsResource extends JsonResource
             'videos'                    => ProductVideoResource::collection($this->videos),
             'seo'                       => new ProductSeoResource($this->seo),
             'wishlist'                  => (bool)$this->wishlist,
-            'details'                   => $this->description,
+            // About, questions and facts for every product (ProductSeoContent):
+            // what the page shows under the gallery and what the markup says.
+            'about'                     => $content['about'],
+            'faqs'                      => $content['faqs'],
+            'facts'                     => $content['facts'],
+            // The merchant's own text, else the generated about paragraph, so
+            // the Product Details tab is never empty.
+            'details'                   => filled($this->description) ? $this->description : '<p>' . e($content['about'][0] ?? '') . '</p>',
             'shipping_and_return'       => $this->shipping_and_return,
             'category_slug'             => $this->category?->slug,
             'unit'                      => $this->unit?->name,

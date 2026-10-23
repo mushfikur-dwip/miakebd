@@ -29,10 +29,17 @@ class CollectionSeo
 {
     public const BRAND = 'brand';
     public const CATEGORY = 'category';
+    // /product-type and /concern pages (CollectionMetaResolver) read like a
+    // category: products from several brands.
+    public const TYPE = 'type';
+    public const CONCERN = 'concern';
 
-    private const SOURCES = 'South Korea, Japan, Malaysia, Thailand and Indonesia';
-    private const OUTLETS = "Shop No. 52, Level 1, RAMC Shopping Complex, and Prime Medical College Gate, Badarganj Road";
-    private const CITIES = 'Dhaka, Chittagong, Sylhet, Khulna, Rajshahi, Barisal and Rangpur';
+    // Public: the generated product text and the product questions state the
+    // same sourcing, outlets and delivery cities as every brand and category
+    // page, so no two pages can disagree about them.
+    public const SOURCES = 'South Korea, Japan, Malaysia, Thailand and Indonesia';
+    public const OUTLETS = "Shop No. 52, Level 1, RAMC Shopping Complex, and Prime Medical College Gate, Badarganj Road";
+    public const CITIES = 'Dhaka, Chittagong, Sylhet, Khulna, Rajshahi, Barisal and Rangpur';
 
     private const BEST_SELLERS = 3;
     private const NAMED_RELATED = 6;
@@ -179,12 +186,18 @@ class CollectionSeo
             }
         }
 
+        // The published product-type pages among these products: a second
+        // row of links under a brand or category listing.
+        $types = $facts['types'] ?? [];
+
         return [
             'heading'         => "About {$name} in Bangladesh",
             'intro'           => $intro,
             'faqs'            => $count > 0 ? self::faqs($facts, $range) : [],
             'related_heading' => $isBrand ? "Shop {$name} by category" : "{$name} brands at Suglow",
             'related'         => $related,
+            'types_heading'   => $types !== [] ? "Shop {$name} by type" : '',
+            'types'           => $types,
         ];
     }
 

@@ -19,6 +19,16 @@
             </div>
         </nav>
 
+        <!-- The published product-type pages among these products. -->
+        <nav v-if="types.length" class="cseo-related" :aria-label="seo.types_heading">
+            <h2 class="cseo-h2">{{ seo.types_heading }}</h2>
+            <div class="cseo-chips">
+                <router-link v-for="link in types" :key="link.path" :to="link.path" class="cseo-chip">
+                    {{ link.name }}<span>{{ link.count }}</span>
+                </router-link>
+            </div>
+        </nav>
+
         <div v-if="seo.faqs.length" class="cseo-faq">
             <h2 :id="seo.intro.length ? null : 'cseo-heading'" class="cseo-h2">Frequently asked questions</h2>
             <details v-for="(faq, index) in seo.faqs" :key="faq.question" class="cseo-q" :open="index === 0">
@@ -35,10 +45,12 @@ import axios from "axios";
 export default {
     name: "CollectionSeoComponent",
     props: {
-        // "brand" or "category"; null on the plain /product listing.
+        // "brand", "category", "type" or "concern"; null on the plain /product listing.
         type: { type: String, default: null },
         slug: { type: String, default: null },
     },
+    // The loaded intro, so the listing can head a type or concern page by name.
+    emits: ["loaded"],
     data() {
         return {
             seo: null,
@@ -49,7 +61,10 @@ export default {
     },
     computed: {
         hasContent: function () {
-            return !!this.seo && (this.seo.intro.length > 0 || this.seo.faqs.length > 0 || this.seo.related.length > 0);
+            return !!this.seo && (this.seo.intro.length > 0 || this.seo.faqs.length > 0 || this.seo.related.length > 0 || this.types.length > 0);
+        },
+        types: function () {
+            return (this.seo && Array.isArray(this.seo.types)) ? this.seo.types : [];
         },
         // One key for both props: going from a brand to a category changes
         // both at once, which as two watchers fetched the same page twice.
@@ -74,6 +89,7 @@ export default {
                     return;
                 }
                 this.seo = res.data.data;
+                this.$emit("loaded", this.seo);
                 this.applyHead();
             }).catch(() => {
                 // No section is better than a broken one; the products above
@@ -88,7 +104,7 @@ export default {
          * or description tag beside the server's.
          */
         applyHead: function () {
-            const path = this.type === "brand" ? "/brand/" : "/product-category/";
+            const path = { brand: "/brand/", type: "/product-type/", concern: "/concern/" }[this.type] || "/product-category/";
             const url = window.location.origin + path + encodeURIComponent(this.slug);
 
             document.title = this.seo.title;

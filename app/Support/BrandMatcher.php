@@ -40,7 +40,7 @@ class BrandMatcher
         'Mamaearth', 'Plum', 'Minimalist', 'Lakme', 'Nykaa', 'Pears', 'Dettol', 'Lifebuoy', 'Closeup',
         'Sensodyne', 'Oral-B', 'Gillette', 'Patanjali', 'Wow Skin Science', 'The Body Shop', 'Engage',
         'Denver', 'Axe', 'Secret Temptation', 'Bella Vita', 'Hemani', 'Laikou', 'Hchana', 'Oh My',
-        'Tresemme', 'Clear', 'Madagascar Centella', 'Wish Care', 'ANAKKU', 'BabyBoo', 'Bob', 'Bribrib',
+        'Tresemme', 'Clear', 'Wish Care', 'ANAKKU', 'BabyBoo', 'Bob', 'Bribrib',
         'Cadbury', 'Listerine', 'Sebamed', 'Vit', 'Hemani', 'Kiss Beauty', 'Milani', 'Revlon', 'Flormar',
         'Huda Beauty', 'NYX', 'Wet n Wild', 'Essence', 'Catrice', 'Makeup Revolution', 'Zaron',
     ];
@@ -87,7 +87,9 @@ class BrandMatcher
     /** Brands that are also ordinary words: only when the name starts with them. */
     public const START_ONLY = [
         'Simple', 'Clear', 'Plum', 'Insight', 'Lotus', 'Engage', 'Denver', 'Axe', 'Citra', 'Oh My',
-        'Pears', 'Closeup', 'Minimalist', 'Essence', 'Centella', 'Madagascar Centella', 'Vit', 'Bob',
+        // "Madagascar Centella" is Skin1004's product line, not a brand, and
+        // "centella" mid-name is an ingredient: neither names a brand.
+        'Pears', 'Closeup', 'Minimalist', 'Essence', 'Centella', 'Vit', 'Bob',
         'Lux', 'Meril', 'Secret Temptation', 'Clean & Clear',
     ];
 

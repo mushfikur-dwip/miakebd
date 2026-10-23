@@ -107,4 +107,28 @@ class LlmsTxtTest extends TestCase
         $this->assertStringContainsString('- Warehouse: Kuala Lumpur, Malaysia', $text);
         $this->assertStringNotContainsString('directly from Malaysia', $text);
     }
+
+    public function test_type_and_concern_sections_brand_intros_and_the_agent_feed_are_listed(): void
+    {
+        \Illuminate\Support\Facades\Cache::flush();
+        $category = \App\Models\ProductCategory::create(['name' => 'Skin Care', 'slug' => 'skin-care', 'status' => Status::ACTIVE]);
+        $brand    = \App\Models\ProductBrand::create(['name' => 'CeraVe', 'slug' => 'cerave', 'status' => Status::ACTIVE, 'seo_content' => "CeraVe is a dermatologist-developed skincare brand.\n\nMore about it."]);
+        foreach ([1, 2, 3] as $n) {
+            \App\Models\Product::create([
+                'name' => "CeraVe Serum {$n}", 'slug' => "serum-{$n}", 'sku' => "S{$n}", 'status' => Status::ACTIVE,
+                'can_purchasable' => \App\Enums\Ask::YES, 'buying_price' => 800, 'selling_price' => 1220, 'variation_price' => 1220,
+                'product_category_id' => $category->id, 'product_brand_id' => $brand->id,
+                'seo_type' => 'serum', 'seo_concerns' => ',acne,',
+            ]);
+        }
+
+        $text = $this->llms();
+
+        $this->assertStringContainsString("## Product types\n", $text);
+        $this->assertStringContainsString('- [Serum](https://suglow.com/product-type/serum) — 3 products, ৳1,220', $text);
+        $this->assertStringContainsString("## Skin and hair concerns\n", $text);
+        $this->assertStringContainsString('- [Acne & Pimples](https://suglow.com/concern/acne) — 3 products, ৳1,220', $text);
+        $this->assertStringContainsString('- [CeraVe](https://suglow.com/brand/cerave) — 3 products, ৳1,220 — CeraVe is a dermatologist-developed skincare brand.', $text);
+        $this->assertStringContainsString('(https://suglow.com/feeds/products.jsonl)', $text);
+    }
 }

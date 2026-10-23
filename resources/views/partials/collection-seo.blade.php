@@ -18,6 +18,16 @@
         </ul>
     @endif
 
+    {{-- The published product-type pages among these products. --}}
+    @if (!empty($content['types']))
+        <h2>{{ $content['types_heading'] }}</h2>
+        <ul>
+            @foreach ($content['types'] as $link)
+                <li><a href="{{ $link['url'] }}">{{ $link['name'] }}</a> ({{ $link['count'] }})</li>
+            @endforeach
+        </ul>
+    @endif
+
     @if (!empty($content['faqs']))
         <h2>Frequently asked questions</h2>
         @foreach ($content['faqs'] as $faq)

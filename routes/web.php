@@ -99,6 +99,18 @@ Route::get('/brand/{slug}', [RootController::class, 'brand'])
     ->where('slug', '[A-Za-z0-9\-_.]+')
     ->name('brand.show');
 
+// Product-type and concern landing pages ("serum price in bangladesh"), from
+// the derived product columns. See App\Support\CollectionMetaResolver.
+Route::get('/product-type/{slug}', [RootController::class, 'collectionType'])
+    ->middleware(['installed'])
+    ->where('slug', '[A-Za-z0-9\-_.]+')
+    ->name('collection.type');
+
+Route::get('/concern/{slug}', [RootController::class, 'collectionConcern'])
+    ->middleware(['installed'])
+    ->where('slug', '[A-Za-z0-9\-_.]+')
+    ->name('collection.concern');
+
 Route::get('/offers', [RootController::class, 'offers'])
     ->middleware(['installed'])
     ->name('offers');

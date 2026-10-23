@@ -21,10 +21,12 @@ use App\Models\ThemeSetting;
 use App\Support\BlogMetaResolver;
 use App\Support\BrandMetaResolver;
 use App\Support\CategoryMetaResolver;
+use App\Support\CollectionMetaResolver;
 use App\Support\LandingEvents;
 use App\Support\MediaUrl;
 use App\Support\MetaPixel;
 use App\Support\PageMetaResolver;
+use App\Support\ProductSeoContent;
 use App\Support\TikTokPixel;
 use App\Support\SeoSchema;
 use App\Support\StorefrontPaths;
@@ -356,9 +358,9 @@ class RootController extends Controller
         $pricing  = SeoSchema::pricing($product);
         $category = $product->category;
 
-        $paragraphs = SeoSchema::hasRealDescription($product)
-            ? SeoSchema::paragraphs($product->description ?: $product->seo?->description)
-            : [SeoSchema::fallbackDescription($product)];
+        // About, questions and facts for every product, from live data; the
+        // same array the product API and the FAQPage markup are built from.
+        $content = ProductSeoContent::build($product);
 
         // Products from the same category: the links a crawler follows to the
         // rest of the catalogue, since the app's own "related products" row is
@@ -401,7 +403,10 @@ class RootController extends Controller
             'sku'           => $product->sku,
             'gtin'          => ($gtin = SeoSchema::gtinFor($product)) ? (string) reset($gtin) : null,
             'image'         => $schema['image'][0] ?? null,
-            'paragraphs'    => array_slice($paragraphs, 0, 60),
+            'paragraphs'    => $content['about'],
+            'about'         => $content['about'],
+            'faqs'          => $content['faqs'],
+            'facts'         => $content['facts'],
             'related'       => $related,
         ];
     }
@@ -490,6 +495,44 @@ class RootController extends Controller
             ],
             'structuredData' => BrandMetaResolver::structuredData($meta),
             'brandPage'      => $meta,
+        ]);
+    }
+
+    /** /product-type/{slug} — a product type's own page ("serum price in bangladesh"). */
+    public function collectionType(string $slug): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application
+    {
+        return $this->collection(CollectionMetaResolver::TYPE, $slug);
+    }
+
+    /** /concern/{slug} — a skin or hair concern's own page ("acne products bangladesh"). */
+    public function collectionConcern(string $slug): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application
+    {
+        return $this->collection(CollectionMetaResolver::CONCERN, $slug);
+    }
+
+    /**
+     * Vue renders the listing on the same path; this makes the raw HTML right
+     * for crawlers. A page with too few products, or a type whose topic is a
+     * category, is a 404 (see CollectionMetaResolver).
+     */
+    private function collection(string $kind, string $slug): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application
+    {
+        $meta = CollectionMetaResolver::forSlug($kind, $slug);
+
+        abort_if($meta === null, 404);
+
+        return $this->shell([
+            'seo' => [
+                'title'       => $meta['title'],
+                'description' => $meta['description'],
+                'keywords'    => $meta['keywords'],
+                'canonical'   => $meta['url'],
+                'image'       => $meta['image'],
+                'type'        => 'website',
+                'robots'      => $meta['robots'],
+            ],
+            'structuredData' => CollectionMetaResolver::structuredData($meta),
+            'collection'     => $meta,
         ]);
     }
 

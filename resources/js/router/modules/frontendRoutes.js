@@ -110,6 +110,28 @@ export default [
         },
     },
     {
+        // A product type's own page ("serum price in bangladesh"), served
+        // with its own title and structured data by RootController. The
+        // listing filters on the type the server derived from each name.
+        path: "/product-type/:typeSlug",
+        component: ProductComponent,
+        name: "frontend.productType",
+        meta: {
+            isFrontend: true,
+            auth: false,
+        },
+    },
+    {
+        // A skin or hair concern's own page ("acne products bangladesh").
+        path: "/concern/:concernSlug",
+        component: ProductComponent,
+        name: "frontend.concern",
+        meta: {
+            isFrontend: true,
+            auth: false,
+        },
+    },
+    {
         path: "/product/:slug",
         component: ProductDetailsComponent,
         name: "frontend.product.details",

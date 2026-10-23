@@ -139,4 +139,21 @@ class IndexNowTest extends TestCase
 
         $this->assertNull(Cache::get(IndexNow::LAST_RUN_KEY));
     }
+
+    public function test_a_full_run_submits_the_published_collection_pages(): void
+    {
+        \Illuminate\Support\Facades\Cache::flush();
+        Cache::forget(IndexNow::LAST_RUN_KEY);
+        $this->engineAnswers(200);
+        foreach ([1, 2, 3] as $n) {
+            $this->product("serum-{$n}", ['seo_type' => 'serum']);
+        }
+        $this->product('toner-1', ['seo_type' => 'toner']);
+
+        $this->artisan('indexnow:submit', ['--all' => true])->assertExitCode(0);
+
+        $urls = $this->submissions()[0]['urlList'];
+        $this->assertContains('https://suglow.com/product-type/serum', $urls);
+        $this->assertNotContains('https://suglow.com/product-type/toner', $urls);
+    }
 }

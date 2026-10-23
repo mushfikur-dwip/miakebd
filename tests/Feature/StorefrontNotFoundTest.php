@@ -32,7 +32,8 @@ class StorefrontNotFoundTest extends TestCase
     {
         $html = $this->get($path)->assertNotFound()->getContent();
 
-        $this->assertStringContainsString('<div id="app"></div>', $html, $path);
+        // The app container now carries the crawler-visible block (PrerenderTest).
+        $this->assertStringContainsString('<div id="app">', $html, $path);
         $this->assertStringContainsString('<meta name="robots" content="noindex, follow">', $html, $path);
         $this->assertStringNotContainsString('rel="canonical"', $html, $path);
         // Language alternates belong to a page that may be indexed; a 404
@@ -91,7 +92,7 @@ class StorefrontNotFoundTest extends TestCase
         foreach (['/account/order-history', '/checkout/cart-list', '/signup', '/wishlist', '/admin/dashboard'] as $path) {
             $html = $this->get($path)->assertOk()->getContent();
 
-            $this->assertStringContainsString('<div id="app"></div>', $html, $path);
+            $this->assertStringContainsString('<div id="app">', $html, $path);
             $this->assertStringContainsString('<meta name="robots" content="noindex, follow">', $html, $path);
         }
     }

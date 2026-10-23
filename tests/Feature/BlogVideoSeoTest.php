@@ -57,7 +57,7 @@ class BlogVideoSeoTest extends TestCase
         $this->assertArrayNotHasKey('contentUrl', $video);
         $this->assertStringContainsString('aspect-ratio:9/16', $html);
         $this->assertStringContainsString('id="video-1"', $html);
-        preg_match('~<noscript>(.*?)</noscript>~s', explode('<body>', $html)[1], $fallback);
+        preg_match('~<div id="prerender"(.*?)(?=<div id="app-end")~s', explode('<body>', $html)[1], $fallback);
         $this->assertStringContainsString('ধীরে মুখ পরিষ্কার করুন।', $fallback[1]);
         $this->assertStringContainsString('Use gentle pressure.', $fallback[1]);
         $this->assertStringContainsString('max-video-preview:-1', $html);

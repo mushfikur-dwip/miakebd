@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Enums\Status;
 use App\Models\Product;
 use App\Services\MetaConversionsService;
+use App\Support\ProductSeoContent;
 use App\Support\SeoSchema;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
@@ -48,6 +49,16 @@ class GenerateProductFeed extends Command
         File::ensureDirectoryExists(dirname($path));
         $temporary = $path . '.tmp';
 
+        // The same catalogue for AI shopping agents: products.jsonl beside the
+        // RSS file, one product per line in the OpenAI product feed format
+        // (developers.openai.com/commerce/specs/feed). Written from the same
+        // loop and helpers, so the two feeds cannot disagree.
+        $jsonPath      = preg_replace('/\.xml$/i', '', $path) . '.jsonl';
+        $jsonTemporary = $jsonPath . '.tmp';
+        $json          = fopen($jsonTemporary, 'w');
+        $jsonWritten   = 0;
+        $noBrand       = 0;
+
         $siteUrl = rtrim((string) config('app.url'), '/');
 
         $xml = new \XMLWriter();
@@ -75,7 +86,8 @@ class GenerateProductFeed extends Command
             ->whereNotNull('slug')
             ->where('slug', '<>', '')
             ->orderBy('id')
-            ->chunk(200, function ($products) use ($xml, $meta, $siteUrl, &$written, &$noImage, &$noPrice, &$missingFile) {
+            ->withReviewRating()
+            ->chunk(200, function ($products) use ($xml, $json, $meta, $siteUrl, &$written, &$noImage, &$noPrice, &$missingFile, &$jsonWritten, &$noBrand) {
                 foreach ($products as $product) {
                     // Only photos whose file is really on disk. Ten products
                     // had media rows whose files were gone (uploads 1685-1727,
@@ -116,6 +128,12 @@ class GenerateProductFeed extends Command
 
                     $this->item($xml, $product, $meta->contentId($product), $images, $pricing, $siteUrl);
                     $written++;
+
+                    if ($this->jsonItem($json, $product, $meta->contentId($product), $images, $pricing, $siteUrl)) {
+                        $jsonWritten++;
+                    } else {
+                        $noBrand++;
+                    }
                 }
             });
 
@@ -127,7 +145,12 @@ class GenerateProductFeed extends Command
 
         File::move($temporary, $path);
 
+        fclose($json);
+        File::move($jsonTemporary, $jsonPath);
+
         $this->info("Wrote {$written} products to feeds/products.xml.");
+        $this->info("Wrote {$jsonWritten} products to " . basename($jsonPath) . ' for AI agents'
+            . ($noBrand ? " ({$noBrand} left out: the agent feed requires a real brand; run brands:backfill)" : '') . '.');
         if ($noImage || $noPrice) {
             $this->warn("Left out {$noImage} with no product photo and {$noPrice} with no price - add them in the admin panel to include them.");
         }
@@ -201,6 +224,58 @@ class GenerateProductFeed extends Command
         }
 
         $xml->endElement();
+    }
+
+    /**
+     * One products.jsonl line in the OpenAI product feed format, or false
+     * when the product cannot be listed: the spec requires a real brand.
+     *
+     * @param  resource  $handle
+     */
+    private function jsonItem($handle, Product $product, string $id, array $images, array $pricing, string $siteUrl): bool
+    {
+        $brand = SeoSchema::brandName($product);
+
+        if (!$brand) {
+            return false;
+        }
+
+        $facts = ProductSeoContent::nameFacts($product);
+        $gtin  = SeoSchema::gtinFor($product);
+        $count = (int) $product->rating_star_count;
+
+        $row = [
+            'item_id'                 => $id,
+            'title'                   => SeoSchema::limit(SeoSchema::cleanName($product->name), 150),
+            'description'             => SeoSchema::limit($this->description($product), 5000),
+            'url'                     => $siteUrl . '/product/' . rawurlencode($product->slug),
+            'brand'                   => $brand,
+            'seller_name'             => 'Suglow',
+            'seller_url'              => $siteUrl,
+            'image_url'               => $images[0],
+            'additional_image_urls'   => array_values(array_slice($images, 1, 10)) ?: null,
+            'availability'            => SeoSchema::isInStock($product) ? 'in_stock' : 'out_of_stock',
+            'price'                   => number_format($pricing['regular'], 2, '.', '') . ' BDT',
+            'sale_price'              => $pricing['on_sale'] ? number_format($pricing['current'], 2, '.', '') . ' BDT' : null,
+            'gtin'                    => $gtin ? (string) reset($gtin) : null,
+            'condition'               => 'new',
+            'product_category'        => $this->productType($product),
+            'size'                    => $facts['size'] ?? null,
+            'is_eligible_search'      => true,
+            'is_eligible_checkout'    => false,
+            'shipping_price'          => number_format(SeoSchema::shippingRate(), 2, '.', '') . ' BDT',
+            'accepts_returns'         => true,
+            'return_deadline_in_days' => 7,
+            'review_count'            => $count > 0 ? $count : null,
+            'star_rating'             => $count > 0 ? number_format((float) $product->rating_star / $count, 2, '.', '') : null,
+        ];
+
+        fwrite($handle, json_encode(
+            array_filter($row, fn ($value) => $value !== null && $value !== ''),
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+        ) . "\n");
+
+        return true;
     }
 
     /** The whole written description, or the generated one. */

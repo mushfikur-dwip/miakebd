@@ -89,6 +89,16 @@ class IndexNow
             }
         }
 
+        // Product-type and concern pages change with their products, not on
+        // a date of their own: a full run resubmits every published one.
+        if (!$since) {
+            foreach ([CollectionMetaResolver::TYPE, CollectionMetaResolver::CONCERN] as $kind) {
+                foreach (CollectionMetaResolver::all($kind) as $page) {
+                    $urls[] = $page['url'];
+                }
+            }
+        }
+
         foreach ($changed(Page::query()->where('status', Status::ACTIVE)->whereNotNull('slug')->where('slug', '<>', ''))->pluck('slug') as $slug) {
             $urls[] = $site . '/page/' . rawurlencode($slug);
         }

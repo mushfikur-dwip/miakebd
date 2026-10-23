@@ -92,7 +92,7 @@ class CollectionSeoTest extends TestCase
 
     private function noscript(string $html): string
     {
-        preg_match('/<noscript>(.*?)<\/noscript>/s', explode('<body>', $html)[1] ?? '', $match);
+        preg_match('/<div id="prerender"(.*?)(?=<div id="app-end")/s', explode('<body>', $html)[1] ?? '', $match);
 
         return html_entity_decode($match[1] ?? '', ENT_QUOTES | ENT_HTML5);
     }

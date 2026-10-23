@@ -104,7 +104,7 @@
                         <starRating border-color="#C69E5F" :rounded-corners="true" :padding="2.5" :border-width="2.5"
                             :star-size="11" class="-mt-0.5" inactive-color="#FFFFFF" active-color="#C69E5F"
                             :round-start-rating="false" :show-rating="false" :read-only="true" :max-rating="5"
-                            :rating="(product.rating_star / product.rating_star_count)" />
+                            :rating="ratingValue" />
                         <div v-if="product.rating_star_count > 0" class="flex items-center gap-1">
                             <span class="text-base font-medium whitespace-nowrap text-text">
                                 {{ (product.rating_star / product.rating_star_count).toFixed(1) }}
@@ -275,7 +275,7 @@
                                 {{ $t('label.product_details') }}
                             </h3>
                             <div class="text-description" v-html="withImageAlts(product.details)"></div>
-                            <ProductSeoBlocks :description="product.seo?.description || ''" />
+                            <ProductSeoBlocks :name="product.name" :about="product.about" :faqs="product.faqs" :facts="product.facts" />
                         </div>
 
                         <div id="tab_videos" class="tab-div p-4 sm:p-8 sm:pt-6 border-t border-line">
@@ -496,6 +496,12 @@ export default {
         },
         product: function () {
             return this.$store.getters["frontendProduct/show"];
+        },
+        // 0 until a review exists: dividing by a zero count gave the star
+        // widget NaN, which it rendered as "Rated NaN stars out of 5".
+        ratingValue: function () {
+            const count = Number(this.product?.rating_star_count) || 0;
+            return count > 0 ? Number(this.product.rating_star) / count : 0;
         },
         // The store still holds the previously viewed product until this
         // page's own request answers.

@@ -95,7 +95,7 @@ class SiteSchemaTest extends TestCase
         $answer = "Suglow imports cosmetics and skincare products directly from {$countries}, operating its own warehouse in Kuala Lumpur.";
         $this->assertStringStartsWith($answer, $faq['acceptedAnswer']['text']);
 
-        preg_match('/<noscript>(.*?)<\/noscript>/s', explode('<body>', $this->get('/')->getContent())[1] ?? '', $match);
+        preg_match('/<div id="prerender"(.*?)(?=<div id="app-end")/s', explode('<body>', $this->get('/')->getContent())[1] ?? '', $match);
         $visible = preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($match[1] ?? ''), ENT_QUOTES | ENT_HTML5));
 
         $this->assertStringContainsString($answer, $visible);

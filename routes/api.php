@@ -1051,7 +1051,12 @@ Route::group(['prefix' => 'frontend'], function () {
     // A brand or category page's intro, questions and related links - the
     // same words as its crawler fallback and FAQPage markup.
     Route::get('/collection-seo/{type}/{slug}', [FrontendCollectionSeoController::class, 'show'])
-        ->where(['type' => 'brand|category', 'slug' => '[A-Za-z0-9\-_.]{1,200}'])
+        ->where(['type' => 'brand|category|type|concern', 'slug' => '[A-Za-z0-9\-_.]{1,200}'])
+        ->middleware('cache.public:300,shared');
+
+    // The published /product-type or /concern pages, for navigation.
+    Route::get('/collection/{kind}', [FrontendCollectionSeoController::class, 'index'])
+        ->where('kind', 'type|concern')
         ->middleware('cache.public:300,shared');
 
     Route::prefix('benefit')->middleware('cache.public:300,shared')->group(function () {

@@ -43,6 +43,17 @@
                     </nav>
                 </div>
 
+                <!-- The biggest product-type pages (/product-type/serum ...):
+                     footer links are how every page hands them to Google. -->
+                <div v-if="shopByTypes.length > 0">
+                    <h4 class="footer-heading">{{ $t('label.shop_by_type') }}</h4>
+                    <nav class="flex flex-col gap-3.5">
+                        <router-link v-for="type in shopByTypes" :key="type.path" class="footer-link" :to="type.path">
+                            {{ type.name }}
+                        </router-link>
+                    </nav>
+                </div>
+
                 <div>
                     <h4 class="footer-heading">Quick Links</h4>
                     <nav class="flex flex-col gap-3.5">
@@ -155,6 +166,8 @@ export default {
             supportPages: [],
             helpPages: [],
             featuredCategories: [],
+            // The published product-type pages, biggest first (max twelve).
+            shopByTypes: [],
             // theme_footer_logo is a separate upload from the header logo and is
             // routinely left unset — which rendered a broken-image icon in the
             // corner of every page. Flipped by @error, see onLogoError().
@@ -250,6 +263,16 @@ export default {
             this.loading.isActive = false;
         }).catch((err) => {
             this.loading.isActive = false;
+            console.error(err);
+        });
+
+        // Shop by type: the published /product-type pages, already sorted by
+        // product count by the server (see CollectionSeoController::index).
+        axios.get("frontend/collection/type").then(res => {
+            if (res.data.data && res.data.data.length > 0) {
+                this.shopByTypes = res.data.data.slice(0, 12);
+            }
+        }).catch((err) => {
             console.error(err);
         });
     },

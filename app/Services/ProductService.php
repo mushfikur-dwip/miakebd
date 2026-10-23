@@ -662,6 +662,19 @@ class ProductService
                     $query->where('products.product_brand_id', $pageBrand?->id ?? 0);
                 }
             };
+            // /product-type/{slug} and /concern/{slug}: the columns seo:generate
+            // derives from each name (App\Support\ProductTypes). A slug that is
+            // not a slug lists nothing rather than everything.
+            $collectionFilter = function ($query) use ($request) {
+                $slug = fn ($value) => is_string($value) && preg_match('/^[a-z0-9-]{1,60}$/', $value) ? $value : null;
+                if (!blank($request->type)) {
+                    $query->where('products.seo_type', $slug($request->type) ?? '');
+                }
+                if (!blank($request->concern)) {
+                    $concern = $slug($request->concern);
+                    $query->where('products.seo_concerns', 'like', $concern ? '%,' . $concern . ',%' : 'no-such-concern');
+                }
+            };
 
             $productCategory = Product::storefront()->select('products.id', 'products.name', 'products.sku', 'products.slug', 'products.status', 'products.product_category_id', 'products.product_brand_id', 'products.variation_price')->with('brand', 'variations')->where(function ($query) use ($request, $categories) {
                 if (count($categories)) {
@@ -681,7 +694,7 @@ class ProductService
                         $query->where($customProductFilterMask[$key], 'like', '%' . $req . '%');
                     }
                 }
-            })->where($brandPageFilter)->get();
+            })->where($brandPageFilter)->where($collectionFilter)->get();
 
             $perPage     = $request->post('per_page', 30);
             $orderColumn = 'products.name';
@@ -762,7 +775,7 @@ class ProductService
                             }
                         }
                     }
-                })->where($brandPageFilter)
+                })->where($brandPageFilter)->where($collectionFilter)
                 // Default order only: an explicit sort (price, rating, newest) is
                 // exactly what the shopper asked for.
                 ->when(blank($request->post('sort_by')), fn ($query) => $query->photosFirst())

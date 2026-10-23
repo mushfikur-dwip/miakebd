@@ -51,7 +51,7 @@ class CategoryMetaResolver
     private const MISS = '__no_category__';
 
     /** Versioned: a page cached before the intro and questions existed has no `content`. */
-    private const CACHE_KEY = 'suglow_category_meta:v2:';
+    private const CACHE_KEY = 'suglow_category_meta:v3:';
 
     /**
      * The tree's root. /product-category/all-product 301s to /product
@@ -304,6 +304,7 @@ class CategoryMetaResolver
                 'dearest'      => $dearest,
                 'best_sellers' => $count > 0 ? CollectionSeo::bestSellers($products) : [],
                 'related'      => $count > 0 ? self::brandsOf($products) : [],
+                'types'        => $count > 0 ? CollectionMetaResolver::typesIn($categoryIds) : [],
                 'own_text'     => $category->description,
                 'admin_text'   => $category->seo_content,
             ]),
@@ -414,7 +415,7 @@ class CategoryMetaResolver
      *
      * @return array<int,array{name: string, url: string, count: int}>
      */
-    private static function brandsOf(\Illuminate\Database\Eloquent\Builder $products): array
+    public static function brandsOf(\Illuminate\Database\Eloquent\Builder $products): array
     {
         $counts = (clone $products)
             ->whereNotNull('product_brand_id')

@@ -91,6 +91,15 @@ class GenerateSitemap extends Command
             $count++;
         }
 
+        // Product-type and concern pages: only the published ones (enough
+        // products, not a category's topic). See CollectionMetaResolver.
+        foreach ([\App\Support\CollectionMetaResolver::TYPE, \App\Support\CollectionMetaResolver::CONCERN] as $kind) {
+            foreach (\App\Support\CollectionMetaResolver::all($kind) as $page) {
+                $this->writeUrl($writer, $page['url'], now(), 'weekly', '0.8');
+                $count++;
+            }
+        }
+
         $this->writeUrl($writer, "{$baseUrl}/offers", now(), 'daily', '0.7');
         $this->writeUrl($writer, "{$baseUrl}/most-popular", now(), 'daily', '0.7');
         $count += 2;

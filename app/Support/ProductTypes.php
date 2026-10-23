@@ -346,7 +346,9 @@ class ProductTypes
         $out = [];
 
         foreach ($entries as $slug => $entry) {
-            $out[$slug] = ['slug' => $slug, 'usage' => null] + $entry;
+            // Union keeps the LEFT operand's values: the entry first, then the
+            // defaults, or every usage note would be replaced by null.
+            $out[$slug] = $entry + ['slug' => $slug, 'usage' => null];
         }
 
         return $out;

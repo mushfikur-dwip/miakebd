@@ -143,7 +143,9 @@ class ImportSeoMetadata extends Command
 
             $existing = $existingRecords->first();
 
-            if ($existing && $existing->only(array_keys($attributes)) === $attributes) {
+            // A row seo:generate wrote is never "unchanged": the import is a
+            // person's text taking over, and the generated marker must come off.
+            if ($existing && $existing->generated_at === null && $existing->only(array_keys($attributes)) === $attributes) {
                 $stats['unchanged']++;
 
                 continue;
@@ -156,7 +158,7 @@ class ImportSeoMetadata extends Command
         if (! $this->option('dry-run')) {
             DB::transaction(function () use ($pending): void {
                 foreach ($pending as [$productId, $attributes]) {
-                    ProductSeo::updateOrCreate(['product_id' => $productId], $attributes);
+                    ProductSeo::updateOrCreate(['product_id' => $productId], $attributes + ['generated_at' => null]);
                 }
             });
         }

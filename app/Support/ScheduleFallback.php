@@ -66,6 +66,7 @@ class ScheduleFallback
             'product-feed' => [3600, fn () => Artisan::call('feeds:products')],
             'sitemap' => [86400, fn () => Artisan::call('sitemap:generate')],
             'llms' => [86400, fn () => Artisan::call('seo:llms')],
+            'seo-generate' => [86400, fn () => Artisan::call('seo:generate')],
             'indexnow' => [3600, fn () => Artisan::call('indexnow:submit')],
         ];
     }

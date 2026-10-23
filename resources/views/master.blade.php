@@ -505,13 +505,25 @@
         @endforeach
     @endif
 
-    {{-- Crawler-visible fallback content.
-         Shown only to visitors with JavaScript disabled — and to every AI
-         crawler that does not execute JS. Vue replaces #app the instant it
-         mounts, so real users never see this. This is legitimate <noscript>
-         content describing the actual business, not hidden keyword text. --}}
-    <noscript>
-        <div style="max-width:760px;margin:0 auto;padding:24px;font-family:system-ui,sans-serif;line-height:1.6">
+    {{-- Crawler-visible content, as real HTML inside the app container.
+         It used to sit in <noscript>, which Readability-style extractors (and
+         the answer engines built on them) drop, so a product page read by an
+         AI agent was a name and a price. Now every crawler reads it, and a
+         visitor sees the page's own text for the moment before the bundle
+         runs: Vue 3's mount() empties #app before it renders, so nothing
+         shows twice. The #app-end marker lets tests cut the block out. --}}
+    <style>
+        #prerender { max-width: 760px; margin: 0 auto; padding: 24px; line-height: 1.6; color: #2b2b2b; }
+        #prerender h1 { font-size: 1.5rem; font-weight: 700; margin: 1.25rem 0 .75rem; }
+        #prerender h2 { font-size: 1.2rem; font-weight: 700; margin: 1.5rem 0 .5rem; }
+        #prerender h3 { font-size: 1rem; font-weight: 600; margin: 1rem 0 .25rem; }
+        #prerender p { margin: 0 0 .75rem; }
+        #prerender ul { list-style: disc; padding-left: 1.5rem; margin: 0 0 .75rem; }
+        #prerender a { text-decoration: underline; }
+        #prerender img { max-width: 100%; height: auto; }
+    </style>
+    <div id="app">
+        <div id="prerender">
             @if ($product)
                 <h1>{{ $product['name'] }}</h1>
                 @if ($product['image'])
@@ -542,23 +554,30 @@
                         <del>৳{{ number_format($productPage['regular_price'], 0) }}</del>
                     @endif
                     — {{ $productPage['in_stock'] ? 'In stock' : 'Out of stock' }}</p>
+                {{-- The fact table, the about block and the questions: the same
+                     ProductSeoContent array the app renders and the markup states. --}}
                 <ul>
-                    @if ($productPage['brand'])
-                        <li>Brand: <a href="{{ $productPage['brand_url'] }}">{{ $productPage['brand'] }}</a></li>
-                    @endif
-                    @if ($productPage['category'])
-                        <li>Category: <a href="{{ $productPage['category_url'] }}">{{ $productPage['category'] }}</a></li>
-                    @endif
-                    @if ($productPage['gtin'])
-                        <li>Barcode (GTIN): {{ $productPage['gtin'] }}</li>
-                    @endif
-                    <li>100% authentic, sold by Suglow</li>
-                    <li>Cash on delivery across Bangladesh, delivered in 1-3 days</li>
+                    @foreach ($productPage['facts'] ?? [] as $fact)
+                        <li>{{ $fact['key'] }}:
+                            @if (!empty($fact['url']))
+                                <a href="{{ $fact['url'] }}">{{ $fact['value'] }}</a>
+                            @else
+                                {{ $fact['value'] }}
+                            @endif
+                        </li>
+                    @endforeach
                 </ul>
                 <h2>About {{ $productPage['name'] }}</h2>
                 @foreach ($productPage['paragraphs'] as $paragraph)
                     <p>{{ $paragraph }}</p>
                 @endforeach
+                @if (!empty($productPage['faqs']))
+                    <h2>Frequently asked questions</h2>
+                    @foreach ($productPage['faqs'] as $faq)
+                        <h3>{{ $faq['question'] }}</h3>
+                        <p>{{ $faq['answer'] }}</p>
+                    @endforeach
+                @endif
                 @if (!empty($productPage['related']))
                     <h2>More {{ $productPage['category'] ?: 'products' }} at Suglow</h2>
                     <ul>
@@ -633,6 +652,29 @@
                     </ul>
                 @endif
                 <p>Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
+            @elseif (!empty($collection['name']))
+                {{-- A product-type or concern page (CollectionMetaResolver):
+                     its products as plain links, then the same intro, brand
+                     links and questions the shop page shows. --}}
+                <p><a href="{{ $siteUrl }}/">Home</a> › <a href="{{ $siteUrl }}/product">All products</a>
+                    @foreach ($collection['parents'] ?? [] as $parentCategory)
+                        › <a href="{{ $parentCategory['url'] }}">{{ $parentCategory['name'] }}</a>
+                    @endforeach
+                    › {{ $collection['name'] }}</p>
+                <h1>{{ $collection['heading'] }}</h1>
+                <p>{{ $collection['description'] }}</p>
+                @if (!empty($collection['products']))
+                    <h2>{{ $collection['name'] }} products at Suglow</h2>
+                    <ul>
+                        @foreach ($collection['products'] as $collectionProduct)
+                            <li><a href="{{ $collectionProduct['url'] }}">{{ $collectionProduct['name'] }}</a>
+                                @if ($collectionProduct['price'] > 0) — ৳{{ number_format($collectionProduct['price'], 0) }} @endif</li>
+                        @endforeach
+                    </ul>
+                @endif
+                @include('partials.collection-seo', ['content' => $collection['content'] ?? null])
+                <p><a href="{{ $siteUrl }}/product">All products</a> ·
+                   Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
             @elseif (!empty($category['name']))
                 {{-- A category's products as plain links: the SPA draws its
                      listing with JavaScript, so without these a crawler that
@@ -729,11 +771,9 @@
                 <p>Prime Medical College Gate, Badarganj Road, Rangpur City</p>
             @endif
 
-            <p><em>This page works best with JavaScript enabled. Please enable JavaScript to browse and order products.</em></p>
         </div>
-    </noscript>
-
-    <div id="app"></div>
+    </div>
+    <div id="app-end"></div>
 
     @if (!blank($analytics))
         @foreach ($analytics as $analytic)

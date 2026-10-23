@@ -78,6 +78,8 @@ class ProductTypesTest extends TestCase
         }
         $this->assertFalse(ProductTypes::concern('sun-protection')['page']);
         $this->assertTrue(ProductTypes::type('serum')['page']);
+        $this->assertStringContainsString('drops', ProductTypes::type('serum')['usage'], 'usage notes survive the defaults union');
+        $this->assertNull(ProductTypes::type('nail-polish')['usage']);
         $this->assertNull(ProductTypes::type('no-such-type'));
     }
 }

@@ -7,6 +7,7 @@ use App\Models\Page;
 use App\Models\Product;
 use App\Support\BrandMetaResolver;
 use App\Support\CategoryMetaResolver;
+use App\Support\CollectionMetaResolver;
 use App\Support\SiteSchema;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
@@ -102,7 +103,27 @@ class GenerateLlmsTxt extends Command
         array_push($lines, '', '## Brands', '', 'Each brand page lists every product of that brand at Suglow with its current price.', '');
 
         foreach ($brands as $brand) {
-            $lines[] = "- [{$brand['name']}]({$brand['url']}) — " . $this->summary($brand['count'], $brand['meta']);
+            // The owner's own first sentence about the brand, when written in
+            // the admin brand editor: the one line an answer engine can quote.
+            $intro = $brand['meta']['admin_intro'] ?? null;
+            $lines[] = "- [{$brand['name']}]({$brand['url']}) — " . $this->summary($brand['count'], $brand['meta'])
+                . ($intro ? " — {$intro}" : '');
+        }
+
+        // Product types ("serum", "face wash") and concerns ("acne"): the pages
+        // a shopper's question maps to. Only the published ones are listed.
+        foreach ([
+            [CollectionMetaResolver::TYPE, '## Product types', 'Each product-type page lists every product of that kind at Suglow with its current price, the brands that make it and how it is used.'],
+            [CollectionMetaResolver::CONCERN, '## Skin and hair concerns', 'Each concern page lists the products made for it, across brands, with current prices.'],
+        ] as [$kind, $heading, $blurb]) {
+            $pages = CollectionMetaResolver::all($kind);
+            if ($pages === []) {
+                continue;
+            }
+            array_push($lines, '', $heading, '', $blurb, '');
+            foreach ($pages as $page) {
+                $lines[] = "- [{$page['name']}]({$page['url']}) — " . $this->summary((int) $page['count'], ['price_range' => $page['price_range']]);
+            }
         }
 
         array_push(
@@ -116,6 +137,7 @@ class GenerateLlmsTxt extends Command
             "- [Blog]({$site}/blog) — skincare guides and product advice",
             "- [Sitemap]({$site}/sitemap.xml)",
             "- [Product catalogue feed]({$site}/feeds/products.xml) — every product with its current price, stock, brand, barcode and photos, updated hourly",
+            "- [Product feed for AI agents]({$site}/feeds/products.jsonl) — JSONL, one product per line in the OpenAI product feed format, updated hourly",
             '',
             '## Company and policy pages',
             '',

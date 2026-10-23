@@ -64,11 +64,26 @@ test('the icons exist in the icon font, and TikTok draws its own', async () => {
 test('the header shows them at its top-right corner on desktop', async () => {
     const header = await read('resources/js/components/layouts/frontend/FrontendNavBarComponent.vue');
     const row = header.slice(header.indexOf('storefront-header-row'), header.indexOf('</header>'));
-    const at = row.indexOf('<SocialLinksComponent');
+    // The LAST one: the phone header carries its own compact cluster
+    // earlier in the row (see the test below).
+    const at = row.lastIndexOf('<SocialLinksComponent');
     assert.ok(at > 0, 'social links in the header row');
     assert.ok(at > row.indexOf('<!-- Card Button End -->'), 'after the cart: the right-hand end of the row');
     assert.match(row.slice(at, row.indexOf('/>', at)), /hidden lg:flex/);
     assert.match(header, /import SocialLinksComponent from/);
+});
+
+test('the phone header clusters tap-to-call and the first profiles beside search', async () => {
+    const header = await read('resources/js/components/layouts/frontend/FrontendNavBarComponent.vue');
+    const cluster = header.slice(header.indexOf('storefront-header-quick'), header.indexOf('Logo & Mobile Responsive End'));
+    assert.match(cluster, /:href="helplineDial"/, 'a tap dials the 24/7 number');
+    // lab-line-call has no glyph in the icon font; -calling is the real one.
+    assert.match(cluster, /lab-line-call-calling/);
+    assert.match(cluster, /<SocialLinksComponent/);
+    assert.match(cluster, /ref="mobileSearchButton"/, 'search stays in the cluster');
+    // At most two profiles beside search, or a 360px header overflows.
+    const css = await read('resources/css/app.css');
+    assert.match(css, /\.storefront-header-quick nav a:nth-child\(n\+3\) \{ display: none; \}/);
 });
 
 test('the footer and the phone menu use the same links, TikTok included', async () => {

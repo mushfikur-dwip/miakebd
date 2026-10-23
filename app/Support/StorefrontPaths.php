@@ -25,7 +25,7 @@ class StorefrontPaths
     private const INDEXED = ['', 'flash-sale'];
 
     /** Public screens addressed by one slug; whether the record exists is decided elsewhere. */
-    private const INDEXED_BY_SLUG = ['page', 'promotion', 'product-section', 'campaign'];
+    private const INDEXED_BY_SLUG = ['page', 'promotion', 'product-section', 'campaign', 'product-type', 'concern'];
 
     /** Real screens with nothing to rank for. `home` is the SPA's old alias of /. */
     private const PRIVATE = ['home', 'wishlist', 'signup', 'signup/verify', 'forgot-password',

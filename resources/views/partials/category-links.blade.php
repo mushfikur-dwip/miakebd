@@ -6,3 +6,13 @@
         <li><a href="{{ $liveCategory['url'] }}">{{ $liveCategory['name'] }}</a></li>
     @endforeach
 </ul>
+{{-- The published product-type pages, biggest first (CollectionMetaResolver). --}}
+@php($liveTypes = \App\Support\CollectionMetaResolver::all(\App\Support\CollectionMetaResolver::TYPE))
+@if (!empty($liveTypes))
+    <h3>Shop by type</h3>
+    <ul>
+        @foreach ($liveTypes as $liveType)
+            <li><a href="{{ $liveType['url'] }}">{{ $liveType['name'] }}</a> ({{ $liveType['count'] }})</li>
+        @endforeach
+    </ul>
+@endif

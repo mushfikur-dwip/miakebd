@@ -5,14 +5,15 @@ namespace App\Http\Controllers\Frontend;
 use App\Http\Controllers\Controller;
 use App\Support\BrandMetaResolver;
 use App\Support\CategoryMetaResolver;
+use App\Support\CollectionMetaResolver;
 use App\Support\CollectionSeo;
 use Illuminate\Http\JsonResponse;
 
 /**
- * A brand or category page's intro, questions and related links, for the shop
- * page to show under its products.
+ * A brand, category, product-type or concern page's intro, questions and
+ * related links, for the shop page to show under its products.
  *
- * The same words the server already put in the crawler fallback and the
+ * The same words the server already put in the crawler block and the
  * FAQPage markup: Google renders the page with JavaScript and reads what the
  * shopper sees, and its guidelines require marked-up questions to be visible.
  * Also the page's title and description, so moving between listings inside
@@ -25,6 +26,8 @@ class CollectionSeoController extends Controller
         $meta = match ($type) {
             CollectionSeo::BRAND    => BrandMetaResolver::forSlug($slug),
             CollectionSeo::CATEGORY => CategoryMetaResolver::forSlug($slug),
+            CollectionSeo::TYPE     => CollectionMetaResolver::forSlug(CollectionMetaResolver::TYPE, $slug),
+            CollectionSeo::CONCERN  => CollectionMetaResolver::forSlug(CollectionMetaResolver::CONCERN, $slug),
             default                 => null,
         };
 
@@ -33,7 +36,6 @@ class CollectionSeoController extends Controller
         }
 
         $content = $meta['content'] ?? [];
-        $siteUrl = rtrim((string) config('app.url'), '/');
 
         return response()->json(['data' => [
             'name'            => $meta['name'],
@@ -45,11 +47,29 @@ class CollectionSeoController extends Controller
             'faqs'            => $content['faqs'] ?? [],
             'related_heading' => $content['related_heading'] ?? '',
             // Site-relative, so the shop page can route to them without a reload.
-            'related'         => array_map(fn ($link) => [
-                'name'  => $link['name'],
-                'path'  => str_starts_with($link['url'], $siteUrl) ? substr($link['url'], strlen($siteUrl)) : $link['url'],
-                'count' => $link['count'],
-            ], $content['related'] ?? []),
+            'related'         => $this->links($content['related'] ?? []),
+            'types_heading'   => $content['types_heading'] ?? '',
+            'types'           => $this->links($content['types'] ?? []),
         ]]);
+    }
+
+    /** The published /product-type or /concern pages, biggest first, for navigation. */
+    public function index(string $kind): JsonResponse
+    {
+        $kind = $kind === CollectionMetaResolver::CONCERN ? CollectionMetaResolver::CONCERN : CollectionMetaResolver::TYPE;
+
+        return response()->json(['data' => $this->links(CollectionMetaResolver::all($kind))]);
+    }
+
+    /** @return array<int,array{name: string, path: string, count: int}> */
+    private function links(array $links): array
+    {
+        $siteUrl = rtrim((string) config('app.url'), '/');
+
+        return array_values(array_map(fn ($link) => [
+            'name'  => $link['name'],
+            'path'  => str_starts_with($link['url'], $siteUrl) ? substr($link['url'], strlen($siteUrl)) : $link['url'],
+            'count' => (int) $link['count'],
+        ], $links));
     }
 }

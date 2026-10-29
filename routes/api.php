@@ -239,7 +239,11 @@ Route::prefix('profile')->middleware(['installed', 'apiKey', 'auth:sanctum', 'lo
 // methods missing from a controller's `only:` list were open to any token, and
 // guest checkout hands a token to anyone with a phone number. Customers now stop
 // here, whatever a controller forgets. See EnsureStaff.
-Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'throttle:300,1,admin', 'flush.public'])->group(function () {
+//
+// 'branch' keeps an employee assigned to particular branches (Employees page)
+// inside them: any request naming another branch is refused with 403, and
+// the services scope their lists the same way. See EnsureBranchAccess.
+Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'branch', 'throttle:300,1,admin', 'flush.public'])->group(function () {
     Route::prefix('timezone')->group(function () {
         Route::get('/', [TimezoneController::class, 'index']);
     });
@@ -915,6 +919,8 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'throttle
         Route::post('/', [PosController::class, 'store']);
         Route::post('/customer', [PosController::class, 'storeCustomer']);
         Route::get('/employees', [PosController::class, 'employees']);
+        // Today at one branch, for the strip under the till's branch picker.
+        Route::get('/summary', [PosController::class, 'summary']);
     });
 
     Route::prefix('return-and-refund')->middleware(['auth:sanctum'])->group(function () {

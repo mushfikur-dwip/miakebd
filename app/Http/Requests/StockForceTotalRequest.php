@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Enums\Status;
 use App\Models\Outlet;
+use App\Support\BranchAccess;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -85,6 +86,17 @@ class StockForceTotalRequest extends FormRequest
             $branches = array_filter(array_keys($seen));
             if ($branches && Outlet::whereIn('id', $branches)->count() !== count($branches)) {
                 $validator->errors()->add('global', trans('all.message.stock_force_total_unknown_branch'));
+                return;
+            }
+
+            // Staff assigned to particular branches may correct those only -
+            // not another branch, and not the unassigned pool (0).
+            $access = BranchAccess::current();
+            foreach (array_keys($seen) as $outletId) {
+                if (!$access->allows($outletId)) {
+                    $validator->errors()->add('global', trans('all.message.branch_not_allowed'));
+                    return;
+                }
             }
         });
     }

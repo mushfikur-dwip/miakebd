@@ -16,6 +16,7 @@ use App\Libraries\QueryExceptionLibrary;
 use App\Models\Product;
 use App\Models\Outlet;
 use App\Models\ReturnAndRefund;
+use App\Support\BranchAccess;
 use Illuminate\Support\Facades\Log;
 
 class DashboardService
@@ -231,7 +232,8 @@ class DashboardService
             $monthStart = Carbon::now()->startOfMonth()->toDateString();
             $monthEnd = Carbon::now()->endOfMonth()->toDateString();
 
-            return Outlet::whereNotNull('id')->where(function ($query) {
+            // Staff assigned to particular branches see those rows only.
+            return BranchAccess::current()->scope(Outlet::whereNotNull('id'), 'id')->where(function ($query) {
                 $query->where('name', 'like', '%RMC%')
                     ->orWhere('name', 'like', '%Prime%');
             })->get()->map(function ($outlet) use ($todayStart, $monthStart, $monthEnd) {

@@ -30,6 +30,7 @@ use App\Http\Requests\PosOrderRequest;
 use App\Libraries\QueryExceptionLibrary;
 use App\Http\Requests\OrderStatusRequest;
 use App\Http\Requests\PaymentStatusRequest;
+use App\Support\BranchAccess;
 
 class OrderService
 {
@@ -64,7 +65,7 @@ class OrderService
             $orderColumn = $request->get('order_column') ?? 'id';
             $orderType   = $request->get('order_by') ?? 'desc';
 
-            return Order::with('transaction', 'orderProducts', 'user', 'outlet')->where(function ($query) use ($requests) {
+            $orders = Order::with('transaction', 'orderProducts', 'user', 'outlet')->where(function ($query) use ($requests) {
                 if (isset($requests['from_date']) && isset($requests['to_date'])) {
                     $first_date = Date('Y-m-d', strtotime($requests['from_date']));
                     $last_date  = Date('Y-m-d', strtotime($requests['to_date']));
@@ -96,7 +97,12 @@ class OrderService
                         }
                     }
                 }
-            })->orderBy($orderColumn, $orderType)->$method(
+            });
+
+            // Staff assigned to particular branches see those branches' till
+            // sales and the orders of no branch (website orders); never
+            // another branch's. See BranchAccess.
+            return BranchAccess::current()->scopeOrNull($orders)->orderBy($orderColumn, $orderType)->$method(
                 $methodValue
             );
         } catch (Exception $exception) {

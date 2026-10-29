@@ -74,19 +74,50 @@
         </button>
       </div>
       <div class="db-field mb-3">
-        <vue-select
+        <!-- One branch to choose from - the shop has one, or this employee
+             is limited to one - is chosen already and shown locked. -->
+        <div v-if="branchLocked" id="branch-locked" :title="$t('label.branch_locked')"
+          class="pos-branch-lock flex items-center justify-between gap-2 h-10 px-3 rounded-lg border border-[#D9DBE9] bg-[#F7F7FC] text-sm text-heading">
+          <span class="flex items-center gap-2 min-w-0">
+            <i class="lab lab-line-location text-primary" aria-hidden="true"></i>
+            <span class="font-medium truncate">{{ lockedBranchName }}</span>
+          </span>
+          <i class="fa-solid fa-lock text-xs text-gray-400" aria-hidden="true"></i>
+        </div>
+        <vue-select v-else
           class="db-field-control w-full text-sm rounded-lg appearance-none cursor-pointer text-heading border-[#D9DBE9]"
           id="branch" v-model="checkoutProps.form.outlet_id" :options="outlets" label-by="name" value-by="id"
           :closeOnSelect="true" :searchable="true" :clearOnClose="true" :placeholder="$t('label.select_branch')"
           :search-placeholder="$t('label.search_branch')" @update:modelValue="setOutlet($event)" />
       </div>
-      <div class="db-field mb-3" v-if="employees.length > 0">
+      <!-- Only the people who work at the selected branch (or at every branch). -->
+      <div class="db-field mb-3" v-if="branchEmployees.length > 0">
         <label for="sales_by" class="db-field-title">{{ $t('label.sale_by') }}</label>
         <vue-select
           class="db-field-control w-full text-sm rounded-lg appearance-none cursor-pointer text-heading border-[#D9DBE9]"
-          id="sales_by" v-model="checkoutProps.form.sales_by_id" :options="employees" label-by="name" value-by="id"
+          id="sales_by" v-model="checkoutProps.form.sales_by_id" :options="branchEmployees" label-by="name" value-by="id"
           :closeOnSelect="true" :searchable="true" :clearOnClose="true" :placeholder="$t('label.select_sale_by')"
           :search-placeholder="$t('label.search_employee')" @update:modelValue="setSalesBy($event)" />
+      </div>
+      <!-- Today at this branch: how many sales so far, and for someone who
+           may see balances how much by method. Refreshed in place after
+           every sale; a skeleton only while there is nothing to show yet. -->
+      <div v-if="checkoutProps.form.outlet_id" class="pos-today mb-1 rounded-lg border border-[#EFF0F6] bg-white px-3 py-2 text-xs" aria-live="polite">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] font-semibold uppercase tracking-wide text-gray-500">{{ $t('label.today_at_branch') }}</span>
+          <span v-if="!summary && summaryLoading" class="pos-skeleton inline-block h-3 w-20 rounded bg-gray-100 animate-pulse" aria-hidden="true"></span>
+          <span v-else-if="summary" class="font-semibold text-heading tabular-nums" :class="summaryLoading ? 'opacity-60' : ''">
+            {{ summary.count }} {{ $t('label.sales_today') }}
+          </span>
+        </div>
+        <div v-if="summary && summary.can_see_totals" class="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5"
+          :class="summaryLoading ? 'opacity-60' : ''">
+          <span class="text-base font-bold text-primary tabular-nums">{{ money(summary.total) }}</span>
+          <span class="text-gray-500 tabular-nums">{{ $t('label.cash') }} {{ money(summary.methods.cash) }}</span>
+          <span class="text-gray-500 tabular-nums">{{ $t('label.card') }} {{ money(summary.methods.card) }}</span>
+          <span class="text-gray-500 tabular-nums">{{ $t('label.mfs') }} {{ money(summary.methods.mfs) }}</span>
+          <span v-if="summary.methods.other > 0" class="text-gray-500 tabular-nums">{{ $t('label.other') }} {{ money(summary.methods.other) }}</span>
+        </div>
       </div>
     </div>
 
@@ -229,7 +260,7 @@
 
 
   <ReceiptComponent :order="order" />
-  <PaymentComponent v-on:orderSubmit="orderSubmit"
+  <PaymentComponent ref="payment" v-on:orderSubmit="orderSubmit" :amount="(subtotal + totalTax) - posDiscount"
     :total="currencyFormat((subtotal + totalTax) - posDiscount, setting.site_digit_after_decimal_point, setting.site_default_currency_symbol, setting.site_currency_position)" />
 </template>
 <script>
@@ -276,6 +307,10 @@ export default {
       },
       order: {},
       employees: [],
+      // Today at the selected branch (admin/pos/summary); see loadSummary().
+      summary: null,
+      summaryLoading: false,
+      summaryRequest: 0,
       discount: null,
       checkoutProps: {
         form: {
@@ -345,6 +380,19 @@ export default {
     },
     outlets: function () {
       return this.$store.getters['outlet/lists'];
+    },
+    // The branch list the API answers with is already limited to what this
+    // employee may work in. One branch means nothing to choose: it is
+    // selected (outletList) and the picker is drawn locked.
+    branchLocked: function () {
+      return this.outlets.length === 1 && !!this.checkoutProps.form.outlet_id;
+    },
+    lockedBranchName: function () {
+      const outlet = this.outlets.find((candidate) => candidate.id === this.checkoutProps.form.outlet_id);
+      return outlet ? outlet.name : '';
+    },
+    branchEmployees: function () {
+      return this.employeesFor(this.employees, this.checkoutProps.form.outlet_id);
     },
     carts: function () {
       return this.$store.getters['posCart/lists'];
@@ -454,17 +502,39 @@ export default {
         order_type: 'asc',
         status: statusEnum.ACTIVE
       }).then((res) => {
-        // Preselect the first branch, the same way the customer selector
-        // does. Without a branch the tiles would show the company-wide
-        // total, which is not what this till can actually sell.
-        if (!this.checkoutProps.form.outlet_id && res.data.data.length > 0) {
-          this.setOutlet(res.data.data[0].id);
-        } else {
-          this.productList();
-        }
+        this.applyOutlets(res.data.data || []);
       }).catch(() => {
         // No branch list, but the cashier still needs products to sell.
         this.productList();
+      });
+    },
+    /**
+     * Preselect the first branch, the same way the customer selector does.
+     * Without a branch the tiles would show the company-wide total, which is
+     * not what this till can actually sell. A branch chosen earlier that the
+     * list no longer offers (the employee's assignment changed) is dropped
+     * for the first one too. One branch in the list locks the picker.
+     */
+    applyOutlets: function (outlets) {
+      const current = this.checkoutProps.form.outlet_id;
+      const offered = outlets.some((outlet) => outlet.id === current);
+      if (outlets.length > 0 && (!current || !offered)) {
+        this.setOutlet(outlets[0].id);
+      } else {
+        this.productList();
+      }
+    },
+    /**
+     * The people who may be credited with a sale at a branch: assigned to it,
+     * or assigned to no branch at all. No branch yet: everyone.
+     */
+    employeesFor: function (employees, outletId) {
+      if (!outletId) {
+        return employees;
+      }
+      return employees.filter((employee) => {
+        const branches = employee.outlet_ids || [];
+        return branches.length === 0 || branches.includes(outletId);
       });
     },
     employeeList: function () {
@@ -476,13 +546,46 @@ export default {
         } catch (err) {
           remembered = null;
         }
-        // Only restore someone who is still an active employee.
-        if (!this.checkoutProps.form.sales_by_id && this.employees.some((employee) => employee.id === remembered)) {
+        // Only restore someone who is still an active employee of this branch.
+        if (!this.checkoutProps.form.sales_by_id && this.branchEmployees.some((employee) => employee.id === remembered)) {
           this.checkoutProps.form.sales_by_id = remembered;
         }
       }).catch(() => {
         this.employees = [];
       });
+    },
+    /**
+     * Today's figures for the selected branch. The previous answer stays on
+     * screen (dimmed) while the next one is on its way, so a sale updates the
+     * numbers in place instead of blanking them; an older answer that lands
+     * after a newer request is ignored.
+     */
+    loadSummary: function () {
+      const outletId = this.checkoutProps.form.outlet_id;
+      if (!outletId) {
+        this.summary = null;
+        return;
+      }
+      const request = ++this.summaryRequest;
+      this.summaryLoading = true;
+      axios.get("admin/pos/summary", { params: { outlet_id: outletId } }).then((res) => {
+        if (request === this.summaryRequest) {
+          this.summary = res.data.data;
+        }
+      }).catch(() => {
+        if (request === this.summaryRequest) {
+          // Nothing is better than another branch's or a stale day.
+          this.summary = null;
+        }
+      }).finally(() => {
+        if (request === this.summaryRequest) {
+          this.summaryLoading = false;
+        }
+      });
+    },
+    money: function (amount) {
+      return this.currencyFormat(Number(amount) || 0, this.setting.site_digit_after_decimal_point,
+        this.setting.site_default_currency_symbol, this.setting.site_currency_position);
     },
     setSalesBy: function (id) {
       this.checkoutProps.form.sales_by_id = id;
@@ -500,7 +603,14 @@ export default {
       this.checkoutProps.form.outlet_id = id;
       this.props.search.outlet_id = id;
       this.$store.commit("posCart/outlet", id);
+      // A salesperson who does not work at this branch cannot be credited here.
+      const salesBy = this.checkoutProps.form.sales_by_id;
+      if (salesBy && !this.employeesFor(this.employees, id).some((employee) => employee.id === salesBy)) {
+        this.checkoutProps.form.sales_by_id = null;
+      }
+      this.summary = null;
       this.productList();
+      this.loadSummary();
     },
     productList: function (page = 1) {
       this.loading.isActive = true;
@@ -632,8 +742,9 @@ export default {
           this.discountErrorMessage = "";
           this.loading.isActive = false;
           // The sale just took goods out of this branch, so pull the tiles
-          // again to show what is left.
+          // again to show what is left - and today's figures with them.
           this.productList();
+          this.loadSummary();
         }).catch();
         alertService.success(this.$t('message.pos_order'));
         this.$store.dispatch('posOrder/show', orderResponse.data.data.id).then(res => {
@@ -666,13 +777,19 @@ export default {
         alertService.error(this.$t('label.select_branch'));
         return;
       }
-      // Required while the shop has employees, so every sale lands on
-      // someone's figures. A shop with none can still sell.
-      if (this.employees.length > 0 && !this.checkoutProps.form.sales_by_id) {
+      // Required while the branch has employees, so every sale lands on
+      // someone's figures. A branch with none can still sell.
+      if (this.branchEmployees.length > 0 && !this.checkoutProps.form.sales_by_id) {
         alertService.error(this.$t('label.select_sale_by'));
         return;
       }
       appService.modalShow('#orderPayment');
+      // Straight to the cash box: type the notes handed over, Enter confirms.
+      this.$nextTick(() => {
+        if (this.$refs.payment && this.$refs.payment.focusCash) {
+          this.$refs.payment.focusCash();
+        }
+      });
     },
     totalProducts: function () {
       if (this.carts.length > 0) {

@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use App\Models\ProductVariation;
 use App\Http\Requests\PaginateRequest;
 use App\Services\ProductVariationService;
+use App\Support\BranchAccess;
 use App\Http\Requests\ProductVariationRequest;
 use Illuminate\Routing\Controllers\Middleware;
 use App\Http\Resources\ProductVariationResource;
@@ -97,7 +98,9 @@ class ProductVariationController extends AdminController implements HasMiddlewar
     public function initialVariation(Product $product, Request $request): \Illuminate\Foundation\Application|\Illuminate\Http\Response|\Illuminate\Http\Resources\Json\AnonymousResourceCollection|\Illuminate\Contracts\Foundation\Application|\Illuminate\Contracts\Routing\ResponseFactory
     {
         try {
-            return SimpleProductVariationResource::collection($this->productVariationService->initialVariation($product, $request->get('outlet_id')));
+            // The POS asks per branch; staff limited to branches never get the
+            // company-wide figure (BranchAccess::outletIdFor).
+            return SimpleProductVariationResource::collection($this->productVariationService->initialVariation($product, BranchAccess::current()->outletIdFor($request->get('outlet_id'))));
         } catch (Exception $exception) {
             return response(['status' => false, 'message' => $exception->getMessage()], 422);
         }
@@ -106,7 +109,7 @@ class ProductVariationController extends AdminController implements HasMiddlewar
     public function childrenVariation(ProductVariation $productVariation, Request $request): \Illuminate\Foundation\Application|\Illuminate\Http\Response|\Illuminate\Http\Resources\Json\AnonymousResourceCollection|\Illuminate\Contracts\Foundation\Application|\Illuminate\Contracts\Routing\ResponseFactory
     {
         try {
-            return SimpleProductVariationResource::collection($this->productVariationService->childrenVariation($productVariation, $request->get('outlet_id')));
+            return SimpleProductVariationResource::collection($this->productVariationService->childrenVariation($productVariation, BranchAccess::current()->outletIdFor($request->get('outlet_id'))));
         } catch (Exception $exception) {
             return response(['status' => false, 'message' => $exception->getMessage()], 422);
         }
@@ -133,7 +136,7 @@ class ProductVariationController extends AdminController implements HasMiddlewar
     public function barcodeVariationProduct(ProductVariation $productVariation, Request $request): \Illuminate\Http\Response | SimpleProductVariationResource | \Illuminate\Contracts\Foundation\Application | \Illuminate\Contracts\Routing\ResponseFactory
     {
         try {
-            return new SimpleProductVariationResource($this->productVariationService->barcodeVariationProduct($productVariation, $request->get('outlet_id')));
+            return new SimpleProductVariationResource($this->productVariationService->barcodeVariationProduct($productVariation, BranchAccess::current()->outletIdFor($request->get('outlet_id'))));
         } catch (Exception $exception) {
             return response(['status' => false, 'message' => $exception->getMessage()], 422);
         }

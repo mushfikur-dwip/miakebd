@@ -90,6 +90,7 @@
                             <th class="db-table-head-th">{{ $t("label.email") }}</th>
                             <th class="db-table-head-th">{{ $t("label.phone") }}</th>
                             <th class="db-table-head-th">{{ $t("label.role") }}</th>
+                            <th class="db-table-head-th">{{ $t("label.branches") }}</th>
                             <th class="db-table-head-th">{{ $t("label.sales") }}</th>
                             <th class="db-table-head-th">{{ $t("label.sales_amount") }}</th>
                             <th class="db-table-head-th">{{ $t("label.status") }}</th>
@@ -104,7 +105,16 @@
                             <td class="db-table-body-td">{{ employee.email }}</td>
                             <td class="db-table-body-td"><span dir="ltr">{{ employee.phone ? employee.country_code + ''
                                 + employee.phone : '' }}</span></td>
-                            <td class="db-table-body-td">{{ employee.role }}</td>
+                            <td class="db-table-body-td">
+                                {{ employee.role }}
+                                <!-- Kept only to be credited with sales: no sign-in. -->
+                                <span v-if="employee.can_login === false"
+                                    class="ml-1 inline-block align-middle rounded px-1.5 py-0.5 text-[10px] font-medium uppercase bg-gray-100 text-gray-600"
+                                    :title="$t('label.sales_tracking_only')">{{ $t("label.no_login") }}</span>
+                            </td>
+                            <td class="db-table-body-td">
+                                <span :class="employee.outlets && employee.outlets.length ? '' : 'text-gray-500'">{{ branchNames(employee) }}</span>
+                            </td>
                             <td class="db-table-body-td">{{ employee.sales_count }}</td>
                             <td class="db-table-body-td">{{ employee.sales_currency_amount }}</td>
                             <td class="db-table-body-td">
@@ -127,7 +137,7 @@
                     </tbody>
                     <tbody class="db-table-body" v-else>
                         <tr class="db-table-body-tr">
-                            <td class="db-table-body-td text-center" colspan="8">
+                            <td class="db-table-body-td text-center" colspan="9">
                                 <div class="p-4">
                                     <div class="max-w-[300px] mx-auto mt-2">
                                         <img class="w-full h-full" :src="ENV.API_URL+'/images/default/not-found/not_found.png'" alt="Not Found">
@@ -219,6 +229,10 @@ export default {
                     country_code: "",
                     role_id: null,
                     status: statusEnum.ACTIVE,
+                    // Branch access (none = every branch) and sign-in; see
+                    // EmployeeCreateComponent.
+                    outlet_ids: [],
+                    can_login: true,
                 },
                 search: {
                     paginate: 1,
@@ -282,6 +296,11 @@ export default {
         textShortener: function (text, number = 30) {
             return appService.textShortener(text, number);
         },
+        // The branches an employee may work in, or "All branches".
+        branchNames: function (employee) {
+            const outlets = employee.outlets || [];
+            return outlets.length ? outlets.map((outlet) => outlet.name).join(", ") : this.$t("label.all_branches");
+        },
         search: function () {
             this.list();
         },
@@ -321,6 +340,8 @@ export default {
                 email: employee.email,
                 phone: employee.phone,
                 password: employee.password,
+                outlet_ids: [...(employee.outlet_ids || [])],
+                can_login: employee.can_login !== false,
                 role_id: employee.role_id,
                 status: employee.status,
                 country_code: employee.country_code,

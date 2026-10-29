@@ -475,7 +475,7 @@
         </template>
 
         <CashActionModalComponent v-if="action && summary" :action="action" :outlet="summary.outlet"
-            :denominations="summary.denominations" :money="money" :employees="employees"
+            :denominations="summary.denominations" :money="money" :employees="branchEmployees"
             :uses-default-pin="!!summary.uses_default_pin" @close="action = null" @saved="saved" />
         <CashSuccessBurst ref="burst" />
     </div>
@@ -635,6 +635,18 @@ export default {
         },
         canSeeBalance: function () {
             return !!(this.summary && this.summary.can_see_balance);
+        },
+        // "Counted by": the people of this branch - assigned to it, or to no
+        // branch at all - rather than the whole company.
+        branchEmployees: function () {
+            const outletId = this.summary ? this.summary.outlet.id : null;
+            if (!outletId) {
+                return this.employees;
+            }
+            return this.employees.filter((employee) => {
+                const branches = employee.outlet_ids || [];
+                return branches.length === 0 || branches.includes(outletId);
+            });
         },
         shownTime: function () {
             return this.shownAt ? clock(this.shownAt) : "";
@@ -888,6 +900,18 @@ export default {
                 }
             }).catch((err) => {
                 if (this.request !== request || axios.isCancel(err)) {
+                    return;
+                }
+                // A remembered branch this person may no longer open (their
+                // assignment changed): forget it and open on the first allowed.
+                if (err.response && err.response.status === 403 && params.outlet_id) {
+                    this.outletId = null;
+                    try {
+                        window.localStorage.removeItem(STORAGE_KEY);
+                    } catch (e) {
+                        // Storage blocked: the id is already dropped from the page.
+                    }
+                    this.load(quiet);
                     return;
                 }
                 this.failed = true;

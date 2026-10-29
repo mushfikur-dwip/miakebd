@@ -73,8 +73,28 @@
                     class="db-tab-div">
                     <div class="mb-4">
                         <h3 class="capitalize font-medium mb-2">{{ $t("label.input_amount") }}</h3>
-                        <input ref="pos_received_amount" v-model="pos_received_amount" id="cashInput" type="float"
-                            class="h-12 w-full rounded-lg border py-1.5 px-4 placeholder:text-xs border-[#D9DBE9] text-black">
+                        <!-- A text box with a decimal keypad on phones: type="float"
+                             is not a type, so the browser treated it as plain text
+                             without the keypad. Enter confirms, as on a till. -->
+                        <input ref="pos_received_amount" v-model="pos_received_amount" id="cashInput" type="text"
+                            inputmode="decimal" autocomplete="off" @keydown.enter.prevent="confirm"
+                            class="h-12 w-full rounded-lg border py-1.5 px-4 placeholder:text-xs border-[#D9DBE9] text-black text-lg font-medium tabular-nums">
+                        <!-- The exact total and the notes a customer is likely to hand
+                             over, one tap each; then what to give back. -->
+                        <div class="flex flex-wrap gap-2 mt-2">
+                            <button v-for="quick in quickAmounts" :key="quick.key" type="button" @click="setReceived(quick.value)"
+                                class="pos-quick-amount px-3 py-1.5 rounded-full border text-xs font-medium transition"
+                                :class="Number(pos_received_amount) === quick.value ? 'border-primary bg-primary text-white' : 'border-[#D9DBE9] bg-white text-heading hover:border-primary'">
+                                {{ quick.label }}
+                            </button>
+                        </div>
+                        <p v-if="received > 0 && shortBy > 0" class="pos-short mt-2 text-sm font-medium text-amber-700" aria-live="polite">
+                            {{ $t("label.short_by") }} {{ money(shortBy) }}
+                        </p>
+                        <p v-else-if="received > 0" class="pos-change mt-2 flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-2 text-sm" aria-live="polite">
+                            <span class="font-medium text-emerald-800">{{ $t("label.change_due") }}</span>
+                            <span class="text-lg font-bold text-emerald-800 tabular-nums">{{ money(changeDue) }}</span>
+                        </p>
                     </div>
                     <div class="grid grid-cols-4 gap-x-4 gap-y-3.5 mb-6">
                         <button @click="solve('1', 'cashInput')" value="1"
@@ -121,6 +141,7 @@
                     <div class="mb-4">
                         <h3 class="capitalize font-medium mb-2">{{ $t("label.enter_card_last_4_digits") }}</h3>
                         <input ref="pos_payment_note" v-model="pos_payment_note"  id="cardInput" max="4" type="number"
+                            @keydown.enter.prevent="confirm"
                             class="h-12 w-full rounded-lg border py-1.5 px-4 placeholder:text-xs border-[#D9DBE9] text-black"
                             required>
                     </div>
@@ -169,6 +190,7 @@
                     <div class="mb-4">
                         <h3 class="capitalize font-medium mb-2">{{ $t("label.enter_transaction_id") }}</h3>
                         <input ref="pos_payment_note" v-model="pos_payment_note" id="mfs-trans" type="text"
+                            @keydown.enter.prevent="confirm"
                             class="h-12 w-full rounded-lg border py-1.5 px-4 placeholder:text-xs border-[#D9DBE9]">
                     </div>
                     <div class="board grid grid-cols-10 justify-between gap-1.5 mb-6"></div>
@@ -177,16 +199,21 @@
                     class="db-tab-div">
                     <div class="mb-4">
                         <h3 class="capitalize font-medium mb-2">{{ $t("label.enter_note") }}</h3>
-                        <input ref="pos_payment_note" @change="getData" v-model="pos_payment_note" id="other-trans"
-                            type="text"
+                        <!-- @change="getData" called a method that never existed. -->
+                        <input ref="pos_payment_note" v-model="pos_payment_note" id="other-trans"
+                            type="text" @keydown.enter.prevent="confirm"
                             class="h-12 w-full rounded-lg border py-1.5 px-4 placeholder:text-xs border-[#D9DBE9]">
                     </div>
                     <div class="board grid grid-cols-10 justify-between gap-1.5 mb-6"></div>
                 </div>
+                <!-- Disabled until the payment is complete - cash short of the
+                     total, a card without its four digits, a transfer without
+                     its reference - instead of a validation error after the tap. -->
                 <button
-                    @click.prevent="$emit('orderSubmit', { pos_payment_note: pos_payment_note, pos_payment_method: pos_payment_method, pos_received_amount: pos_received_amount });reset()"
-                    data-modal="#receipt"
-                    class="rounded-3xl text-base py-2 px-3 font-medium w-full text-white bg-primary">{{
+                    @click.prevent="confirm"
+                    data-modal="#receipt" :disabled="!canConfirm"
+                    class="pos-confirm rounded-3xl text-base py-2 px-3 font-medium w-full text-white transition"
+                    :class="canConfirm ? 'bg-primary' : 'bg-gray-300 cursor-not-allowed'">{{
                         $t("button.confirm_and_print_receipt") }}</button>
             </div>
         </div>
@@ -201,7 +228,9 @@ import { ref } from "vue";
 export default {
     name: "PaymentComponent",
     props: {
+        // The total as text, for the header - and as a number, for the change.
         total: String,
+        amount: { type: Number, default: 0 },
     },
     data() {
         return {
@@ -221,11 +250,90 @@ export default {
         orderProducts: function () {
             return this.$store.getters['posOrder/orderProducts'];
         },
+        setting: function () {
+            return this.$store.getters['frontendSetting/lists'] || {};
+        },
+        // The cash handed over, as a number; nothing typed is 0.
+        received: function () {
+            const value = parseFloat(this.pos_received_amount);
+            return Number.isFinite(value) && value > 0 ? value : 0;
+        },
+        changeDue: function () {
+            return Math.max(0, Math.round((this.received - (Number(this.amount) || 0)) * 100) / 100);
+        },
+        shortBy: function () {
+            return Math.max(0, Math.round(((Number(this.amount) || 0) - this.received) * 100) / 100);
+        },
+        // Cash: at least the total. Card: its last four digits. Transfer or
+        // other: a reference. The same rules PosOrderRequest applies.
+        canConfirm: function () {
+            if (this.pos_payment_method === posPaymentMethodEnum.CASH) {
+                return this.received > 0 && this.shortBy === 0;
+            }
+            if (this.pos_payment_method === posPaymentMethodEnum.CARD) {
+                return /^\d{4}$/.test(String(this.pos_payment_note || ''));
+            }
+            return String(this.pos_payment_note || '').trim() !== '';
+        },
+        // The exact total, then the notes it rounds up to (100, 500, 1000):
+        // the amounts a customer actually hands over.
+        quickAmounts: function () {
+            const total = Number(this.amount) || 0;
+            if (total <= 0) {
+                return [];
+            }
+            const exact = Math.round(total * 100) / 100;
+            const options = [{ key: 'exact', value: exact, label: this.$t('label.exact_amount') + ' ' + this.money(exact) }];
+            [100, 500, 1000].forEach((note) => {
+                const rounded = Math.ceil(total / note) * note;
+                if (rounded > exact && !options.some((option) => option.value === rounded)) {
+                    options.push({ key: 'note' + note, value: rounded, label: this.money(rounded) });
+                }
+            });
+            return options;
+        },
     },
     mounted() {
         this.$store.dispatch("company/lists").then().catch();
     },
     methods: {
+        money: function (amount) {
+            return appService.currencyFormat(Number(amount) || 0, this.setting.site_digit_after_decimal_point,
+                this.setting.site_default_currency_symbol, this.setting.site_currency_position);
+        },
+        // One of the quick amounts, into the box and the numpad's own value.
+        setReceived: function (value) {
+            this.pos_received_amount = String(value);
+            const input = document.getElementById('cashInput');
+            if (input) {
+                input.value = this.pos_received_amount;
+            }
+            this.focusCash();
+        },
+        focusCash: function () {
+            if (this.pos_payment_method !== posPaymentMethodEnum.CASH) {
+                return;
+            }
+            const input = this.$refs.pos_received_amount;
+            if (input && typeof input.focus === 'function') {
+                input.focus();
+                if (typeof input.select === 'function') {
+                    input.select();
+                }
+            }
+        },
+        // The confirm button and the Enter key.
+        confirm: function () {
+            if (!this.canConfirm) {
+                return;
+            }
+            this.$emit('orderSubmit', {
+                pos_payment_note: this.pos_payment_note,
+                pos_payment_method: this.pos_payment_method,
+                pos_received_amount: this.pos_received_amount,
+            });
+            this.reset();
+        },
         reset: function () {
             this.pos_payment_note = '';
             this.pos_received_amount = null;

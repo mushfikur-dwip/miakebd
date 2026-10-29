@@ -106,6 +106,27 @@
                                 </span>
                             </div>
                         </div>
+                        <!-- Branch access and sign-in, as set on the employee form. -->
+                        <div class="col-12 sm:col-6 !py-1.5">
+                            <div class="db-list-item p-0">
+                                <span class="db-list-item-title w-full sm:w-1/2">
+                                    {{ $t("label.branches") }}
+                                </span>
+                                <span class="db-list-item-text w-full sm:w-1/2">
+                                    {{ employee.outlets && employee.outlets.length ? employee.outlets.map((outlet) => outlet.name).join(", ") : $t("label.all_branches") }}
+                                </span>
+                            </div>
+                        </div>
+                        <div class="col-12 sm:col-6 !py-1.5">
+                            <div class="db-list-item p-0">
+                                <span class="db-list-item-title w-full sm:w-1/2">
+                                    {{ $t("label.login_access") }}
+                                </span>
+                                <span class="db-list-item-text w-full sm:w-1/2">
+                                    {{ employee.can_login === false ? $t("label.sales_tracking_only") : $t("label.can_login") }}
+                                </span>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>

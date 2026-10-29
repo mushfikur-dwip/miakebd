@@ -24,6 +24,10 @@ class EmployeeRequest extends FormRequest
      */
     public function rules()
     {
+        // No password is needed for an employee who exists only to be credited
+        // with till sales ("Sale By") and will never sign in; see can_login.
+        $passwordOptional = $this->route('employee.id') || ($this->has('can_login') && !$this->boolean('can_login'));
+
         return [
             'name'                  => ['required', 'string', 'max:190'],
             'email'                 => [
@@ -33,11 +37,17 @@ class EmployeeRequest extends FormRequest
                 Rule::unique("users", "email")->ignore($this->route('employee.id'))
             ],
             'password'              => [
-                $this->route('employee.id') ? 'nullable' : 'required',
+                $passwordOptional ? 'nullable' : 'required',
                 'string',
                 'min:6'
             ],
-            'password_confirmation' => [$this->route('employee.id') ? 'nullable' : 'required', 'string', 'min:6', 'same:password'],
+            'password_confirmation' => [$passwordOptional ? 'nullable' : 'required', 'string', 'min:6', 'same:password'],
+            // Branch access: the branches this employee may work in. None
+            // means every branch (see App\Support\BranchAccess).
+            'outlet_ids'            => ['nullable', 'array'],
+            'outlet_ids.*'          => ['integer', 'distinct', Rule::exists('outlets', 'id')],
+            // Off: listed in the POS "Sale By" picker, cannot sign in.
+            'can_login'             => ['nullable', 'boolean'],
             'username'              => [
                 'nullable',
                 'max:190',

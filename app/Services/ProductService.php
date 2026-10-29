@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Auth;
 use App\Http\Requests\ProductRequest;
 use App\Http\Requests\PaginateRequest;
+use App\Support\BranchAccess;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 use App\Models\ProductAttributeOption;
 use Picqer\Barcode\BarcodeGeneratorJPG;
@@ -112,10 +113,13 @@ class ProductService
             $orderColumn = $request->get('order_column') ?? 'id';
             $orderType   = $request->get('order_type') ?? 'desc';
 
+            // The till's tiles show the selected branch's stock. A cashier
+            // limited to particular branches never gets the company-wide
+            // figure: with no branch asked for, their first (BranchAccess).
             return Product::with('media')
                 ->withCount('variations')
                 ->withReviewRating()
-                ->withStockQuantity($request->get('outlet_id'))
+                ->withStockQuantity(BranchAccess::current()->outletIdFor($request->get('outlet_id')))
                 ->where(function ($query) use ($requests) {
                     $this->applyFilters($query, $requests);
                 })->orderBy($orderColumn, $orderType)->$method(
@@ -921,7 +925,7 @@ class ProductService
         try {
             return Product::with('media', 'videos', 'category', 'unit', 'taxes')
                 ->with(['seo' => fn($query) => $query->with('media')])
-                ->withStockQuantity($outletId)
+                ->withStockQuantity(BranchAccess::current()->outletIdFor($outletId))
                 ->with(['wishlist' => fn($query) => $query->where('user_id', Auth::check() ? Auth::user()->id : 0)])
                 ->with(['reviews' => fn($query) => $query->with('user', 'media')->take($request->get('review_limit', 3))])
                 ->withReviewRating()

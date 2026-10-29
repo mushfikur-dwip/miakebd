@@ -11,6 +11,7 @@ use App\Models\Outlet;
 use App\Models\User;
 use App\Services\CashLedgerService;
 use App\Services\CashPinService;
+use App\Support\BranchAccess;
 use App\Support\CashException;
 use Carbon\Carbon;
 use Closure;
@@ -266,7 +267,9 @@ class CashCalculationController extends AdminController implements HasMiddleware
 
     private function outletList()
     {
-        return Outlet::where('status', Status::ACTIVE)
+        // Staff assigned to particular branches get those tabs only; the
+        // middleware refuses any other branch named in a request anyway.
+        return BranchAccess::current()->scope(Outlet::where('status', Status::ACTIVE), 'id')
             ->orderBy('id')
             ->get(['id', 'name', 'mfs_enabled'])
             ->map(fn(Outlet $outlet) => [
@@ -276,13 +279,23 @@ class CashCalculationController extends AdminController implements HasMiddleware
             ]);
     }
 
+    /**
+     * With each person's branches (none = every branch), so the "counted by"
+     * picker can offer the current branch's people first.
+     */
     private function employeeList()
     {
         return User::employees()
             ->where('status', Status::ACTIVE)
+            ->worksAt(BranchAccess::current()->ids())
+            ->with('outlets:outlets.id')
             ->orderBy('name')
             ->get(['id', 'name'])
-            ->map(fn(User $user) => ['id' => $user->id, 'name' => $user->name]);
+            ->map(fn(User $user) => [
+                'id'         => $user->id,
+                'name'       => $user->name,
+                'outlet_ids' => $user->outlets->pluck('id')->map(fn($id) => (int) $id)->values()->all(),
+            ]);
     }
 
     private function summaryData(Outlet $outlet, Carbon $date, bool $full): array

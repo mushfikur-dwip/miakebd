@@ -118,6 +118,14 @@ class LoginController extends Controller
 
         $lock->succeeded();
 
+        // An employee kept only to be credited with till sales ("Sale By")
+        // has no sign-in, whatever password was typed. See EmployeeService.
+        if (!$user->can_login) {
+            return new JsonResponse([
+                'errors' => ['validation' => trans('all.message.login_not_allowed')]
+            ], 400);
+        }
+
         // Checked before minting: a token was being written for role-less
         // accounts too, left behind in personal_access_tokens after the 400.
         if (!isset($user->roles[0])) {
@@ -182,6 +190,11 @@ class LoginController extends Controller
 
         if ((int) $user->status === Status::INACTIVE || !isset($user->roles[0])) {
             return new JsonResponse(['errors' => ['validation' => trans('all.message.credentials_invalid')]], 400);
+        }
+
+        // Sign-in withdrawn between the password and the code.
+        if (!$user->can_login) {
+            return new JsonResponse(['errors' => ['validation' => trans('all.message.login_not_allowed')]], 400);
         }
 
         return $this->signedIn($user, $request, $answer['weak_password']);

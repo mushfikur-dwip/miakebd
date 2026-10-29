@@ -44,6 +44,13 @@ class PosOrderRequest extends FormRequest
             'sales_by_id'        => ['nullable', 'integer', function ($attribute, $value, $fail) {
                 if (!User::employees()->where('status', Status::ACTIVE)->whereKey($value)->exists()) {
                     $fail(trans('validation.exists', ['attribute' => 'sale by']));
+                    return;
+                }
+                // Credited at the branch of the sale: someone assigned to other
+                // branches only cannot be (see User::scopeWorksAt).
+                $outletId = (int) $this->input('outlet_id');
+                if ($outletId > 0 && !User::whereKey($value)->worksAt([$outletId])->exists()) {
+                    $fail(trans('all.message.sales_by_not_in_branch'));
                 }
             }],
             'outlet_id'          => ['required', 'numeric', Rule::exists('outlets', 'id')->where('status', Status::ACTIVE)],

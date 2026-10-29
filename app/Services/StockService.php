@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\URL;
 use Illuminate\Pagination\Paginator;
 use App\Http\Requests\PaginateRequest;
 use App\Libraries\QueryExceptionLibrary;
+use App\Support\BranchAccess;
 use App\Support\StockPolicy;
 use Illuminate\Pagination\LengthAwarePaginator;
 
@@ -63,7 +64,9 @@ class StockService
             // Filtering to one branch narrows the breakdown too, otherwise
             // every other branch would read 0 when it is simply filtered out.
             // Filtering to the unassigned pool leaves no branch columns at all.
-            $outletNames = Outlet::orderBy('name')->pluck('name', 'id');
+            // Staff assigned to particular branches get those columns only,
+            // and totals over them only (see quantities()).
+            $outletNames = BranchAccess::current()->scope(Outlet::query(), 'id')->orderBy('name')->pluck('name', 'id');
             if (!blank($outletFilter)) {
                 $outletNames = (int) $outletFilter === 0
                     ? collect()
@@ -210,6 +213,9 @@ class StockService
                     ? $query->whereNull('outlet_id')
                     : $query->where('outlet_id', $outletFilter);
             })
+            // No filter: everything for most staff, their own branches for
+            // staff assigned to some (the unassigned pool stays out too).
+            ->when(blank($outletFilter), fn($query) => BranchAccess::current()->scope($query))
             ->selectRaw('item_type, item_id, outlet_id, SUM(quantity) as quantity')
             ->groupBy('item_type', 'item_id', 'outlet_id')
             ->get()

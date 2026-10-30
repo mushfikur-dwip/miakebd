@@ -1,9 +1,8 @@
 <template>
     <LoadingComponent :props="loading" />
-    <div class="w-full max-w-3xl mx-auto rounded-2xl flex overflow-hidden gap-y-6 bg-white shadow-card mb-24 sm:mb-0">
-        <img :src="APP_URL + '/images/art/auth.webp'" alt="banners"
-            class="w-full hidden sm:block sm:max-w-xs md:max-w-sm flex-shrink-0 object-cover" />
-        <form class="w-full p-6" @submit.prevent="save">
+    <div class="auth-card w-full max-w-3xl mx-auto rounded-2xl flex overflow-hidden gap-y-6 bg-white shadow-card mb-24 sm:mb-0">
+        <AuthArtComponent variant="signin" />
+        <form class="auth-form w-full p-6" @submit.prevent="save">
             <div class="text-center relative mb-8">
                 <router-link :to="{ name: 'auth.forgotPassword' }"
                     class="absolute top-1/2 ltr:left-0 rtl:right-0 -translate-y-1/2">
@@ -45,6 +44,7 @@
 </template>
 
 <script>
+import AuthArtComponent from "./AuthArtComponent.vue";
 
 import LoadingComponent from "../components/LoadingComponent";
 import alertService from "../../../services/alertService";
@@ -52,7 +52,7 @@ import ENV from "../../../config/env";
 
 export default {
     name: "ForgotPasswordVerifyComponent",
-    components: { LoadingComponent },
+    components: { AuthArtComponent, LoadingComponent },
     data() {
         return {
             loading: {

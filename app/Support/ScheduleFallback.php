@@ -68,6 +68,7 @@ class ScheduleFallback
             'llms' => [86400, fn () => Artisan::call('seo:llms')],
             'seo-generate' => [86400, fn () => Artisan::call('seo:generate')],
             'indexnow' => [3600, fn () => Artisan::call('indexnow:submit')],
+            'search-log-prune' => [86400, fn () => Artisan::call('search-log:prune')],
         ];
     }
 

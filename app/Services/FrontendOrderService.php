@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Exception;
+use App\Enums\Ask;
 use App\Enums\Status;
 use App\Models\Order;
 use App\Models\Stock;
@@ -106,6 +107,13 @@ class FrontendOrderService
                 $orderReplace = $oldOrder;
                 if (!blank($oldOrder->get())) {
                     $ids          = $oldOrder->pluck('id');
+
+                    // A draft paid from the wallet whose success page never
+                    // opened still holds the customer's money (the old code
+                    // only committed wallet orders on that page). Give it back
+                    // before the draft goes, with its own ledger line.
+                    $this->refundWalletDebits($ids->all());
+
                     $stock        = Stock::whereIn('model_id', $ids)->where(['model_type' => Order::class, 'status' => Status::INACTIVE]);
                     $stockReplace = $stock;
                     $stock        = $stock->get();
@@ -136,6 +144,13 @@ class FrontendOrderService
                 // storefront listing, so it must never become a paid online order.
                 StorefrontOrderGuard::assertNoPosOnlyProducts(
                     (array) json_decode($request->products)
+                );
+
+                // Deactivated or deleted since the cart was filled? The
+                // storefront stopped showing it at once; checkout must stop
+                // selling it too.
+                StorefrontOrderGuard::assertOnSale(
+                    StorefrontOrderGuard::productIds((array) json_decode($request->products))
                 );
 
                 // Before the price guard: it multiplies price by quantity, so a
@@ -392,6 +407,26 @@ class FrontendOrderService
                         'balance_before'  => $balanceBefore,
                         'balance_after'   => $walletUser->balance,
                     ]);
+
+                    // Paid in full, so it is a placed order NOW - not a draft
+                    // waiting for /payment/successful to commit it. When that
+                    // page never opened the order sat inactive, and the next
+                    // checkout deleted it as an abandoned draft with the money
+                    // already gone. Committed here exactly as a gateway's
+                    // success() does: active, paid, stock rows counting.
+                    $this->order->payment_status = PaymentStatus::PAID;
+                    $this->order->active         = Ask::YES;
+                    $this->order->save();
+
+                    $placed = Stock::where(['model_id' => $this->order->id, 'model_type' => Order::class, 'status' => Status::INACTIVE])->get();
+                    // Queue behind any confirmation of the same products (the
+                    // COD confirmation locks them too), then take the stock.
+                    Product::withTrashed()->whereIn('id', $placed->pluck('product_id')->unique())->lockForUpdate()->get();
+                    Stock::where(['model_id' => $this->order->id, 'model_type' => Order::class, 'status' => Status::INACTIVE])->update(['status' => Status::ACTIVE]);
+                    // Re-checked now that the rows count: refused if they took
+                    // the shelf below zero with the switch on, and one down to
+                    // its last is announced.
+                    app(StockGuard::class)->settle(app(StockGuard::class)->changesOf($placed, 1, false), true);
                 }
             });
             return $this->order;
@@ -399,6 +434,62 @@ class FrontendOrderService
             DB::rollBack();
             Log::info($exception->getMessage());
             throw new Exception(QueryExceptionLibrary::message($exception), 422);
+        }
+    }
+
+    /**
+     * Credit back every wallet debit made for these (about to be discarded)
+     * orders that has not been refunded yet, and record each refund.
+     *
+     * Orders written before wallet checkouts were committed at debit time can
+     * still be sitting inactive with their debit standing; this is where that
+     * money comes back to the customer.
+     */
+    private function refundWalletDebits(array $orderIds): void
+    {
+        $debits = Transaction::whereIn('order_id', $orderIds)
+            ->where('payment_method', 'wallet')
+            ->where('type', 'payment')
+            ->where('sign', '-')
+            ->get();
+
+        if ($debits->isEmpty()) {
+            return;
+        }
+
+        $refunded = Transaction::whereIn('order_id', $orderIds)
+            ->where('type', 'cash_back')
+            ->where('sign', '+')
+            ->pluck('order_id')
+            ->map(fn($id) => (int) $id)
+            ->all();
+
+        $user = User::where('id', Auth::id())->lockForUpdate()->first();
+        if (!$user) {
+            return;
+        }
+
+        foreach ($debits as $debit) {
+            if (in_array((int) $debit->order_id, $refunded, true)) {
+                continue;
+            }
+
+            $balanceBefore = (float) $user->balance;
+            $user->balance = $balanceBefore + (float) $debit->amount;
+            $user->save();
+
+            Transaction::create([
+                'order_id'       => $debit->order_id,
+                'transaction_no' => 'RFD-' . time() . '-' . $debit->order_id,
+                'amount'         => $debit->amount,
+                'payment_method' => 'wallet',
+                'type'           => 'cash_back',
+                'sign'           => '+',
+                'user_id'        => $user->id,
+                'note'           => 'Refund: unfinished wallet order discarded',
+                'balance_before' => $balanceBefore,
+                'balance_after'  => $user->balance,
+            ]);
         }
     }
 

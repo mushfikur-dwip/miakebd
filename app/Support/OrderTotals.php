@@ -77,9 +77,10 @@ class OrderTotals
     {
         $decimals = (int) env('CURRENCY_DECIMAL_POINT', 2);
 
-        $subtotal = 0.0;
-        $tax      = 0.0;
-        $lines    = [];
+        $subtotal   = 0.0;
+        $tax        = 0.0;
+        $lines      = [];
+        $perProduct = [];
 
         foreach ($products as $index => $line) {
             // The line price is the one OrderPriceGuard has just proven, so the
@@ -90,8 +91,14 @@ class OrderTotals
 
             // The product page and side cart stop at this limit, but the cart
             // page never did and the server never checked. 0 means no limit.
+            //
+            // Against the product's running total, not the line: the same
+            // product split over two lines (each variation is its own line)
+            // used to pass a limit of 1 with 1 + 1.
+            $perProduct[(int) $line->product_id] = ($perProduct[(int) $line->product_id] ?? 0) + $quantity;
+
             $limit = (int) ($product?->maximum_purchase_quantity ?? 0);
-            if ($limit > 0 && $quantity > $limit) {
+            if ($limit > 0 && $perProduct[(int) $line->product_id] > $limit) {
                 throw new Exception(trans('all.message.purchase_limit_exceeded', [
                     'max'  => $limit,
                     'name' => $product->name,

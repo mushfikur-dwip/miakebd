@@ -113,19 +113,23 @@
             $seoKeywords    = null;
         } elseif ($isHomepage) {
             // ---- HOMEPAGE ----
-            $seoTitle       = 'Suglow — Buy Authentic Cosmetics & Skincare Online in Bangladesh';
+            // "Korean" and "Rangpur" in the title and description: the two
+            // words the questions people ask an assistant are built from
+            // ("best Korean cosmetics in Rangpur"). The shop is still
+            // nationwide (geo.region below stays BD).
+            $seoTitle       = 'Suglow — Authentic Korean & Imported Cosmetics in Bangladesh';
             $seoSocialTitle = $seoTitle;
-            $seoDescription = "Bangladesh's largest authentic cosmetics store. Imported from Malaysia, Thailand & Indonesia. Cash on delivery nationwide. Call {$suglowPhoneText}. Open 24/7.";
+            $seoDescription = "Authentic Korean & Japanese cosmetics in Bangladesh, two outlets in Rangpur. Imported from South Korea, Japan, Malaysia, Thailand & Indonesia. Cash on delivery.";
             $seoImage       = $brandImage;
             $seoType        = 'website';
             $seoRobots      = 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
             $seoCanonical   = $currentUrl;
-            $seoKeywords    = 'cosmetics bangladesh, skincare bangladesh, buy cosmetics online bd, authentic cosmetics bangladesh, imported cosmetics bd, online cosmetics shop bangladesh, cosmetics home delivery bangladesh, cosmetics dhaka, cosmetics rangpur, original cosmetics bd, malaysia cosmetics bangladesh, thailand cosmetics bd, korean skincare bangladesh, suglow, skin care product bd, cash on delivery cosmetics';
+            $seoKeywords    = 'cosmetics bangladesh, skincare bangladesh, korean cosmetics bangladesh, korean skincare bangladesh, k-beauty bangladesh, korean beauty products bangladesh, korean makeup bangladesh, authentic korean cosmetics bangladesh, best korean skincare shop in bangladesh, best korean cosmetics shop in bangladesh, korean skincare online bangladesh, japanese cosmetics bangladesh, japanese skincare bangladesh, j-beauty bangladesh, korean cosmetics rangpur, korean skincare rangpur, best korean cosmetics shop in rangpur, cosmetics shop rangpur, best cosmetics shop in rangpur, authentic cosmetics rangpur, buy cosmetics online bd, authentic cosmetics bangladesh, imported cosmetics bd, online cosmetics shop bangladesh, cosmetics home delivery bangladesh, cosmetics dhaka, cosmetics rangpur, original cosmetics bd, malaysia cosmetics bangladesh, thailand cosmetics bd, suglow, skin care product bd, cash on delivery cosmetics';
         } else {
             // ---- EVERY OTHER PAGE ----
             $seoTitle       = $companyName . ' — Authentic Cosmetics & Skincare in Bangladesh';
             $seoSocialTitle = $seoTitle;
-            $seoDescription = "Shop authentic cosmetics & skincare at Suglow. Imported from Malaysia, Thailand & Indonesia. Cash on delivery across Bangladesh. Call {$suglowPhoneText}.";
+            $seoDescription = "Shop authentic cosmetics & skincare at Suglow. Imported from South Korea, Japan, Malaysia, Thailand & Indonesia. Cash on delivery across Bangladesh. Call {$suglowPhoneText}.";
             $seoImage       = $brandImage;
             $seoType        = 'website';
             $seoRobots      = 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
@@ -697,6 +701,59 @@
                 @include('partials.collection-seo', ['content' => $category['content'] ?? null])
                 <p><a href="{{ $siteUrl }}/product">All products</a> ·
                    Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
+            @elseif (!empty($storesPage))
+                {{-- The Rangpur store page (App\Support\StoresPage): both
+                     outlets, the Korean brands in stock and the questions, as
+                     real HTML for crawlers and assistants. --}}
+                <p><a href="{{ $siteUrl }}/">Home</a> › Stores in Rangpur</p>
+                <h1>{{ $storesPage['heading'] }}</h1>
+                @foreach ($storesPage['intro'] as $storesParagraph)
+                    <p>{{ $storesParagraph }}</p>
+                @endforeach
+                @foreach ($storesPage['stores'] as $storeItem)
+                    <h2 id="{{ $storeItem['id'] }}">{{ $storeItem['name'] }}</h2>
+                    <p>{{ $storeItem['street'] }}, {{ $storeItem['locality'] }} {{ $storeItem['postal_code'] }}, Bangladesh<br>
+                       {{ $storeItem['landmark'] }}<br>
+                       Phone: <a href="tel:{{ $storeItem['phone'] }}">{{ $storeItem['phone_text'] }}</a> ·
+                       <a href="{{ $storeItem['maps_url'] }}">Open in Google Maps</a></p>
+                @endforeach
+                @if (!empty($storesPage['brands']))
+                    <h2>{{ $storesPage['brands_heading'] }}</h2>
+                    <ul>
+                        @foreach ($storesPage['brands'] as $storeBrand)
+                            <li><a href="{{ $storeBrand['url'] }}">{{ $storeBrand['name'] }}</a> ({{ $storeBrand['count'] }})</li>
+                        @endforeach
+                    </ul>
+                @endif
+                @if (!empty($storesPage['korean_url']))
+                    <p><a href="{{ $storesPage['korean_url'] }}">Every Korean skincare and cosmetics product at Suglow, with current prices</a></p>
+                @endif
+                @if (!empty($storesPage['japanese_brands']))
+                    <h2>{{ $storesPage['japanese_heading'] }}</h2>
+                    <ul>
+                        @foreach ($storesPage['japanese_brands'] as $storeJapaneseBrand)
+                            <li><a href="{{ $storeJapaneseBrand['url'] }}">{{ $storeJapaneseBrand['name'] }}</a> ({{ $storeJapaneseBrand['count'] }})</li>
+                        @endforeach
+                    </ul>
+                @endif
+                @if (!empty($storesPage['japanese_url']))
+                    <p><a href="{{ $storesPage['japanese_url'] }}">Every Japanese skincare and cosmetics product at Suglow, with current prices</a></p>
+                @endif
+                @if (!empty($storesPage['categories']))
+                    <h2>What you will find in store</h2>
+                    <ul>
+                        @foreach ($storesPage['categories'] as $storeCategory)
+                            <li><a href="{{ $storeCategory['url'] }}">{{ $storeCategory['name'] }}</a></li>
+                        @endforeach
+                    </ul>
+                @endif
+                <h2>Frequently asked questions</h2>
+                @foreach ($storesPage['faqs'] as $storeFaq)
+                    <h3>{{ $storeFaq['question'] }}</h3>
+                    <p>{{ $storeFaq['answer'] }}</p>
+                @endforeach
+                <p><a href="{{ $siteUrl }}/product">Shop online</a> ·
+                   Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
             @elseif (!empty($cmsPage))
                 {{-- About / Support / Legal as written in the page editor. Raw
                      on purpose: admin-authored, the same trust level as the
@@ -724,16 +781,42 @@
                 <p>Available at Suglow with cash on delivery across Bangladesh.
                    Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
             @else
-                <h1>Suglow — Authentic Cosmetics &amp; Skincare in Bangladesh</h1>
+                <h1>Suglow — Authentic Korean &amp; Imported Cosmetics in Bangladesh</h1>
                 <p>
                     Suglow is one of Bangladesh's largest authentic cosmetics and skincare retailers.
                     We import our products directly from South Korea, Japan, Malaysia, Thailand and
                     Indonesia, and operate our own warehouse in Kuala Lumpur. Orders are delivered
-                    nationwide across Bangladesh with cash on delivery available.
+                    nationwide across Bangladesh with cash on delivery available, and shoppers in
+                    Rangpur can buy in person at <a href="{{ $siteUrl }}/stores">our two Rangpur outlets</a>.
                 </p>
 
                 <h2>Product categories</h2>
                 @include('partials.category-links')
+
+                {{-- The Korean and Japanese ranges: each page (once published)
+                     and its brand pages, so "Korean cosmetics", "K-beauty",
+                     "Japanese skincare" and "Rangpur" meet on the homepage a
+                     crawler reads. See App\Support\BrandOrigins. --}}
+                @foreach (\App\Support\BrandOrigins::pages() as $homeOriginSlug => $homeOrigin)
+                    @php($homeOriginBrands = \App\Support\Stores::originBrands($homeOrigin['code'], 12))
+                    @php($homeOriginPublished = \App\Support\CollectionMetaResolver::isPublished(\App\Support\CollectionMetaResolver::ORIGIN, $homeOriginSlug))
+                    @if ($homeOriginPublished || !empty($homeOriginBrands))
+                        <h2>{{ $homeOrigin['adjective'] }} skincare and cosmetics ({{ $homeOrigin['short'] }}) at Suglow</h2>
+                        @if ($homeOriginPublished)
+                            <p><a href="{{ $siteUrl }}/{{ $homeOriginSlug }}">Every {{ $homeOrigin['adjective'] }} skincare and cosmetics product at Suglow, with current prices</a>
+                               — imported directly from {{ $homeOrigin['country'] }}, in stock at our Rangpur outlets and delivered anywhere in Bangladesh.</p>
+                        @else
+                            <p>{{ $homeOrigin['adjective'] }} skincare and cosmetics imported directly from {{ $homeOrigin['country'] }}, in stock at our Rangpur outlets and delivered anywhere in Bangladesh.</p>
+                        @endif
+                        @if (!empty($homeOriginBrands))
+                            <ul>
+                                @foreach ($homeOriginBrands as $homeOriginBrand)
+                                    <li><a href="{{ $homeOriginBrand['url'] }}">{{ $homeOriginBrand['name'] }}</a> ({{ $homeOriginBrand['count'] }})</li>
+                                @endforeach
+                            </ul>
+                        @endif
+                    @endif
+                @endforeach
 
                 @php($fallbackBrands = \App\Support\BrandMetaResolver::all())
                 @if (!empty($fallbackBrands))
@@ -745,30 +828,20 @@
                     </ul>
                 @endif
 
+                {{-- The same questions and answers the FAQPage markup carries,
+                     from the one list in SiteSchema, word for word. --}}
                 <h2>Frequently asked questions</h2>
-                <h3>Where does Suglow import its cosmetics from?</h3>
-                <p>Suglow imports cosmetics and skincare products directly from South Korea, Japan,
-                   Malaysia, Thailand and Indonesia, operating its own warehouse in Kuala Lumpur.</p>
-
-                <h3>Does Suglow deliver across all of Bangladesh?</h3>
-                <p>Yes. Suglow delivers nationwide across Bangladesh, including Dhaka, Chittagong,
-                   Rangpur, Sylhet, Khulna, Rajshahi and Barisal.</p>
-
-                <h3>Does Suglow have physical stores?</h3>
-                <p>Yes, two outlets in Rangpur City: Shop No. 52, Level 1, RAMC Shopping Complex, and
-                   one at Prime Medical College Gate on Badarganj Road.</p>
-
-                <h3>Is cash on delivery available at Suglow?</h3>
-                <p>Yes. Suglow accepts cash on delivery on orders across Bangladesh. Online payment is
-                   also accepted.</p>
-
-                <h3>How do I contact Suglow?</h3>
-                <p>Customer service is available 24/7 on
-                   <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a>, in Bengali and English.</p>
+                @foreach (\App\Support\SiteSchema::homepageFaqs() as $homeFaq)
+                    <h3>{{ $homeFaq['question'] }}</h3>
+                    <p>{{ $homeFaq['answer'] }}</p>
+                @endforeach
 
                 <h2>Our outlets in Rangpur</h2>
-                <p>Shop No. 52, Level 1, RAMC Shopping Complex, Rangpur City</p>
-                <p>Prime Medical College Gate, Badarganj Road, Rangpur City</p>
+                @foreach (\App\Support\Stores::all() as $homeStore)
+                    <p><strong>{{ $homeStore['short'] }}:</strong> {{ $homeStore['street'] }}, {{ $homeStore['locality'] }} {{ $homeStore['postal_code'] }}
+                       — <a href="{{ $homeStore['maps_url'] }}">map</a></p>
+                @endforeach
+                <p><a href="{{ $siteUrl }}/stores">Our Rangpur stores: addresses, directions and the Korean brands in stock</a></p>
             @endif
 
         </div>

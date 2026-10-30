@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\SmsAudience;
 use App\Enums\SmsCampaignStatus;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -15,6 +16,9 @@ class SmsCampaignResource extends JsonResource
             'id'           => $this->id,
             'title'        => $this->title,
             'message'      => $this->message,
+            // Null here is a campaign sent before this column existed, not one
+            // that is somehow aimed at zero customers.
+            'audience'     => $this->audience ?? SmsAudience::ALL,
             'status'       => $this->status,
             'total_count'  => $this->total_count,
             'sent_count'   => $this->sent_count,

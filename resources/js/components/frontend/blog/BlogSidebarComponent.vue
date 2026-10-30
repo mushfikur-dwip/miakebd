@@ -22,7 +22,7 @@
                     <router-link :to="{ name: 'frontend.blog.category', params: { slug: category.slug } }"
                         class="group flex items-center justify-between py-3 text-sm text-paragraph transition-colors hover:text-primary">
                         <span class="flex items-center gap-2">
-                            <i class="lab lab-line-arrow-right text-xs text-primary rtl:rotate-180"></i>
+                            <i class="lab lab-line-chevron-right text-xs text-primary rtl:rotate-180"></i>
                             {{ category.name }}
                         </span>
                         <span class="rounded-full bg-primary-slate px-2 py-0.5 text-xs font-semibold text-primary">

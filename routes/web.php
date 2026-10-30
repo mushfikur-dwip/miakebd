@@ -111,6 +111,16 @@ Route::get('/concern/{slug}', [RootController::class, 'collectionConcern'])
     ->where('slug', '[A-Za-z0-9\-_.]+')
     ->name('collection.concern');
 
+// Origin landing pages ("korean skincare price in bangladesh", "korean
+// cosmetics rangpur"): /korean-skincare and /japanese-skincare, from
+// products.seo_origin. Top-level addresses, constrained to the slugs
+// App\Support\BrandOrigins publishes, so nothing else is swallowed before the
+// fallback. See CollectionMetaResolver::ORIGIN.
+Route::get('/{originPage}', [RootController::class, 'collectionOrigin'])
+    ->middleware(['installed'])
+    ->where('originPage', implode('|', array_map('preg_quote', array_keys(\App\Support\BrandOrigins::pages()))))
+    ->name('collection.origin');
+
 Route::get('/offers', [RootController::class, 'offers'])
     ->middleware(['installed'])
     ->name('offers');
@@ -130,6 +140,12 @@ Route::get('/flash-sale', [RootController::class, 'flashSale'])
 Route::get('/most-popular', [RootController::class, 'mostPopular'])
     ->middleware(['installed'])
     ->name('most-popular');
+// The Rangpur store page ("cosmetics shop in Rangpur"): both outlets with
+// address, map and phone, the Korean brands in stock, and the questions.
+// See App\Support\StoresPage.
+Route::get('/stores', [RootController::class, 'stores'])
+    ->middleware(['installed'])
+    ->name('stores');
 // Not named 'login': the API's unauthenticated redirect already uses that name.
 Route::get('/login', [RootController::class, 'login'])
     ->middleware(['installed'])

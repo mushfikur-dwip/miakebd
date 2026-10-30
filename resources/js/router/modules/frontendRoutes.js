@@ -28,6 +28,7 @@ const  CheckoutPaymentComponent = () => import("../../components/frontend/checko
 const  PaymentHeaderComponent = () => import("../../components/frontend/checkout/payment/HeaderComponent");
 const  ProductReviewComponent = () => import("../../components/frontend/account/review/ProductReviewComponent");
 const  MostPopularProductComponent = () => import("../../components/frontend/product/MostPopularProductComponent.vue");
+const  StoresComponent = () => import("../../components/frontend/stores/StoresComponent");
 const  BlogComponent = () => import("../../components/frontend/blog/BlogComponent");
 const  BlogDetailsComponent = () => import("../../components/frontend/blog/BlogDetailsComponent");
 const  BlogCategoryComponent = () => import("../../components/frontend/blog/BlogCategoryComponent");
@@ -132,6 +133,31 @@ export default [
         },
     },
     {
+        // Origin landing pages ("korean skincare price in bangladesh", "korean
+        // cosmetics rangpur"): the listing filters on the country seo:generate
+        // derived from each product's name or brand; the server renders the
+        // page's own title, questions and structured data. The slugs are the
+        // ones App\Support\BrandOrigins publishes.
+        path: "/korean-skincare",
+        component: ProductComponent,
+        name: "frontend.origin.korean-skincare",
+        meta: {
+            isFrontend: true,
+            auth: false,
+            originSlug: "korean-skincare",
+        },
+    },
+    {
+        path: "/japanese-skincare",
+        component: ProductComponent,
+        name: "frontend.origin.japanese-skincare",
+        meta: {
+            isFrontend: true,
+            auth: false,
+            originSlug: "japanese-skincare",
+        },
+    },
+    {
         path: "/product/:slug",
         component: ProductDetailsComponent,
         name: "frontend.product.details",
@@ -221,6 +247,18 @@ export default [
         path: "/most-popular",
         component: MostPopularProductComponent,
         name: "frontend.mostPopular.products",
+        meta: {
+            isFrontend: true,
+            auth: false,
+        },
+    },
+    {
+        // The Rangpur store page ("cosmetics shop in Rangpur"): both outlets,
+        // map links and the Korean brands in stock. The server renders the
+        // same page for crawlers (RootController::stores).
+        path: "/stores",
+        component: StoresComponent,
+        name: "frontend.stores",
         meta: {
             isFrontend: true,
             auth: false,

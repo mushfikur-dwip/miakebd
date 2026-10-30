@@ -1,15 +1,10 @@
 <template>
     <LoadingComponent :props="loading" />
     <div
-        class="w-full max-w-3xl mx-auto rounded-2xl flex overflow-hidden gap-y-6 bg-white shadow-card mb-24 !sm:mb-0"
+        class="auth-card w-full max-w-3xl mx-auto rounded-2xl flex overflow-hidden gap-y-6 bg-white shadow-card mb-24 !sm:mb-0"
     >
-        <img
-            :src="APP_URL + '/images/art/auth.webp'"
-            alt="banners"
-            class="w-full hidden sm:block sm:max-w-xs md:max-w-sm flex-shrink-0 object-cover"
-            loading="lazy"
-        />
-        <form class="w-full p-6" @submit.prevent="signup">
+        <AuthArtComponent variant="signup" />
+        <form class="auth-form w-full p-6" @submit.prevent="signup">
             <div class="text-center mb-8">
                 <h3 class="capitalize text-2xl mb-2 font-bold text-primary">
                     {{ $t("label.sign_up") }}
@@ -131,6 +126,7 @@
 </template>
 
 <script>
+import AuthArtComponent from "./AuthArtComponent.vue";
 import LoadingComponent from "../components/LoadingComponent";
 import appService from "../../../services/appService";
 import ENV from "../../../config/env";
@@ -140,7 +136,7 @@ import router from "../../../router";
 import PolicyAgreeComponent from "../components/PolicyAgreeComponent.vue";
 export default {
     name: "LoginComponent",
-    components: { LoadingComponent, PolicyAgreeComponent },
+    components: { AuthArtComponent, LoadingComponent, PolicyAgreeComponent },
     data() {
         return {
             loading: {

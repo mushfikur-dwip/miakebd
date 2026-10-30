@@ -132,15 +132,52 @@ class ProductSaveValidationTest extends TestCase
         $this->assertSame('195.250000', Product::findOrFail($id)->selling_price);
     }
 
-    public function test_a_deleted_products_sku_is_reported_as_a_field_error_before_the_unique_index_fails(): void
+    /**
+     * A deleted product's barcode can be used again (owner, 2026-10-24: "product
+     * with barcode was saved, then I deleted it, then can not save again").
+     * The deleted row keeps existing, with its SKU moved aside.
+     */
+    public function test_a_deleted_products_sku_can_be_used_again(): void
     {
-        $id = $this->save()->assertSuccessful()->json('data.id');
-        Product::findOrFail($id)->delete();
+        $sku = $this->validForm['sku'];
+        $deletedId = $this->save()->assertSuccessful()->json('data.id');
+        Product::findOrFail($deletedId)->delete();
+
+        $newId = $this->save()->assertSuccessful()->json('data.id');
+
+        $this->assertNotSame($deletedId, $newId);
+        $this->assertSame((string) $sku, (string) Product::findOrFail($newId)->sku);
+        $deleted = Product::withTrashed()->findOrFail($deletedId);
+        $this->assertTrue($deleted->trashed());
+        $this->assertSame($sku . '-deleted-' . $deletedId, $deleted->sku);
+        $this->assertSame(2, Product::withTrashed()->count());
+    }
+
+    public function test_an_edit_can_take_a_deleted_products_sku_but_never_a_live_ones(): void
+    {
+        $deletedId = $this->save()->assertSuccessful()->json('data.id');
+        Product::findOrFail($deletedId)->delete();
+        $liveId = $this->save(['name' => 'Live Face Wash', 'sku' => '90000000000000000002'])->assertSuccessful()->json('data.id');
+        $otherId = $this->save(['name' => 'Other Face Wash', 'sku' => '90000000000000000003'])->assertSuccessful()->json('data.id');
+
+        // Taking the deleted product's barcode works...
+        $this->putJson('/api/admin/product/' . $otherId, array_replace($this->validForm, ['name' => 'Other Face Wash']))
+            ->assertSuccessful();
+        $this->assertSame((string) $this->validForm['sku'], (string) Product::findOrFail($otherId)->sku);
+
+        // ...a live product's barcode is still refused.
+        $this->putJson('/api/admin/product/' . $otherId, array_replace($this->validForm, ['name' => 'Other Face Wash', 'sku' => '90000000000000000002']))
+            ->assertUnprocessable()->assertJsonValidationErrors('sku');
+        $this->assertSame('90000000000000000002', (string) Product::findOrFail($liveId)->sku);
+    }
+
+    public function test_a_live_products_sku_is_still_refused(): void
+    {
+        $this->save()->assertSuccessful();
 
         $this->save(['name' => 'Different Face Wash'])
             ->assertUnprocessable()->assertJsonValidationErrors('sku');
 
-        $this->assertSame(0, Product::count());
         $this->assertSame(1, Product::withTrashed()->count());
     }
 

@@ -15,6 +15,10 @@ export async function loadVueComponent(url) {
     vm.runInNewContext(code, {
         module,
         exports: module.exports,
+        // Browser globals a method may build a request from.
+        FormData: globalThis.FormData,
+        File: globalThis.File,
+        URL: globalThis.URL,
         require(path) {
             if (path.endsWith('/quantityControl')) return quantityControls;
             if (path.endsWith('/alertService')) return { error() {} };

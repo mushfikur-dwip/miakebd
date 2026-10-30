@@ -73,26 +73,30 @@ export default {
     data() {
         return {
             showAll: false,
+            // Each opens a listing that really filters: the product listing
+            // reads ?sort= (newest / price / rating) and nothing else, so the
+            // old ?sort=best-selling and ?discount=true showed the plain
+            // catalogue. Best sellers and offers have pages of their own.
             quickActions: [
-                { 
-                    name: 'Best Selling', 
-                    icon: 'lab-line-star text-yellow-500', 
-                    route: { name: 'frontend.product', query: { sort: 'best-selling' } } 
+                {
+                    name: 'Best Selling',
+                    icon: 'lab-line-star text-yellow-500',
+                    route: { name: 'frontend.mostPopular.products' }
                 },
-                { 
-                    name: 'New Arrivals', 
-                    icon: 'lab-line-sparkles text-green-500', 
-                    route: { name: 'frontend.product', query: { sort: 'new' } } 
+                {
+                    name: 'New Arrivals',
+                    icon: 'lab-line-sparkles text-green-500',
+                    route: { name: 'frontend.product', query: { sort: 'newest' } }
                 },
-                { 
-                    name: 'My Wishlist', 
-                    icon: 'lab-line-heart text-red-500', 
-                    route: { name: 'frontend.wishlist' } 
+                {
+                    name: 'My Wishlist',
+                    icon: 'lab-line-heart text-red-500',
+                    route: { name: 'frontend.wishlist' }
                 },
-                { 
-                    name: 'Special Offers', 
-                    icon: 'lab-line-tag text-blue-500', 
-                    route: { name: 'frontend.product', query: { discount: 'true' } } 
+                {
+                    name: 'Special Offers',
+                    icon: 'lab-line-tag text-blue-500',
+                    route: { name: 'frontend.offers' }
                 }
             ]
         };

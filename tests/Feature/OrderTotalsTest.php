@@ -268,6 +268,20 @@ class OrderTotalsTest extends TestCase
         $this->assertSame(0, Order::count());
     }
 
+    /**
+     * The limit was checked per request line, so two lines of the same product
+     * at quantity 1 each slipped past a limit of 1. The lines are added up
+     * per product first.
+     */
+    public function test_the_purchase_limit_applies_to_the_product_not_to_each_line(): void
+    {
+        $this->product->update(['maximum_purchase_quantity' => 3]);
+
+        $this->order(['subtotal' => 2000, 'total' => 2095], [$this->line(), $this->line()])
+            ->assertStatus(422)
+            ->assertJsonPath('message', trans('all.message.purchase_limit_exceeded', ['max' => 3, 'name' => 'Serum']));
+    }
+
     public function test_a_line_at_the_purchase_limit_goes_through(): void
     {
         $this->product->update(['maximum_purchase_quantity' => 2]);

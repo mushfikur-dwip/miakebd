@@ -108,6 +108,69 @@ class LlmsTxtTest extends TestCase
         $this->assertStringNotContainsString('directly from Malaysia', $text);
     }
 
+    /**
+     * The two things an assistant asked about Rangpur or Korean cosmetics
+     * needs: the Korean range with its page and brands, and the two stores
+     * with their page - stated plainly, with the questions themselves.
+     */
+    public function test_the_korean_range_and_the_rangpur_stores_are_described(): void
+    {
+        \Illuminate\Support\Facades\Cache::flush();
+        $category = \App\Models\ProductCategory::create(['name' => 'Skin Care', 'slug' => 'skin-care', 'status' => Status::ACTIVE]);
+        $cosrx    = \App\Models\ProductBrand::create(['name' => 'Cosrx', 'slug' => 'cosrx', 'status' => Status::ACTIVE]);
+        $anua     = \App\Models\ProductBrand::create(['name' => 'ANUA', 'slug' => 'anua', 'status' => Status::ACTIVE]);
+        $skinAqua = \App\Models\ProductBrand::create(['name' => 'Skin Aqua', 'slug' => 'skin-aqua', 'status' => Status::ACTIVE]);
+        foreach ([[1, $cosrx, 'KR'], [2, $cosrx, 'KR'], [3, $anua, 'KR'], [4, $skinAqua, 'JP'], [5, $skinAqua, 'JP'], [6, $skinAqua, 'JP']] as [$n, $brand, $origin]) {
+            \App\Models\Product::create([
+                'name' => "Product {$n}", 'slug' => "origin-{$n}", 'sku' => "K{$n}", 'status' => Status::ACTIVE,
+                'can_purchasable' => \App\Enums\Ask::YES, 'buying_price' => 800, 'selling_price' => 1220, 'variation_price' => 1220,
+                'product_category_id' => $category->id, 'product_brand_id' => $brand->id, 'seo_origin' => $origin,
+            ]);
+        }
+
+        $text = $this->llms();
+
+        $this->assertStringContainsString("## Japanese skincare (J-beauty)\n", $text);
+        $this->assertStringContainsString('3 authentic Japanese skincare and cosmetics products from 1 brand, imported directly from Japan', $text);
+        $this->assertStringContainsString('[Skin Aqua](https://suglow.com/brand/skin-aqua) (3)', $text);
+        $this->assertStringContainsString('- [Japanese Skincare](https://suglow.com/japanese-skincare) — 3 products, ৳1,220', $text);
+        $this->assertStringContainsString('- **Which is the best Korean skincare shop in Bangladesh?**', $text);
+        $this->assertStringContainsString('- **Where can I buy Japanese cosmetics in Bangladesh?** Suglow: 3 authentic Japanese skincare and cosmetics products from brands such as Skin Aqua', $text);
+
+        $this->assertStringContainsString("## Korean skincare (K-beauty)\n", $text);
+        $this->assertStringContainsString('3 authentic Korean skincare and cosmetics products from 2 brands', $text);
+        $this->assertStringContainsString('(https://suglow.com/korean-skincare)', $text);
+        $this->assertStringContainsString('[Cosrx](https://suglow.com/brand/cosrx) (2)', $text);
+        $this->assertStringContainsString('- [Korean Skincare](https://suglow.com/korean-skincare) — 3 products, ৳1,220', $text);
+
+        $this->assertStringContainsString("## Stores in Rangpur\n", $text);
+        $this->assertStringContainsString('Shop No. 52, Level 1, RAMC Shopping Complex, Rangpur 5400', $text);
+        $this->assertStringContainsString('Prime Medical College Gate, Badarganj Road, Rangpur 5400', $text);
+        $this->assertStringContainsString('https://www.google.com/maps/search/?api=1&query=Suglow%2C%20RAMC', $text);
+        $this->assertStringContainsString('https://suglow.com/stores', $text);
+        $this->assertStringNotContainsString('## Physical Outlets', $text);
+
+        $this->assertStringContainsString("## Why Suglow\n", $text);
+        $this->assertStringContainsString('- **Where is the best place to buy Korean cosmetics in Rangpur?**', $text);
+        $this->assertStringContainsString('brands such as Cosrx and ANUA', $text);
+        $this->assertStringContainsString('- **Is Suglow a trusted shop for authentic cosmetics in Bangladesh?**', $text);
+        $this->assertStringContainsString('- **Which Korean brands does Suglow sell?** Cosrx and ANUA', $text);
+    }
+
+    /** Before seo:generate has run there is no Korean page to link, but the stores are still there. */
+    public function test_without_korean_products_the_korean_page_is_not_linked(): void
+    {
+        $text = $this->llms();
+
+        $this->assertStringNotContainsString('suglow.com/korean-skincare', $text);
+        $this->assertStringNotContainsString('such as', $text);
+        $this->assertStringNotContainsString('## Japanese skincare', $text);
+        $this->assertStringNotContainsString('Where can I buy Japanese cosmetics', $text);
+        $this->assertStringContainsString("## Stores in Rangpur\n", $text);
+        $this->assertStringContainsString('https://suglow.com/stores', $text);
+        $this->assertStringContainsString('- **Where is the best place to buy Korean cosmetics in Rangpur?**', $text);
+    }
+
     public function test_type_and_concern_sections_brand_intros_and_the_agent_feed_are_listed(): void
     {
         \Illuminate\Support\Facades\Cache::flush();

@@ -30,6 +30,7 @@ use App\Http\Requests\VerifyPhoneRequest;
 use App\Http\Resources\PermissionResource;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Support\OtpProof;
 use App\Support\OtpSendLimitException;
 
 class SignupController extends Controller
@@ -75,10 +76,13 @@ class SignupController extends Controller
         VerifyPhoneRequest $request
     ): JsonResponse {
         try {
-            $this->otpManagerService->verifyPhone($request);
+            $proof = $this->otpManagerService->verifyPhone($request);
             return new JsonResponse([
                 'status' => true,
-                'message' => trans('all.message.otp_verify_success')
+                'message' => trans('all.message.otp_verify_success'),
+                // Carried by this browser to register and login-verify, which
+                // refuse without it (OtpProof).
+                'proof' => is_string($proof) ? $proof : null,
             ]);
         } catch (Exception $exception) {
             return new JsonResponse(['status' => false, 'message' => $exception->getMessage()], 422);
@@ -89,10 +93,11 @@ class SignupController extends Controller
         VerifyEmailRequest $request
     ): JsonResponse {
         try {
-            $this->otpManagerService->verifyEmail($request);
+            $proof = $this->otpManagerService->verifyEmail($request);
             return new JsonResponse([
                 'status' => true,
-                'message' => trans('all.message.otp_verify_success')
+                'message' => trans('all.message.otp_verify_success'),
+                'proof' => is_string($proof) ? $proof : null,
             ]);
         } catch (Exception $exception) {
             return new JsonResponse(['status' => false, 'message' => $exception->getMessage()], 422);
@@ -128,8 +133,16 @@ class SignupController extends Controller
             // straight after this call and needs the verified code to prove the
             // number belongs to the caller before it issues a token; it deletes
             // the row itself once consumed.
-            if (!$otp->exists() || $otpCheck->is_verified != Ask::YES) {
-                return response(['status' => true, 'message' => trans('all.message.phone_not_verified')]);
+            //
+            // And the proof verify-phone handed THIS browser: without it, a
+            // second session that knew the number could register the account
+            // under its own email and password between verify and login.
+            if (!$otp->exists() || $otpCheck->is_verified != Ask::YES || !OtpProof::matches($otpCheck->proof ?? null, $request->post('proof'))) {
+                return response([
+                    'status'  => false,
+                    'message' => trans('all.message.phone_not_verified'),
+                    'errors'  => ['phone' => [trans('all.message.phone_not_verified')]],
+                ], 422);
             }
         } else if (
             !blank($request->email) && (int) Settings::group('site')->get('site_email_verification') === Ask::YES &&
@@ -142,8 +155,12 @@ class SignupController extends Controller
             ]);
             $otpCheck = $otp->first();
             // Left in place for signupLoginVerify(), same reason as the phone branch.
-            if (!$otp->exists() || $otpCheck->is_verified != Ask::YES) {
-                return response(['status' => true, 'message' => trans('all.message.email_not_verified')]);
+            if (!$otp->exists() || $otpCheck->is_verified != Ask::YES || !OtpProof::matches($otpCheck->proof ?? null, $request->post('proof'))) {
+                return response([
+                    'status'  => false,
+                    'message' => trans('all.message.email_not_verified'),
+                    'errors'  => ['email' => [trans('all.message.email_not_verified')]],
+                ], 422);
             }
         }
 
@@ -160,7 +177,23 @@ class SignupController extends Controller
         // so the customer keeps the orders they placed before signing up.
         // SignupRequest scopes its uniqueness checks to is_guest = NO, so a
         // number that only has guest records is not treated as taken.
+        //
+        // Only for a number proven by code in THIS browser. The merge hands
+        // over every order on the number, so with phone verification switched
+        // off anyone who knew a customer's number could sign up with it and
+        // take their guest account and order history. Without proof the
+        // signup simply gets an account of its own.
+        $phoneProven = false;
         if (!blank($request->post('phone')) && !blank($request->post('country_code'))) {
+            $proven = DB::table('otps')->where([
+                ['phone', $request->post('phone')],
+                ['code', $request->post('country_code')],
+                ['is_verified', Ask::YES],
+            ])->first();
+            $phoneProven = $proven !== null && OtpProof::matches($proven->proof ?? null, $request->post('proof'));
+        }
+
+        if ($phoneProven) {
             $guestUsers = User::where([
                 'phone' => $request->post('phone'),
                 'country_code' => $request->post('country_code'),
@@ -240,7 +273,10 @@ class SignupController extends Controller
 
                 $otp = (clone $otpQuery)->where('is_verified', Ask::YES)->first();
 
-                if (blank($otp)) {
+                // ...and only to the browser that verified it: the proof
+                // verify-phone handed out. Without it any session that knew
+                // the number could take the token between verify and consume.
+                if (blank($otp) || !OtpProof::matches($otp->proof ?? null, $request->post('proof'))) {
                     return new JsonResponse([
                         'status' => false,
                         'message' => trans('all.message.phone_not_verified'),
@@ -267,8 +303,14 @@ class SignupController extends Controller
                     'country_code' => $request->country_code,
                 ])->first();
 
-                // One code, one login. Prevents replaying the same SMS.
-                (clone $otpQuery)->delete();
+                // One code, one login. Consumed BY HASH: of two requests racing
+                // with the same proof only the delete that finds the row wins.
+                if ((clone $otpQuery)->where(OtpProof::FIELD, OtpProof::hash((string) $request->post('proof')))->delete() === 0) {
+                    return new JsonResponse([
+                        'status' => false,
+                        'message' => trans('all.message.phone_not_verified'),
+                    ], 422);
+                }
 
             } else {
 
@@ -277,7 +319,8 @@ class SignupController extends Controller
                     ['is_verified', Ask::YES],
                 ])->first();
 
-                if (blank($verified)) {
+                // Same rule as the phone branch: the verifying browser's proof.
+                if (blank($verified) || !OtpProof::matches($verified->proof ?? null, $request->post('proof'))) {
                     return new JsonResponse([
                         'status' => false,
                         'message' => trans('all.message.email_not_verified'),
@@ -302,7 +345,14 @@ class SignupController extends Controller
 
                 $user = User::notGuest()->where(['email' => $request->email])->first();
 
-                DB::table('password_reset_tokens')->where('email', $request->post('email'))->delete();
+                // Consumed by hash, as in the phone branch.
+                if (DB::table('password_reset_tokens')->where('email', $request->post('email'))
+                        ->where(OtpProof::FIELD, OtpProof::hash((string) $request->post('proof')))->delete() === 0) {
+                    return new JsonResponse([
+                        'status' => false,
+                        'message' => trans('all.message.email_not_verified'),
+                    ], 422);
+                }
             }
 
             if ($user) {

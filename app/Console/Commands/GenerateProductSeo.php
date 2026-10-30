@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\ProductBrand;
 use App\Models\ProductSeo;
 use App\Support\BrandMetaResolver;
+use App\Support\BrandOrigins;
 use App\Support\CategoryMetaResolver;
 use App\Support\CollectionMetaResolver;
 use App\Support\ProductMetaResolver;
@@ -19,7 +20,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Writes SEO text for every storefront product nobody wrote any for, and the
- * two derived columns (type, concerns) for every storefront product.
+ * three derived columns (type, concerns, origin) for every storefront product.
  *
  * WHY THIS EXISTS: roughly 800 of the shop's product pages were added after
  * the 2025 SEO import and had nothing but a name and a price. Nothing on
@@ -50,7 +51,7 @@ class GenerateProductSeo extends Command
 
         $brandNames = ProductBrand::query()->where('status', Status::ACTIVE)->storefront()->pluck('name')->all();
 
-        $counts  = ['eligible' => 0, 'created' => 0, 'refreshed' => 0, 'unchanged' => 0, 'kept' => 0, 'typed' => 0, 'concerns' => 0];
+        $counts  = ['eligible' => 0, 'created' => 0, 'refreshed' => 0, 'unchanged' => 0, 'kept' => 0, 'typed' => 0, 'concerns' => 0, 'origin' => 0];
         $samples = [];
         $slugs   = [];
         $categorySlugs = [];
@@ -69,9 +70,12 @@ class GenerateProductSeo extends Command
                     }
                     $counts['eligible']++;
 
-                    $facts    = ProductNameFacts::parse((string) $product->name, $brandNames);
+                    // The brand's home country fills in the origin when the
+                    // name states none, so the text and the column agree.
+                    $facts    = BrandOrigins::enrich(ProductNameFacts::parse((string) $product->name, $brandNames), $product->brand?->name);
                     $type     = $facts['type'];
                     $concerns = ProductTypes::encodeConcerns($facts['concerns']);
+                    $origin   = BrandOrigins::codeOf($facts);
                     $touched  = false;
 
                     if ($type !== null) {
@@ -80,10 +84,13 @@ class GenerateProductSeo extends Command
                     if ($concerns !== null) {
                         $counts['concerns']++;
                     }
+                    if ($origin !== null) {
+                        $counts['origin']++;
+                    }
 
-                    if ($product->seo_type !== $type || $product->seo_concerns !== $concerns) {
+                    if ($product->seo_type !== $type || $product->seo_concerns !== $concerns || $product->seo_origin !== $origin) {
                         if (!$dryRun) {
-                            DB::table('products')->where('id', $product->id)->update(['seo_type' => $type, 'seo_concerns' => $concerns]);
+                            DB::table('products')->where('id', $product->id)->update(['seo_type' => $type, 'seo_concerns' => $concerns, 'seo_origin' => $origin]);
                         }
                         $touched = true;
                     }
@@ -130,12 +137,12 @@ class GenerateProductSeo extends Command
             });
 
         $this->table(
-            ['Eligible', 'Created', 'Refreshed', 'Unchanged', 'Kept (written)', 'Typed', 'With concerns'],
-            [[$counts['eligible'], $counts['created'], $counts['refreshed'], $counts['unchanged'], $counts['kept'], $counts['typed'], $counts['concerns']]]
+            ['Eligible', 'Created', 'Refreshed', 'Unchanged', 'Kept (written)', 'Typed', 'With concerns', 'With origin'],
+            [[$counts['eligible'], $counts['created'], $counts['refreshed'], $counts['unchanged'], $counts['kept'], $counts['typed'], $counts['concerns'], $counts['origin']]]
         );
         $this->info(sprintf(
-            'Eligible %d: created %d, refreshed %d, unchanged %d, kept %d written by hand; typed %d, with concerns %d.',
-            $counts['eligible'], $counts['created'], $counts['refreshed'], $counts['unchanged'], $counts['kept'], $counts['typed'], $counts['concerns']
+            'Eligible %d: created %d, refreshed %d, unchanged %d, kept %d written by hand; typed %d, with concerns %d, with origin %d.',
+            $counts['eligible'], $counts['created'], $counts['refreshed'], $counts['unchanged'], $counts['kept'], $counts['typed'], $counts['concerns'], $counts['origin']
         ));
 
         if ($dryRun) {

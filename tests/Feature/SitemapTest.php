@@ -110,4 +110,20 @@ class SitemapTest extends TestCase
         $this->assertArrayHasKey('https://suglow.com/concern/acne', $urls);
         $this->assertArrayNotHasKey('https://suglow.com/product-type/toner', $urls, 'two products is a thin page');
     }
+
+    /** The Rangpur store page is always there; an origin page only once it is published. */
+    public function test_the_stores_page_and_published_origin_pages_are_listed(): void
+    {
+        \Illuminate\Support\Facades\Cache::flush();
+        $this->product('korean-1')->update(['seo_origin' => 'KR']);
+        $this->product('korean-2')->update(['seo_origin' => 'KR']);
+        $this->product('korean-3')->update(['seo_origin' => 'KR']);
+        $this->product('japanese-1')->update(['seo_origin' => 'JP']);
+
+        $urls = $this->generate();
+
+        $this->assertArrayHasKey('https://suglow.com/stores', $urls);
+        $this->assertArrayHasKey('https://suglow.com/korean-skincare', $urls);
+        $this->assertArrayNotHasKey('https://suglow.com/japanese-skincare', $urls, 'one product is a thin page');
+    }
 }

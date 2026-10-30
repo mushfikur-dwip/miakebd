@@ -28,6 +28,7 @@ class CollectionSeoController extends Controller
             CollectionSeo::CATEGORY => CategoryMetaResolver::forSlug($slug),
             CollectionSeo::TYPE     => CollectionMetaResolver::forSlug(CollectionMetaResolver::TYPE, $slug),
             CollectionSeo::CONCERN  => CollectionMetaResolver::forSlug(CollectionMetaResolver::CONCERN, $slug),
+            CollectionSeo::ORIGIN   => CollectionMetaResolver::forSlug(CollectionMetaResolver::ORIGIN, $slug),
             default                 => null,
         };
 
@@ -53,10 +54,10 @@ class CollectionSeoController extends Controller
         ]]);
     }
 
-    /** The published /product-type or /concern pages, biggest first, for navigation. */
+    /** The published /product-type, /concern or origin pages, biggest first, for navigation. */
     public function index(string $kind): JsonResponse
     {
-        $kind = $kind === CollectionMetaResolver::CONCERN ? CollectionMetaResolver::CONCERN : CollectionMetaResolver::TYPE;
+        $kind = in_array($kind, [CollectionMetaResolver::CONCERN, CollectionMetaResolver::ORIGIN], true) ? $kind : CollectionMetaResolver::TYPE;
 
         return response()->json(['data' => $this->links(CollectionMetaResolver::all($kind))]);
     }

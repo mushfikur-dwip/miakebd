@@ -87,11 +87,19 @@ export default {
         }
     },
     mounted() {
+        // The editing state belongs to the review being edited. Leaving Review
+        // A's edit without saving kept its id in the store, and the next "write
+        // a review" posted B's text onto A. A fresh form starts clean; editing
+        // sets it again below once the review has loaded.
+        this.$store.dispatch("frontendProductReview/reset");
         this.show();
 
         if (typeof this.$route.params.id !== "undefined") {
             this.reviewShow();
         }
+    },
+    unmounted() {
+        this.$store.dispatch("frontendProductReview/reset");
     },
     computed: {
         product: function () {
@@ -195,8 +203,7 @@ export default {
                     this.images.forEach((image, index) => {
                         this.imageUrl[index] = image;
                     });
-                    this.$store.getters["frontendProductReview/temp"].temp_id = res.data.data.id;
-                    this.$store.getters["frontendProductReview/temp"].isEditing = true;
+                    this.$store.dispatch("frontendProductReview/edit", res.data.data.id);
                     this.loading.isActive = false;
                 }).catch((err) => {
                     this.loading.isActive = false;
@@ -212,7 +219,12 @@ export default {
                 if (this.images) {
                     for (const key in this.images) {
                         if (Object.hasOwnProperty.call(this.images, key)) {
-                            if (this.images[key] !== null) {
+                            // Only files the customer just chose. When editing,
+                            // the slots hold the stored pictures' URLs, and
+                            // sending those as uploads failed validation (422)
+                            // even for a rating-only change. Stored pictures
+                            // are added and removed through their own endpoints.
+                            if (this.images[key] instanceof File) {
                                 fd.append('images[]', this.images[key]);
                             }
                         }

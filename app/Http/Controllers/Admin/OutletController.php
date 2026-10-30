@@ -26,7 +26,15 @@ class OutletController extends AdminController implements HasMiddleware
     public static function middleware(): array
     {
         return [
-            new Middleware('permission:settings', only: ['index', 'show', 'store', 'update', 'destroy']),
+            // Every page with a branch dropdown fills it from this list: the
+            // till (pos), the POS orders list, the stock list and stock
+            // adjustment (stock), purchases and the store sales report. It
+            // asked for settings alone, and staff without that got a 403 the
+            // page swallowed - an empty dropdown with no branch to select. The
+            // same names and addresses are public on the storefront. Changing
+            // branches is still settings only.
+            new Middleware('permission:settings|pos|pos-orders|stock|purchase|store-sales-report', only: ['index']),
+            new Middleware('permission:settings', only: ['show', 'store', 'update', 'destroy']),
         ];
     }
 

@@ -21,8 +21,8 @@ export const smsCampaign = {
                 });
             });
         },
-        audience: function () {
-            return axios.get("admin/customer-message/audience");
+        audience: function (context, audience) {
+            return axios.get("admin/customer-message/audience", { params: { audience } });
         },
         save: function (context, payload) {
             return axios.post("admin/customer-message", payload);

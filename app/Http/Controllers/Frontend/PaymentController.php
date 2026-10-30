@@ -92,6 +92,14 @@ class PaymentController extends Controller
             return redirect()->route('home');
         }
 
+        // A paid order has nothing left to pay. index() refuses to show the
+        // page for one, but a browser that opened it earlier could post the
+        // form again: the wallet gateway debited the balance once more each
+        // time, and an online gateway would start a second charge.
+        if ((int) $order->payment_status === PaymentStatus::PAID || !blank($order->transaction)) {
+            return redirect()->route('payment.successful', ['order' => $order]);
+        }
+
         // paymentMethod becomes a class name; only real gateways get that far.
         try {
             PaymentManagerService::gatewayClass((string) $request->paymentMethod);

@@ -28,6 +28,27 @@ class CustomerService
     public array $userFilter = ['name', 'email', 'username', 'status', 'phone'];
     public array $blockRoles = [EnumRole::ADMIN];
 
+    /**
+     * Only a plain customer may be managed from the Customers page.
+     *
+     * Every endpoint here takes any user id, and the old check compared a
+     * constant against a constant - always true - so a staff member with
+     * nothing but the customers permission could set a new password on the
+     * Admin account and sign in as the owner. The TARGET's roles decide now:
+     * exactly the Customer role, nothing else. Called before each method's
+     * try block, so the refusal is a plain 422 and never a rolled-back write.
+     *
+     * @throws Exception 422 permission denied
+     */
+    private function assertPlainCustomer(User $user): void
+    {
+        $roles = $user->roles->pluck('id')->map(fn($id) => (int) $id)->unique()->values()->all();
+
+        if ($roles !== [EnumRole::CUSTOMER]) {
+            throw new Exception(trans('all.message.permission_denied'), 422);
+        }
+    }
+
 
     /**
      * @throws Exception
@@ -141,24 +162,22 @@ class CustomerService
      */
     public function update(CustomerRequest $request, User $customer)
     {
+        $this->assertPlainCustomer($customer);
+
         try {
-            if (!in_array(EnumRole::CUSTOMER, $this->blockRoles)) {
-                DB::transaction(function () use ($customer, $request) {
-                    $this->user               = $customer;
-                    $this->user->name         = $request->name;
-                    $this->user->email        = $request->email;
-                    $this->user->phone        = $request->phone;
-                    $this->user->status       = $request->status;
-                    $this->user->country_code = $request->country_code;
-                    if ($request->password) {
-                        $this->user->password = Hash::make($request->password);
-                    }
-                    $this->user->save();
-                });
-                return $this->user;
-            } else {
-                throw new Exception(trans('all.message.permission_denied'), 422);
-            }
+            DB::transaction(function () use ($customer, $request) {
+                $this->user               = $customer;
+                $this->user->name         = $request->name;
+                $this->user->email        = $request->email;
+                $this->user->phone        = $request->phone;
+                $this->user->status       = $request->status;
+                $this->user->country_code = $request->country_code;
+                if ($request->password) {
+                    $this->user->password = Hash::make($request->password);
+                }
+                $this->user->save();
+            });
+            return $this->user;
         } catch (Exception $exception) {
             DB::rollBack();
             Log::info($exception->getMessage());
@@ -171,12 +190,10 @@ class CustomerService
      */
     public function show(User $customer): User
     {
+        $this->assertPlainCustomer($customer);
+
         try {
-            if (!in_array(EnumRole::CUSTOMER, $this->blockRoles)) {
-                return $customer;
-            } else {
-                throw new Exception(trans('all.message.permission_denied'), 422);
-            }
+            return $customer;
         } catch (Exception $exception) {
             Log::info($exception->getMessage());
             throw new Exception(QueryExceptionLibrary::message($exception), 422);
@@ -188,16 +205,15 @@ class CustomerService
      */
     public function destroy(User $customer)
     {
+        $this->assertPlainCustomer($customer);
+
         try {
-            if (!in_array(EnumRole::CUSTOMER, $this->blockRoles) && $customer->id != 2) {
-                if ($customer->hasRole(EnumRole::CUSTOMER)) {
-                    DB::transaction(function () use ($customer) {
-                        $customer->addresses()->delete();
-                        $customer->delete();
-                    });
-                } else {
-                    throw new Exception(trans('all.message.permission_denied'), 422);
-                }
+            // User 2 is the demo customer account.
+            if ($customer->id != 2) {
+                DB::transaction(function () use ($customer) {
+                    $customer->addresses()->delete();
+                    $customer->delete();
+                });
             } else {
                 throw new Exception(trans('all.message.permission_denied'), 422);
             }
@@ -219,14 +235,12 @@ class CustomerService
      */
     public function changePassword(UserChangePasswordRequest $request, User $customer): User
     {
+        $this->assertPlainCustomer($customer);
+
         try {
-            if (!in_array(EnumRole::CUSTOMER, $this->blockRoles)) {
-                $customer->password = Hash::make($request->password);
-                $customer->save();
-                return $customer;
-            } else {
-                throw new Exception(trans('all.message.permission_denied'), 422);
-            }
+            $customer->password = Hash::make($request->password);
+            $customer->save();
+            return $customer;
         } catch (Exception $exception) {
             Log::info($exception->getMessage());
             throw new Exception(QueryExceptionLibrary::message($exception), 422);
@@ -238,16 +252,14 @@ class CustomerService
      */
     public function changeImage(ChangeImageRequest $request, User $customer): User
     {
+        $this->assertPlainCustomer($customer);
+
         try {
-            if (!in_array(EnumRole::CUSTOMER, $this->blockRoles)) {
-                if ($request->image) {
-                    $customer->clearMediaCollection('profile');
-                    $customer->addMediaFromRequest('image')->toMediaCollection('profile');
-                }
-                return $customer;
-            } else {
-                throw new Exception(trans('all.message.permission_denied'), 422);
+            if ($request->image) {
+                $customer->clearMediaCollection('profile');
+                $customer->addMediaFromRequest('image')->toMediaCollection('profile');
             }
+            return $customer;
         } catch (Exception $exception) {
             Log::info($exception->getMessage());
             throw new Exception(QueryExceptionLibrary::message($exception), 422);

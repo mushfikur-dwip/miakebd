@@ -42,6 +42,7 @@ class ProductAdminResource extends JsonResource
             "description"                => $this->description === null ? '' : $this->description,
             "shipping_and_return"        => $this->shipping_and_return === null ? '' : $this->shipping_and_return,
             "product_tags"               => ProductTagResource::collection($this->tags),
+            "search_terms"               => $this->search_terms ?? '',
             "category_name"              => $this?->category?->name,
             // Branch quantity when the caller passed outlet_id (the POS),
             // otherwise the total across every branch.

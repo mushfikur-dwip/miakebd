@@ -60,6 +60,31 @@ class SeoGenerateTest extends TestCase
         $this->assertTrue(Schema::hasColumn('product_seos', 'generated_at'));
         $this->assertTrue(Schema::hasColumn('products', 'seo_type'));
         $this->assertTrue(Schema::hasColumn('products', 'seo_concerns'));
+        $this->assertTrue(Schema::hasColumn('products', 'seo_origin'));
+    }
+
+    /**
+     * The origin column: the name's "Made in" first, else the brand's home
+     * country (App\Support\BrandOrigins), else nothing. The brand's country
+     * also reaches the generated text, so a COSRX page says it is Korean.
+     */
+    public function test_the_origin_is_derived_from_the_name_or_the_brand(): void
+    {
+        $cosrx     = ProductBrand::create(['name' => 'Cosrx', 'slug' => 'cosrx', 'status' => Status::ACTIVE]);
+        $korean    = $this->product('COSRX Advanced Snail 96 Mucin Power Essence 100ml', ['product_brand_id' => $cosrx->id]);
+        $malaysian = $this->product('Cosrx Travel Soap 50g Made in Malaysia', ['product_brand_id' => $cosrx->id]);
+        $filed     = $this->product('SKIN1004 Madagascar Centella Ampoule 100ml'); // filed under Dot & Key by mistake
+        $unknown   = $this->product('Gift Hamper');
+        DB::table('products')->where('id', $korean->id)->update(['updated_at' => '2026-01-01 00:00:00']);
+
+        $this->artisan('seo:generate')->assertSuccessful();
+
+        $this->assertSame('KR', $korean->fresh()->seo_origin);
+        $this->assertSame('MY', $malaysian->fresh()->seo_origin, 'the name\'s own "Made in" wins over the brand');
+        $this->assertSame('KR', $filed->fresh()->seo_origin, 'the brand the name states beats the row it is filed under');
+        $this->assertNull($unknown->fresh()->seo_origin);
+        $this->assertStringContainsString('made in South Korea', $korean->fresh()->seo->description);
+        $this->assertSame('2026-01-01 00:00:00', $korean->fresh()->updated_at->toDateTimeString(), 'derived columns must not bump updated_at');
     }
 
     public function test_products_without_seo_get_generated_rows_and_derived_columns(): void

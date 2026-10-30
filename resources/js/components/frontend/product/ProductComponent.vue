@@ -64,7 +64,7 @@
                                     <div class="w-full mb-6 flex flex-col gap-4 px-6 md:px-0">
                                         <label for="sortByNewest" class="flex items-center gap-3 cursor-pointer group">
                                             <input @click="sortByOption($event, 'newest')" v-model="productSortBy"
-                                                value="latest" type="radio" id="sortByNewest" class="cs-custom-radio">
+                                                value="newest" type="radio" id="sortByNewest" class="cs-custom-radio">
                                             <span
                                                 class="font-medium capitalize transition-all duration-500 group-hover:text-primary">
                                                 {{ $t('label.newest') }}
@@ -285,6 +285,8 @@ export default {
                 // columns seo:generate derives from each product name.
                 type: null,
                 concern: null,
+                // /korean-skincare - the origin page's slug (route meta).
+                origin: null,
                 variation: [],
                 min_price: null,
                 max_price: null
@@ -343,10 +345,19 @@ export default {
             if (this.$route.params.concernSlug) {
                 return "concern";
             }
+            if (this.originSlug) {
+                return "origin";
+            }
             return this.$route.params.slug ? "category" : null;
         },
         seoSlug: function () {
-            return this.$route.params.brandSlug || this.$route.params.typeSlug || this.$route.params.concernSlug || this.$route.params.slug || null;
+            return this.$route.params.brandSlug || this.$route.params.typeSlug || this.$route.params.concernSlug || this.originSlug || this.$route.params.slug || null;
+        },
+        // /korean-skincare and /japanese-skincare share this component; the
+        // route's meta says which origin page this is.
+        originSlug: function () {
+            const slug = this.$route.meta ? this.$route.meta.originSlug : null;
+            return typeof slug === "string" && slug !== "" ? slug : null;
         }
     },
     mounted() {
@@ -374,6 +385,23 @@ export default {
             this.collectionName = (this.seoType === "type" || this.seoType === "concern") && seo && seo.name ? seo.name : null;
         },
         ancestorsAndSelf: function () {
+            // A new listing starts clean. The page number, price range and
+            // ticked brands and variations of the previous category, brand or
+            // search were sent along to the new one, which gave it wrong or
+            // empty results (page 3 of a category with one page, say).
+            this.productSearchForm.page = 1;
+            this.productSearchForm.min_price = null;
+            this.productSearchForm.max_price = null;
+            this.productSearchForm.variation = [];
+            this.productVariations = [];
+            this.productBrands = [];
+
+            // ?sort= from the mobile menu's quick links ("New Arrivals").
+            const sort = this.$route.query.sort;
+            const sorts = ["newest", "price_low_to_high", "price_high_to_low", "top_rated"];
+            this.productSearchForm.sort_by = typeof sort === "string" && sorts.includes(sort) ? sort : null;
+            this.productSortBy = this.productSearchForm.sort_by;
+
             const categorySlug = this.categorySlug;
 
             if (categorySlug) {
@@ -401,6 +429,7 @@ export default {
             this.productSearchForm.type = typeof typeSlug === "string" && typeSlug !== "" ? typeSlug : null;
             const concernSlug = this.$route.params.concernSlug;
             this.productSearchForm.concern = typeof concernSlug === "string" && concernSlug !== "" ? concernSlug : null;
+            this.productSearchForm.origin = this.originSlug;
             this.collectionName = null;
 
             if (typeof this.$route.query.brand !== "undefined" && this.$route.query.brand !== "") {

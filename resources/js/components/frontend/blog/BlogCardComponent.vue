@@ -62,7 +62,7 @@
                 </span>
                 <span class="flex items-center gap-1 font-semibold text-primary">
                     {{ $t("label.read_more") }}
-                    <i class="lab lab-line-arrow-right rtl:rotate-180"></i>
+                    <i class="lab lab-line-chevron-right rtl:rotate-180"></i>
                 </span>
             </div>
         </div>

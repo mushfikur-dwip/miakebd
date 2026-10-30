@@ -92,7 +92,7 @@ class IndexNow
         // Product-type and concern pages change with their products, not on
         // a date of their own: a full run resubmits every published one.
         if (!$since) {
-            foreach ([CollectionMetaResolver::TYPE, CollectionMetaResolver::CONCERN] as $kind) {
+            foreach ([CollectionMetaResolver::ORIGIN, CollectionMetaResolver::TYPE, CollectionMetaResolver::CONCERN] as $kind) {
                 foreach (CollectionMetaResolver::all($kind) as $page) {
                     $urls[] = $page['url'];
                 }
@@ -108,7 +108,7 @@ class IndexNow
         }
 
         if (!$since) {
-            foreach (['/', '/product', '/offers', '/most-popular', '/blog'] as $path) {
+            foreach (['/', '/product', '/stores', '/offers', '/most-popular', '/blog'] as $path) {
                 $urls[] = $site . $path;
             }
         }

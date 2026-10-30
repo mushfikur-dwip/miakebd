@@ -123,6 +123,8 @@ return [
         'campaign_not_running'             => 'This campaign has ended.',
         'order_price_changed'              => 'Some prices in your cart have changed. Please review your cart and try again.',
         'pos_only_product'                 => 'One of the items in your cart is not available to order online. Please remove it and try again.',
+        'product_not_available'            => 'One of the items in your cart is no longer available. Please remove it and try again.',
+        'blog_tag_missing'                 => 'One of the selected concerns/tags no longer exists. Reload the page and choose again.',
         'campaign_price_expired'           => 'A sale price in your cart is no longer available. Please review your cart and try again.',
         'offer_product_exist'              => 'The product already added in another offer. When the offer is end then you can add this item again.',
         'minimum_order_amount'             => 'The minimum order amount is ',

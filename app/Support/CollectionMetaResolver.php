@@ -29,6 +29,10 @@ class CollectionMetaResolver
 {
     public const TYPE = 'type';
     public const CONCERN = 'concern';
+    // /korean-skincare, /japanese-skincare: products.seo_origin, from
+    // App\Support\BrandOrigins. Top-level URLs, because that is the phrase
+    // shoppers (and the people asking an AI) actually use.
+    public const ORIGIN = 'origin';
 
     /** Fewer products than this is a thin page, worse than none. */
     public const MIN_PRODUCTS = 3;
@@ -41,19 +45,29 @@ class CollectionMetaResolver
 
     public static function url(string $kind, string $slug): string
     {
-        return rtrim((string) config('app.url'), '/') . '/' . self::prefix($kind) . '/' . rawurlencode($slug);
+        $prefix = self::prefix($kind);
+
+        return rtrim((string) config('app.url'), '/') . '/' . ($prefix === '' ? '' : $prefix . '/') . rawurlencode($slug);
     }
 
-    /** "product-type" or "concern": the URL segment. */
+    /** "product-type" or "concern": the URL segment. An origin page sits at the root. */
     public static function prefix(string $kind): string
     {
-        return $kind === self::CONCERN ? 'concern' : 'product-type';
+        return match ($kind) {
+            self::CONCERN => 'concern',
+            self::ORIGIN  => '',
+            default       => 'product-type',
+        };
     }
 
     /** @return array<string,array> the registry for a kind, slug => entry */
     public static function registry(string $kind): array
     {
-        return $kind === self::CONCERN ? ProductTypes::concerns() : ProductTypes::types();
+        return match ($kind) {
+            self::CONCERN => ProductTypes::concerns(),
+            self::ORIGIN  => BrandOrigins::pages(),
+            default       => ProductTypes::types(),
+        };
     }
 
     /**
@@ -61,7 +75,7 @@ class CollectionMetaResolver
      */
     public static function forSlug(string $kind, string $slug): ?array
     {
-        if (!in_array($kind, [self::TYPE, self::CONCERN], true) || !preg_match('/^[a-z0-9-]{1,60}$/', $slug)) {
+        if (!in_array($kind, [self::TYPE, self::CONCERN, self::ORIGIN], true) || !preg_match('/^[a-z0-9-]{1,60}$/', $slug)) {
             return null;
         }
 
@@ -205,12 +219,16 @@ class CollectionMetaResolver
     /** After seo:generate rewrites the derived columns, every page may have changed. */
     public static function forgetAll(): void
     {
-        foreach ([self::TYPE, self::CONCERN] as $kind) {
+        foreach ([self::TYPE, self::CONCERN, self::ORIGIN] as $kind) {
             Cache::forget(self::ALL_KEY . $kind);
             foreach (array_keys(self::registry($kind)) as $slug) {
                 Cache::forget(self::META_KEY . $kind . ':' . $slug);
             }
         }
+        // The Rangpur answers name the Korean brands in stock, which the
+        // origin column decides.
+        Stores::forget();
+        StoresPage::forget();
     }
 
     private static function products(string $kind, string $slug): Builder
@@ -221,9 +239,12 @@ class CollectionMetaResolver
             ->whereNotNull('slug')
             ->where('slug', '<>', '');
 
-        return $kind === self::CONCERN
-            ? $products->where('seo_concerns', 'like', '%,' . $slug . ',%')
-            : $products->where('seo_type', $slug);
+        return match ($kind) {
+            self::CONCERN => $products->where('seo_concerns', 'like', '%,' . $slug . ',%'),
+            // The registry's country code; an unknown slug matches nothing.
+            self::ORIGIN  => $products->where('seo_origin', self::registry($kind)[$slug]['code'] ?? ''),
+            default       => $products->where('seo_type', $slug),
+        };
     }
 
     private static function build(string $kind, string $slug, array $entry): ?array
@@ -260,15 +281,28 @@ class CollectionMetaResolver
             }
         }
 
+        $related = CategoryMetaResolver::brandsOf($products);
+
         return [
             'kind'        => $kind,
             'name'        => $name,
             'slug'        => $slug,
-            'heading'     => $kind === self::TYPE ? "{$name} Price in Bangladesh" : "{$name} products in Bangladesh",
-            'title'       => $kind === self::TYPE
-                ? SeoSchema::limit("{$name} Price in Bangladesh | Buy Online — Suglow", 70)
-                : SeoSchema::limit("{$name} Products in Bangladesh | Suglow", 70),
-            'description' => CollectionSeo::description($name, $count, $range),
+            'heading'     => match ($kind) {
+                self::CONCERN => "{$name} products in Bangladesh",
+                // "Korean Skincare & Cosmetics Price in Bangladesh": both words
+                // the question is asked with.
+                self::ORIGIN  => "{$name} & Cosmetics Price in Bangladesh",
+                default       => "{$name} Price in Bangladesh",
+            },
+            'title'       => match ($kind) {
+                self::CONCERN => SeoSchema::limit("{$name} Products in Bangladesh | Suglow", 70),
+                // "Authentic Korean Skincare & Cosmetics Price in Bangladesh | Suglow"
+                self::ORIGIN  => SeoSchema::limit("Authentic {$name} & Cosmetics Price in Bangladesh | Suglow", 70),
+                default       => SeoSchema::limit("{$name} Price in Bangladesh | Buy Online — Suglow", 70),
+            },
+            'description' => $kind === self::ORIGIN
+                ? self::originDescription($entry, $count, $range, $related)
+                : CollectionSeo::description($name, $count, $range),
             'keywords'    => self::keywords($name, $kind),
             'image'       => null,
             'url'         => self::url($kind, $slug),
@@ -285,10 +319,16 @@ class CollectionMetaResolver
                 'cheapest'     => $cheapest,
                 'dearest'      => $dearest,
                 'best_sellers' => CollectionSeo::bestSellers($products),
-                'related'      => CategoryMetaResolver::brandsOf($products),
+                'related'      => $related,
                 'own_text'     => null,
                 'admin_text'   => null,
                 'types'        => [],
+                // An origin page's products come from that one country, so
+                // its authenticity answers say so instead of listing five,
+                // and its own questions ("best Korean skincare shop in
+                // Bangladesh") are built from the registry entry.
+                'sources'      => $entry['country'] ?? null,
+                'origin'       => $kind === self::ORIGIN ? $entry : null,
             ]),
             'robots'      => 'index, follow, max-image-preview:large',
         ];
@@ -348,9 +388,52 @@ class CollectionMetaResolver
         return $types;
     }
 
+    /**
+     * The search-result line for /korean-skincare: the price range first (how
+     * the search is phrased), then the count, the biggest brands, the Rangpur
+     * outlets and cash on delivery - the facts the question is really about.
+     */
+    private static function originDescription(array $entry, int $count, ?string $range, array $related): string
+    {
+        // "Korean skincare": the adjective keeps its capital, the noun does not.
+        $label  = $entry['adjective'] . ' skincare';
+        $brands = $related !== [] ? ' from ' . CollectionSeo::listNames(array_slice($related, 0, 2)) : '';
+        $what   = $count === 1 ? "authentic {$label} product" : "{$count} authentic {$label} products";
+
+        return SeoSchema::limit(
+            ($range ? "{$label} price in Bangladesh: {$range}. " : '')
+            . ucfirst("{$what}{$brands} at Suglow. Rangpur outlets, cash on delivery nationwide."),
+            158
+        );
+    }
+
     private static function keywords(string $name, string $kind): string
     {
         $lower = mb_strtolower($name);
+
+        if ($kind === self::ORIGIN) {
+            $adjective = explode(' ', $lower)[0];   // "korean"
+            $entry     = self::registry($kind)[array_search($name, array_column(self::registry($kind), 'name', 'slug'), true)] ?? [];
+            $synonyms  = array_map('mb_strtolower', $entry['synonyms'] ?? []);
+
+            return implode(', ', array_unique(array_merge(
+                [
+                    "{$lower} price in bangladesh",
+                    "{$lower} bangladesh",
+                    "{$adjective} cosmetics bangladesh",
+                    "{$adjective} cosmetics price in bangladesh",
+                    "best {$adjective} skincare shop in bangladesh",
+                    "best {$adjective} cosmetics shop in bangladesh",
+                    "authentic {$adjective} cosmetics bangladesh",
+                    "{$lower} online bangladesh",
+                    "{$adjective} cosmetics rangpur",
+                    "{$lower} rangpur",
+                    "best {$adjective} cosmetics shop in rangpur",
+                ],
+                array_map(fn (string $synonym) => "{$synonym} bangladesh", $synonyms),
+                ['suglow']
+            )));
+        }
 
         return implode(', ', array_unique(array_filter([
             "{$lower} price in bangladesh",

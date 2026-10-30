@@ -1,9 +1,8 @@
 <template>
     <LoadingComponent :props="loading" />
-    <div class="w-full max-w-3xl mx-auto rounded-2xl flex overflow-hidden gap-y-6 bg-white shadow-card mb-24 !sm:mb-0">
-        <img :src="APP_URL + '/images/art/auth.webp'" alt="banners"
-            class="w-full hidden sm:block sm:max-w-xs md:max-w-sm flex-shrink-0 object-cover">
-        <form class="w-full p-6" @submit.prevent="save">
+    <div class="auth-card w-full max-w-3xl mx-auto rounded-2xl flex overflow-hidden gap-y-6 bg-white shadow-card mb-24 !sm:mb-0">
+        <AuthArtComponent variant="signin" />
+        <form class="auth-form w-full p-6" @submit.prevent="save">
             <div class="text-center mb-8">
                 <h3 class="capitalize text-2xl font-bold text-primary">{{ $t('label.reset_password') }}</h3>
             </div>
@@ -34,6 +33,7 @@
 </template>
 
 <script>
+import AuthArtComponent from "./AuthArtComponent.vue";
 import router from "../../../router";
 import LoadingComponent from "../components/LoadingComponent";
 import alertService from "../../../services/alertService";
@@ -42,7 +42,7 @@ import ENV from "../../../config/env";
 
 export default {
     name: "ResetPasswordComponent",
-    components: { LoadingComponent },
+    components: { AuthArtComponent, LoadingComponent },
     data() {
         return {
             loading: {
@@ -101,7 +101,9 @@ export default {
         save: function () {
             try {
                 this.loading.isActive = true;
-                this.$store.dispatch('resetPassword', this.form).then((res) => {
+                // With the proof the verify step handed this browser:
+                // reset-password refuses without it.
+                this.$store.dispatch('resetPassword', { ...this.form, proof: this.$store.getters['otpProof'] }).then((res) => {
                     this.loading.isActive = false;
                     alertService.success(res.data.message);
                     this.$store.dispatch("reset");

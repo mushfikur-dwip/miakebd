@@ -35,6 +35,7 @@ class PaginateRequest extends FormRequest
         return [
             'per_page'     => ['numeric', 'min:1', 'max:' . ($this->is('api/admin/*') ? self::ADMIN_ALL : 1000)],
             'order_column' => ['nullable', 'string', 'max:64', 'regex:/^(?!.*(password|token|secret))[A-Za-z_][A-Za-z0-9_.]*$/i'],
+            'limit'        => ['nullable', 'integer', 'min:1', 'max:50'],
         ];
     }
 }

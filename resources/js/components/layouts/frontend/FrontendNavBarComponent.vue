@@ -29,10 +29,25 @@
                     </router-link>
                 </div>
 
-                <button ref="mobileSearchButton" type="button" class="leading-none flex lg:hidden w-10 h-10 -m-2.5 items-center justify-center rounded-full" aria-label="Search"
-                    @click.prevent="showTarget('search', 'search-active')">
-                    <i class="lab-line-search text-xl"></i>
-                </button>
+                <!-- The phone header's right cluster: tap-to-call, the shop's
+                     profiles, search - the owner asked for call and social
+                     icons in this empty space (2026-10-23). Line icons like
+                     the rest of the header; only the first two profiles show
+                     here (app.css caps the rest - all of them stay in the
+                     menu and the footer), so the row never crowds the logo
+                     on a 360px phone. -->
+                <div class="storefront-header-quick flex lg:hidden items-center gap-0.5">
+                    <a :href="helplineDial" class="leading-none flex w-10 h-10 items-center justify-center rounded-full text-heading" :aria-label="$t('label.support_24_7')">
+                        <i class="lab-line-call-calling text-xl"></i>
+                    </a>
+                    <SocialLinksComponent :setting="setting" :label="$t('label.follow_us')" size="18px"
+                        nav-class="flex items-center gap-0.5"
+                        link-class="leading-none flex w-10 h-10 items-center justify-center rounded-full text-heading" />
+                    <button ref="mobileSearchButton" type="button" class="leading-none flex w-10 h-10 ltr:-mr-2.5 rtl:-ml-2.5 items-center justify-center rounded-full" aria-label="Search"
+                        @click.prevent="showTarget('search', 'search-active')">
+                        <i class="lab-line-search text-xl"></i>
+                    </button>
+                </div>
                 <!--  Logo & Mobile Responsive End -->
 
                 <!-- MenuBar Start -->
@@ -203,7 +218,7 @@
                      the store's own number if company_phone is unset. -->
                 <a :href="helplineDial"
                     class="hidden xl:flex items-center gap-2.5 flex-shrink-0 group">
-                    <i class="lab-line-call text-2xl text-primary"></i>
+                    <i class="lab-line-call-calling text-2xl text-primary"></i>
                     <span class="flex flex-col leading-tight">
                         <span class="text-[11px] font-bold uppercase tracking-wide text-primary">
                             {{ $t('label.support_24_7') }}
@@ -336,8 +351,9 @@
 
                 <!-- Social Start: the shop's profiles (Admin > Settings > Social
                      Media) as round outlined icons at the top-right corner, as
-                     on the owner's reference. Desktop only: phones have them in
-                     the menu and the footer, and the phone header has no room. -->
+                     on the owner's reference. This outlined row is desktop
+                     only; the phone header shows its own compact cluster (the
+                     first two profiles plus tap-to-call) beside search. -->
                 <SocialLinksComponent :setting="setting" :label="$t('label.follow_us')" size="15px"
                     nav-class="hidden lg:flex items-center gap-2 flex-shrink-0 ltr:pl-4 rtl:pr-4 ltr:border-l rtl:border-r border-line"
                     link-class="w-[34px] h-[34px] inline-flex items-center justify-center rounded-full border-[1.5px] border-line-strong text-text transition-colors duration-300 hover:border-primary hover:text-primary" />
@@ -819,7 +835,7 @@ export default {
             if (query.length <= 2) return;
 
             this.searchTimer = window.setTimeout(() => {
-                const url = 'frontend/product' + appService.requestHandler({ name: query });
+                const url = 'frontend/product' + appService.requestHandler({ name: query, limit: 8 });
                 axios.get(url).then((res) => {
                     // A slower previous response must not replace the results
                     // for the query the customer is currently typing.

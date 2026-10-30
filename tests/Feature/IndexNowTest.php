@@ -146,14 +146,18 @@ class IndexNowTest extends TestCase
         Cache::forget(IndexNow::LAST_RUN_KEY);
         $this->engineAnswers(200);
         foreach ([1, 2, 3] as $n) {
-            $this->product("serum-{$n}", ['seo_type' => 'serum']);
+            $this->product("serum-{$n}", ['seo_type' => 'serum', 'seo_origin' => 'KR']);
         }
-        $this->product('toner-1', ['seo_type' => 'toner']);
+        $this->product('toner-1', ['seo_type' => 'toner', 'seo_origin' => 'JP']);
 
         $this->artisan('indexnow:submit', ['--all' => true])->assertExitCode(0);
 
         $urls = $this->submissions()[0]['urlList'];
         $this->assertContains('https://suglow.com/product-type/serum', $urls);
         $this->assertNotContains('https://suglow.com/product-type/toner', $urls);
+        // The Rangpur store page always; an origin page only once published.
+        $this->assertContains('https://suglow.com/stores', $urls);
+        $this->assertContains('https://suglow.com/korean-skincare', $urls);
+        $this->assertNotContains('https://suglow.com/japanese-skincare', $urls);
     }
 }

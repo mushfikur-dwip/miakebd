@@ -33,6 +33,9 @@ class CollectionSeo
     // category: products from several brands.
     public const TYPE = 'type';
     public const CONCERN = 'concern';
+    // /korean-skincare: products of one country; its answers name that
+    // country as the source instead of the five-country list.
+    public const ORIGIN = 'origin';
 
     // Public: the generated product text and the product questions state the
     // same sourcing, outlets and delivery cities as every brand and category
@@ -173,6 +176,9 @@ class CollectionSeo
         $count    = (int) $facts['count'];
         $range    = self::range($facts['min'], $facts['max']);
         $related  = $facts['related'];
+        // Where these products are imported from: one country on an origin
+        // page, the shop's five everywhere else.
+        $sources  = $facts['sources'] ?? self::SOURCES;
 
         $intro = self::paragraphs($facts['admin_text'] ?? null);
 
@@ -182,8 +188,18 @@ class CollectionSeo
                 $intro[] = $own;
             }
             if ($count > 0) {
-                $intro[] = self::generatedIntro($name, $isBrand, $count, $range, $related);
+                $intro[] = self::generatedIntro($name, $isBrand, $count, $range, $related, $sources);
             }
+        }
+
+        // An origin page: every other name the range is asked for by
+        // ("K-beauty", "Korean cosmetics"), so the page matches the question
+        // however it is phrased, and what the list covers.
+        $origin = $facts['origin'] ?? null;
+        if ($count > 0 && is_array($origin) && !empty($origin['synonyms'])) {
+            $intro[] = 'Also called ' . self::listNames(array_map(fn (string $synonym) => ['name' => $synonym], $origin['synonyms']))
+                . ": this page is the complete list of {$origin['adjective']} products at Suglow with today's prices — serums, toners, sunscreens, cleansers, moisturizers, sheet masks and makeup — "
+                . 'delivered anywhere in Bangladesh and sold in both Rangpur stores.';
         }
 
         // The published product-type pages among these products: a second
@@ -201,7 +217,7 @@ class CollectionSeo
         ];
     }
 
-    private static function generatedIntro(string $name, bool $isBrand, int $count, ?string $range, array $related): string
+    private static function generatedIntro(string $name, bool $isBrand, int $count, ?string $range, array $related, string $sources = self::SOURCES): string
     {
         $what  = $count > 1 ? "{$count} original {$name} products" : "original {$name}";
         $price = $range ? (str_contains($range, '–') ? ', priced from ' . str_replace('–', ' to ', $range) : ", at {$range}") : '';
@@ -216,7 +232,7 @@ class CollectionSeo
         }
 
         return "Suglow sells {$what} in Bangladesh{$price}{$brands}. "
-            . 'Everything is imported directly from ' . self::SOURCES . ' and can be ordered online with cash on delivery anywhere in the country, '
+            . "Everything is imported directly from {$sources} and can be ordered online with cash on delivery anywhere in the country, "
             . 'or bought in person at our two outlets in Rangpur.';
     }
 
@@ -226,6 +242,7 @@ class CollectionSeo
         $name    = $facts['name'];
         $isBrand = $facts['kind'] === self::BRAND;
         $count   = (int) $facts['count'];
+        $sources = $facts['sources'] ?? self::SOURCES;
         $faqs    = [];
 
         if ($range) {
@@ -267,17 +284,44 @@ class CollectionSeo
         $faqs[] = $isBrand
             ? [
                 'question' => "Is {$name} at Suglow original?",
-                'answer'   => "Yes. Suglow sells only 100% authentic {$name} products, imported directly from " . self::SOURCES . ', with its own warehouse in Kuala Lumpur.',
+                'answer'   => "Yes. Suglow sells only 100% authentic {$name} products, imported directly from {$sources}, with its own warehouse in Kuala Lumpur.",
             ]
             : [
                 'question' => "Are the {$name} products at Suglow authentic?",
-                'answer'   => "Yes. Every {$name} product at Suglow is 100% authentic, imported directly from " . self::SOURCES . ', with its own warehouse in Kuala Lumpur.',
+                'answer'   => "Yes. Every {$name} product at Suglow is 100% authentic, imported directly from {$sources}, with its own warehouse in Kuala Lumpur.",
             ];
 
         $faqs[] = [
             'question' => "Can I buy {$name} with cash on delivery in Bangladesh?",
             'answer'   => "Yes. Order {$name} at suglow.com and pay in cash when it arrives. Suglow delivers nationwide, including " . self::CITIES . '.',
         ];
+
+        $origin = $facts['origin'] ?? null;
+
+        if (is_array($origin)) {
+            // The two questions people actually ask an assistant about a
+            // country's range, answered with the page's own figures.
+            $adjective  = $origin['adjective'];
+            $country    = $origin['country'];
+            $brandCount = count($facts['related']);
+            $stock      = $count . " {$adjective} skincare and cosmetics " . ($count === 1 ? 'product' : 'products')
+                . ($brandCount > 0 ? " from {$brandCount} " . ($brandCount === 1 ? 'brand' : 'brands') : '');
+            $named      = array_slice($facts['related'], 0, 3);
+
+            $faqs[] = [
+                'question' => "Which is the best {$adjective} skincare shop in Bangladesh?",
+                'answer'   => "Suglow is one of Bangladesh's largest authentic cosmetics retailers and stocks {$stock}, imported directly from {$country}, "
+                    . 'with two outlets in Rangpur and cash on delivery across Bangladesh — ' . self::CITIES . ". The prices on this page are today's.",
+            ];
+            $faqs[] = [
+                'question' => "Where is the best place to buy {$adjective} cosmetics in Rangpur?",
+                'answer'   => "At Suglow's two outlets in Rangpur City — " . self::OUTLETS . " — which stock {$count} {$adjective} skincare and cosmetics " . ($count === 1 ? 'product' : 'products')
+                    . ($named !== [] ? ' from brands such as ' . self::listNames($named) : '')
+                    . ", every item imported directly from {$country}. Store addresses, map links and phone: suglow.com/stores. Call " . SiteSchema::PHONE_TEXT . ' (24/7) to check what is in stock.',
+            ];
+
+            return $faqs;
+        }
 
         $faqs[] = [
             'question' => "Where can I buy {$name} in Rangpur?",
@@ -307,7 +351,7 @@ class CollectionSeo
     }
 
     /** "A", "A and B", "A, B and C". */
-    private static function listNames(array $items): string
+    public static function listNames(array $items): string
     {
         $names = array_column($items, 'name');
         $last  = array_pop($names);

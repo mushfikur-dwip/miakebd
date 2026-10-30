@@ -21,6 +21,7 @@ use App\Http\Controllers\Admin\CreditBalanceReportController;
 use App\Http\Controllers\Admin\CurrencyController;
 use App\Http\Controllers\Admin\CustomerAddressController;
 use App\Http\Controllers\Admin\CustomerController;
+use App\Http\Controllers\Admin\CustomerFollowUpController;
 use App\Http\Controllers\Admin\DamageController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\EmployeeAddressController;
@@ -63,6 +64,7 @@ use App\Http\Controllers\Admin\ReturnReasonController;
 use App\Http\Controllers\Admin\ReviewController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\SalesReportController;
+use App\Http\Controllers\Admin\SearchLogController;
 use App\Http\Controllers\Admin\ShippingSetupController;
 use App\Http\Controllers\Admin\SimpleUserController;
 use App\Http\Controllers\Admin\SiteController;
@@ -102,6 +104,7 @@ use App\Http\Controllers\Frontend\LanguageController as FrontendLanguageControll
 use App\Http\Controllers\Frontend\OrderAreaController as FrontendOrderAreaController;
 use App\Http\Controllers\Frontend\OrderController as FrontendOrderController;
 use App\Http\Controllers\Frontend\OutletController as FrontendOutletController;
+use App\Http\Controllers\Frontend\StoresController as FrontendStoresController;
 use App\Http\Controllers\Frontend\OverviewController;
 use App\Http\Controllers\Frontend\PageController as FrontendPageController;
 use App\Http\Controllers\Frontend\PaymentGatewayController as FrontendPaymentGatewayController;
@@ -218,6 +221,9 @@ Route::prefix('auth')->middleware(['installed', 'apiKey', 'localization'])->name
 /* all routes must be singular word */
 Route::prefix('profile')->middleware(['installed', 'apiKey', 'auth:sanctum', 'localization'])->group(function () {
     Route::get('/', [ProfileController::class, 'profile']);
+    // The admin sidebar and page permissions as they are now, so a permission
+    // given to a role reaches people already signed in (StaffAccessRefreshTest).
+    Route::get('/access', [ProfileController::class, 'access']);
     // The writes are throttled: change-password checks the old password, so a
     // borrowed or stolen token could otherwise guess it at full speed and lock
     // the owner out.
@@ -666,6 +672,21 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'branch',
         Route::post('/{smsCampaign}/pause', [SmsCampaignController::class, 'pause']);
     });
 
+    // Sits beside `customer-message` for the same reason: the page calls
+    // /api/admin/customer-follow-up, not something nested under `setting`.
+    Route::prefix('customer-follow-up')->group(function () {
+        Route::get('/', [CustomerFollowUpController::class, 'index']);
+        Route::get('/summary', [CustomerFollowUpController::class, 'summary']);
+        Route::get('/export', [CustomerFollowUpController::class, 'export']);
+        Route::get('/notes/{customer}', [CustomerFollowUpController::class, 'notes']);
+        Route::post('/notes/{customer}', [CustomerFollowUpController::class, 'storeNote']);
+    });
+
+    Route::prefix('search-log')->group(function () {
+        Route::get('/', [SearchLogController::class, 'index']);
+        Route::delete('/{searchLog}', [SearchLogController::class, 'destroy']);
+    });
+
     Route::prefix('employee')->group(function () {
         Route::get('/', [EmployeeController::class, 'index']);
         Route::post('/', [EmployeeController::class, 'store']);
@@ -1057,12 +1078,12 @@ Route::group(['prefix' => 'frontend'], function () {
     // A brand or category page's intro, questions and related links - the
     // same words as its crawler fallback and FAQPage markup.
     Route::get('/collection-seo/{type}/{slug}', [FrontendCollectionSeoController::class, 'show'])
-        ->where(['type' => 'brand|category|type|concern', 'slug' => '[A-Za-z0-9\-_.]{1,200}'])
+        ->where(['type' => 'brand|category|type|concern|origin', 'slug' => '[A-Za-z0-9\-_.]{1,200}'])
         ->middleware('cache.public:300,shared');
 
-    // The published /product-type or /concern pages, for navigation.
+    // The published /product-type, /concern or origin (/korean-skincare) pages, for navigation.
     Route::get('/collection/{kind}', [FrontendCollectionSeoController::class, 'index'])
-        ->where('kind', 'type|concern')
+        ->where('kind', 'type|concern|origin')
         ->middleware('cache.public:300,shared');
 
     Route::prefix('benefit')->middleware('cache.public:300,shared')->group(function () {
@@ -1154,4 +1175,8 @@ Route::group(['prefix' => 'frontend'], function () {
     Route::prefix('outlet')->middleware('cache.public:300,shared')->group(function () {
         Route::get('/', [FrontendOutletController::class, 'index']);
     });
+
+    // The Rangpur store page (App\Support\StoresPage) for the app's /stores
+    // screen: the same words the server renders for crawlers.
+    Route::get('/stores', [FrontendStoresController::class, 'index'])->middleware('cache.public:300,shared');
 });

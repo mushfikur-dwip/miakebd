@@ -311,6 +311,19 @@
                     </div>
 
                     <div class="form-col-12">
+                        <div class="relative group inline-block">
+                            <label for="search_terms" class="db-field-title">{{ $t("label.search_words") }} <i class="lab lab-fill-info lab-font-size-14"></i></label>
+
+                            <span class="min-w-[200px] w-full absolute bottom-full mb-2 hidden group-hover:block bg-gray-800 text-white text-sm rounded px-2 py-1">
+                                {{ $t('message.search_words_hint') }}
+                            </span>
+                        </div>
+
+                        <textarea id="search_terms" rows="2" class="db-field-control" v-model="props.form.search_terms" :class="errors.search_terms ? 'invalid' : ''"></textarea>
+                        <small class="db-field-alert" v-if="errors.search_terms">{{ errors.search_terms[0] }}</small>
+                    </div>
+
+                    <div class="form-col-12">
                         <label for="description" class="db-field-title">{{ $t("label.description") }}</label>
                         <div :class="errors.description ? 'invalid textarea-error-box-style' : ''">
                             <quill-editor id="description" v-model:value="props.form.description"
@@ -542,6 +555,7 @@ export default {
                 tags: "",
                 convertTags: [],
                 description: "",
+                search_terms: "",
             };
             this.getSku();
         },
@@ -606,6 +620,7 @@ export default {
                     tags: "",
                     convertTags: [],
                     description: "",
+                    search_terms: "",
                 };
                 this.getSku();
                 this.errors = {};

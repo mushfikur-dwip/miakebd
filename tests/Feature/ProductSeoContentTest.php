@@ -109,6 +109,9 @@ class ProductSeoContentTest extends TestCase
             'Is Gift Hamper at Suglow original?',
             'Can I buy Gift Hamper with cash on delivery?',
             'Is Gift Hamper in stock?',
+            // Care:Nel is a Korean brand, so even a name that says nothing
+            // about origin gets the brand's country (BrandOrigins).
+            'Where is Gift Hamper made?',
         ], $this->questions($faq));
         $this->assertStringContainsString('Gift Hamper costs ৳1,220 at Suglow.', $faq['mainEntity'][0]['acceptedAnswer']['text']);
         $this->assertStringContainsString('Is Gift Hamper in stock?', $this->prerender($html));
@@ -148,7 +151,7 @@ class ProductSeoContentTest extends TestCase
 
         $this->assertSame('Does it suit oily skin?', $questions[0]);
         $this->assertSame('How do I use a serum?', end($questions));
-        $this->assertContains('What size is Care:Nel Cicavita B5 Serum 30ml?', $questions);
+        $this->assertContains('What size is Care:Nel Cicavita B5 Serum 30ml and where is it made?', $questions);
     }
 
     public function test_facts_link_brand_and_category_and_list_size_and_origin(): void
@@ -170,6 +173,23 @@ class ProductSeoContentTest extends TestCase
         $this->assertArrayNotHasKey('Price', $byKey);
         $this->assertArrayNotHasKey('Delivery charge', $byKey);
         $this->assertSame('Out of stock', $byKey['Availability']['value']);
+    }
+
+    /**
+     * A Korean brand's product says so even when its name does not: the
+     * fact table, the Product markup's countryOfOrigin and the generated
+     * about text all read the brand's home country (App\Support\BrandOrigins).
+     */
+    public function test_a_korean_brands_product_states_its_origin_without_the_name_saying_so(): void
+    {
+        $product = $this->product('Care:Nel Cicavita B5 Serum 30ml');
+
+        $facts = $this->getJson('/api/frontend/product/show/' . $product->slug)->assertOk()->json('data.facts');
+        $this->assertSame('South Korea', array_column($facts, null, 'key')['Origin']['value']);
+
+        $schema = $this->node($this->get('/product/' . $product->slug)->assertOk()->getContent(), 'Product');
+        $this->assertSame(['@type' => 'Country', 'name' => 'South Korea'], $schema['countryOfOrigin']);
+        $this->assertContains(['@type' => 'PropertyValue', 'name' => 'Origin', 'value' => 'South Korea'], $schema['additionalProperty']);
     }
 
     public function test_the_product_graph_joins_the_brand_page(): void

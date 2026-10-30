@@ -123,18 +123,16 @@ class DashboardService
         }
 
 
-        $salesSummaryArray = [];
-        if ($date_diff > 0) {
-            $salesSummaryArray['total_sales']   = AppLibrary::currencyAmountFormat($total_sales);
-            $salesSummaryArray['avg_per_day']   = AppLibrary::currencyAmountFormat($total_sales / $date_diff);
-            $salesSummaryArray['per_day_sales'] = $dateRangeValueArray;
-        } else {
-            $salesSummaryArray['total_sales']   = AppLibrary::currencyAmountFormat($total_sales);
-            $salesSummaryArray['avg_per_day']   = AppLibrary::currencyAmountFormat($total_sales);
-            $salesSummaryArray['per_day_sales'] = $dateRangeValueArray;
-        }
+        // Both ends count: the 1st to the 2nd is two days, not one. The gap
+        // between the dates was the divisor, so 300 sold over those two days
+        // showed an average of 300 a day, and one day was a special case.
+        $days = $date_diff + 1;
 
-        return $salesSummaryArray;
+        return [
+            'total_sales'   => AppLibrary::currencyAmountFormat($total_sales),
+            'avg_per_day'   => AppLibrary::currencyAmountFormat($total_sales / $days),
+            'per_day_sales' => $dateRangeValueArray,
+        ];
     }
 
     public function customerStates(Request $request)

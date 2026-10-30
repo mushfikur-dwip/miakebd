@@ -6,10 +6,12 @@ use App\Http\Requests\BlogPostRequest;
 use App\Http\Requests\PaginateRequest;
 use App\Libraries\QueryExceptionLibrary;
 use App\Models\BlogPost;
+use App\Models\BlogTag;
 use App\Support\BlogMetaResolver;
 use App\Support\BlogVideo;
 use Exception;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -95,8 +97,20 @@ class BlogPostService
 
             $validated['videos'] = array_map([BlogVideo::class, 'forStorage'], $validated['videos'] ?? []);
 
-            $post = BlogPost::create($validated);
-            $this->syncTags($post, $request);
+            // The tags are checked BEFORE anything is written, and the article
+            // and its tags land in one transaction. Attaching a tag that had
+            // been deleted meanwhile used to fail after the article was already
+            // stored: the admin saw "failed", and the retry made a second copy.
+            $tagIds = $this->tagIds($request);
+
+            $post = DB::transaction(function () use ($validated, $tagIds) {
+                $post = BlogPost::create($validated);
+                if ($tagIds !== null) {
+                    $post->tags()->sync($tagIds);
+                }
+
+                return $post;
+            });
 
             if ($request->image) {
                 $post->addMediaFromRequest('image')->toMediaCollection('blog-post-cover');
@@ -139,8 +153,14 @@ class BlogPostService
                 $validated['videos'] = array_map([BlogVideo::class, 'forStorage'], $validated['videos'] ?? []);
             }
 
-            $blogPost->update($validated);
-            $this->syncTags($blogPost, $request);
+            $tagIds = $this->tagIds($request);
+
+            DB::transaction(function () use ($blogPost, $validated, $tagIds) {
+                $blogPost->update($validated);
+                if ($tagIds !== null) {
+                    $blogPost->tags()->sync($tagIds);
+                }
+            });
 
             if ($request->image) {
                 $blogPost->clearMediaCollection('blog-post-cover');
@@ -184,26 +204,35 @@ class BlogPostService
     }
 
     /**
-     * Attach the selected concerns.
+     * The selected concerns (tags), checked against the table.
      *
      * The form posts `tags` as a comma-separated id list, because FormData
      * flattens arrays awkwardly and `tags[]` keys arrive inconsistently across
      * the PATCH/POST spoofing this admin uses. Absent key means "not submitted"
-     * and leaves existing tags alone; an empty string means "clear them".
+     * (null: leave existing tags alone); an empty string means "clear them".
+     *
+     * @return int[]|null
+     *
+     * @throws Exception 422 when a selected tag no longer exists
      */
-    private function syncTags(BlogPost $post, BlogPostRequest $request): void
+    private function tagIds(BlogPostRequest $request): ?array
     {
         if (!$request->has('tags')) {
-            return;
+            return null;
         }
 
         $ids = collect(explode(',', (string) $request->input('tags')))
             ->map(fn($id) => (int) trim($id))
             ->filter()
             ->unique()
+            ->values()
             ->all();
 
-        $post->tags()->sync($ids);
+        if ($ids && BlogTag::whereIn('id', $ids)->count() !== count($ids)) {
+            throw new Exception(trans('all.message.blog_tag_missing'), 422);
+        }
+
+        return $ids;
     }
 
     private function uniqueSlug(?string $preferred, string $title, ?int $ignoreId = null): string

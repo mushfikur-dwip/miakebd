@@ -1,17 +1,13 @@
 <template>
     <LoadingComponent :props="loading" />
     <div
-        class="w-full max-w-3xl mx-auto rounded-2xl flex overflow-hidden gap-y-6 bg-white shadow-card mb-24 !sm:mb-0"
+        class="auth-card w-full max-w-3xl mx-auto rounded-2xl flex overflow-hidden gap-y-6 bg-white shadow-card mb-24 !sm:mb-0"
     >
-        <img
-            :src="APP_URL + '/images/art/auth.webp'"
-            alt="banners"
-            class="w-full hidden sm:block sm:max-w-xs md:max-w-sm flex-shrink-0 object-cover"
-        />
+        <AuthArtComponent variant="signin" />
         <!-- The second step of a staff sign-in (App\Support\StaffLoginOtp):
              the password was right, a code went to the account's phone or
              email, and nothing is signed in until it is typed here. -->
-        <form v-if="mfa.challenge" class="w-full p-6" @submit.prevent="verifyOtp">
+        <form v-if="mfa.challenge" class="auth-form w-full p-6" @submit.prevent="verifyOtp">
             <div class="text-center mb-8">
                 <h3 class="capitalize text-2xl mb-2 font-bold text-primary">
                     {{ $t("label.sign_in_code") }}
@@ -55,7 +51,7 @@
                 {{ $t("label.back_to_sign_in") }}
             </button>
         </form>
-        <form v-else class="w-full p-6" @submit.prevent="login">
+        <form v-else class="auth-form w-full p-6" @submit.prevent="login">
             <div class="text-center mb-8">
                 <h3 class="capitalize text-2xl mb-2 font-bold text-primary">
                     {{ $t("label.sign_in") }}
@@ -250,6 +246,7 @@
 </template>
 
 <script>
+import AuthArtComponent from "./AuthArtComponent.vue";
 import router from "../../../router";
 import LoadingComponent from "../components/LoadingComponent";
 import alertService from "../../../services/alertService";
@@ -258,7 +255,7 @@ import ENV from "../../../config/env";
 
 export default {
     name: "LoginComponent",
-    components: { LoadingComponent },
+    components: { AuthArtComponent, LoadingComponent },
     data() {
         return {
             loading: {

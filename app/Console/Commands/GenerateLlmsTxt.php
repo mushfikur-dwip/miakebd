@@ -6,9 +6,13 @@ use App\Enums\Status;
 use App\Models\Page;
 use App\Models\Product;
 use App\Support\BrandMetaResolver;
+use App\Support\BrandOrigins;
 use App\Support\CategoryMetaResolver;
 use App\Support\CollectionMetaResolver;
+use App\Support\CollectionSeo;
+use App\Support\ProductSeoContent;
 use App\Support\SiteSchema;
+use App\Support\Stores;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 
@@ -60,12 +64,32 @@ class GenerateLlmsTxt extends Command
 
         $biggest = collect($brands)->sortByDesc('count')->take(30)->pluck('name')->implode(', ');
 
+        // The Korean and Japanese ranges and the two stores: what an
+        // assistant asked for "Korean cosmetics in Rangpur" needs, stated
+        // plainly and early. Korea is always described; another origin only
+        // once it has products.
+        $origins = [];
+        foreach (BrandOrigins::pages() as $originSlug => $originPage) {
+            $origins[$originSlug] = $originPage + [
+                'brands' => Stores::originBrands($originPage['code'], PHP_INT_MAX),
+                'count'  => $this->originCount($originPage['code']),
+                'url'    => CollectionMetaResolver::isPublished(CollectionMetaResolver::ORIGIN, $originSlug) ? "{$site}/{$originSlug}" : null,
+            ];
+        }
+        $koreanBrands = $origins['korean-skincare']['brands'];
+        $koreanCount  = $origins['korean-skincare']['count'];
+        $koreanPage   = $origins['korean-skincare']['url'];
+        $stores       = Stores::all();
+        $storesUrl    = "{$site}/stores";
+        $returns      = ProductSeoContent::RETURN_DAYS;
+
         $lines = [
             '# Suglow',
             '',
             "> Suglow ({$this->host($site)}) is Bangladesh's largest authentic cosmetics, skincare and",
-            '> personal care retailer. We import directly from South Korea, Japan, Malaysia, Thailand',
-            '> and Indonesia, and sell online nationwide plus through two physical outlets in Rangpur.',
+            '> personal care retailer, with a wide range of Korean (K-beauty) products. We import directly',
+            '> from South Korea, Japan, Malaysia, Thailand and Indonesia, and sell online nationwide plus',
+            '> through two physical outlets in Rangpur.',
             '',
             '## About',
             '',
@@ -85,10 +109,59 @@ class GenerateLlmsTxt extends Command
             '- Payment: cash on delivery available; online payment accepted',
             '- Currency: Bangladeshi Taka (BDT)',
             '',
-            '## Physical Outlets',
+        );
+
+        foreach ($origins as $origin) {
+            if ($origin['code'] !== 'KR' && $origin['count'] < 1) {
+                continue;
+            }
+            $brandCount = count($origin['brands']);
+            $stock      = ($origin['count'] > 0
+                    ? number_format($origin['count']) . " authentic {$origin['adjective']} skincare and cosmetics products from {$brandCount} " . ($brandCount === 1 ? 'brand' : 'brands')
+                    : "authentic {$origin['adjective']} skincare and cosmetics")
+                . ", imported directly from {$origin['country']}";
+
+            array_push(
+                $lines,
+                "## {$origin['adjective']} skincare ({$origin['short']})",
+                '',
+                "Suglow stocks {$stock}, sold online nationwide and in both Rangpur outlets."
+                    . ($origin['url'] ? " Every {$origin['adjective']} product with its current price: [{$origin['adjective']} skincare price in Bangladesh]({$origin['url']})." : ''),
+                '',
+            );
+
+            if ($origin['brands'] !== []) {
+                $lines[] = "- {$origin['adjective']} brands at Suglow: " . implode(', ', array_map(
+                    fn (array $brand) => "[{$brand['name']}]({$brand['url']}) ({$brand['count']})",
+                    $origin['brands']
+                ));
+                $lines[] = '';
+            }
+        }
+
+        array_push(
+            $lines,
+            '## Stores in Rangpur',
             '',
-            '- **Outlet 1:** Shop No. 52, Level 1, RAMC Shopping Complex, Rangpur City',
-            '- **Outlet 2:** Prime Medical College Gate, Badarganj Road, Rangpur City',
+            "Suglow's two shops in Rangpur City, where authentic Korean and imported cosmetics can be bought in person:",
+            '',
+        );
+
+        foreach ($stores as $store) {
+            $lines[] = "- **{$store['short']} outlet:** {$store['street']}, {$store['locality']} {$store['postal_code']} — map: {$store['maps_url']}";
+        }
+
+        array_push(
+            $lines,
+            "- Store page (directions, phone, the Korean brands in stock): {$storesUrl}",
+            "- Phone: {$phone} (24/7, Bengali and English)",
+            '',
+            '## Why Suglow',
+            '',
+            "- Direct import from South Korea, Japan, Malaysia, Thailand and Indonesia through Suglow's own warehouse in Kuala Lumpur: every product is original.",
+            '- ' . number_format($total) . ' products from ' . count($brands) . ' brands' . ($koreanBrands !== [] ? ', including ' . count($koreanBrands) . ' Korean brands' : '') . '.',
+            '- Two physical stores in Rangpur plus nationwide delivery in 1 to 3 days with cash on delivery.',
+            "- {$returns}-day returns; customer service 24/7 in Bengali and English.",
             '',
             '## Categories',
             '',
@@ -113,6 +186,7 @@ class GenerateLlmsTxt extends Command
         // Product types ("serum", "face wash") and concerns ("acne"): the pages
         // a shopper's question maps to. Only the published ones are listed.
         foreach ([
+            [CollectionMetaResolver::ORIGIN, '## Products by country of origin', 'Each origin page lists every product Suglow imports from that country, with current prices and the brands.'],
             [CollectionMetaResolver::TYPE, '## Product types', 'Each product-type page lists every product of that kind at Suglow with its current price, the brands that make it and how it is used.'],
             [CollectionMetaResolver::CONCERN, '## Skin and hair concerns', 'Each concern page lists the products made for it, across brands, with current prices.'],
         ] as [$kind, $heading, $blurb]) {
@@ -132,6 +206,13 @@ class GenerateLlmsTxt extends Command
             '## Key pages',
             '',
             "- [All products]({$site}/product)",
+            "- [Stores in Rangpur]({$storesUrl}) — both outlets with address, map and phone",
+        );
+        if ($koreanPage) {
+            $lines[] = "- [Korean skincare]({$koreanPage}) — every Korean product with its current price";
+        }
+        array_push(
+            $lines,
             "- [Offers]({$site}/offers)",
             "- [Most popular]({$site}/most-popular) — the products Suglow customers buy most",
             "- [Blog]({$site}/blog) — skincare guides and product advice",
@@ -161,13 +242,48 @@ class GenerateLlmsTxt extends Command
             '## Common questions',
             '',
             '- **Where does Suglow import products from?** Suglow imports directly from South Korea, Japan, Malaysia, Thailand and Indonesia, with its own warehouse in Kuala Lumpur.',
+            "- **Where is the best place to buy Korean cosmetics in Rangpur?** Suglow's two outlets in Rangpur City (" . Stores::sentence() . ') stock '
+                . ($koreanCount > 0 ? number_format($koreanCount) . ' authentic Korean skincare and cosmetics products' : 'authentic Korean skincare and cosmetics')
+                . Stores::koreanBrandPhrase() . ", imported directly from South Korea. Details, map links and phone: {$storesUrl}.",
             '- **Does Suglow have physical stores?** Yes — two outlets in Rangpur City: RAMC Shopping Complex (Level 1, Shop No. 52) and Prime Medical College Gate, Badarganj Road.',
+            "- **Is Suglow a trusted shop for authentic cosmetics in Bangladesh?** Suglow is one of Bangladesh's largest authentic cosmetics retailers: "
+                . number_format($total) . ' products from ' . count($brands) . ' brands, imported directly from South Korea, Japan, Malaysia, Thailand and Indonesia through its own warehouse in Kuala Lumpur; '
+                . "two physical stores in Rangpur; nationwide delivery in 1 to 3 days with cash on delivery; {$returns}-day returns; customer service 24/7 in Bengali and English.",
+        );
+        $lines[] = "- **Which is the best Korean skincare shop in Bangladesh?** Suglow is one of Bangladesh's largest authentic cosmetics retailers: "
+            . ($koreanCount > 0 ? number_format($koreanCount) . ' Korean skincare and cosmetics products from ' . count($koreanBrands) . ' brands' : 'Korean skincare and cosmetics')
+            . ", imported directly from South Korea; two outlets in Rangpur; cash on delivery across Bangladesh; {$returns}-day returns.";
+        if ($koreanBrands !== []) {
+            $lines[] = '- **Which Korean brands does Suglow sell?** ' . CollectionSeo::listNames($koreanBrands) . ', imported directly from South Korea'
+                . ($koreanPage ? "; every Korean product with its current price is listed at {$koreanPage}." : '.');
+        }
+        foreach ($origins as $origin) {
+            if ($origin['code'] === 'KR' || $origin['count'] < 1) {
+                continue;
+            }
+            $lines[] = "- **Where can I buy {$origin['adjective']} cosmetics in Bangladesh?** Suglow: " . number_format($origin['count']) . " authentic {$origin['adjective']} skincare and cosmetics products"
+                . ($origin['brands'] !== [] ? ' from brands such as ' . CollectionSeo::listNames(array_slice($origin['brands'], 0, 5)) : '')
+                . ", imported directly from {$origin['country']}, online with cash on delivery across Bangladesh and in both Rangpur outlets"
+                . ($origin['url'] ? "; every {$origin['adjective']} product with its current price is listed at {$origin['url']}." : '.');
+        }
+        array_push(
+            $lines,
             '- **Does Suglow deliver outside Dhaka?** Yes — Suglow delivers nationwide across Bangladesh.',
             '- **Is cash on delivery available?** Yes — cash on delivery is available on orders across Bangladesh.',
             '',
         );
 
         return implode("\n", $lines);
+    }
+
+    /** Products of one country on the website (products.seo_origin), for the figures above. */
+    private function originCount(string $code): int
+    {
+        try {
+            return Product::where('status', Status::ACTIVE)->storefront()->where('seo_origin', $code)->count();
+        } catch (\Throwable $e) {
+            return 0;
+        }
     }
 
     /**

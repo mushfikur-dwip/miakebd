@@ -93,16 +93,18 @@ class GenerateSitemap extends Command
 
         // Product-type and concern pages: only the published ones (enough
         // products, not a category's topic). See CollectionMetaResolver.
-        foreach ([\App\Support\CollectionMetaResolver::TYPE, \App\Support\CollectionMetaResolver::CONCERN] as $kind) {
+        foreach ([\App\Support\CollectionMetaResolver::ORIGIN, \App\Support\CollectionMetaResolver::TYPE, \App\Support\CollectionMetaResolver::CONCERN] as $kind) {
             foreach (\App\Support\CollectionMetaResolver::all($kind) as $page) {
                 $this->writeUrl($writer, $page['url'], now(), 'weekly', '0.8');
                 $count++;
             }
         }
 
+        // The Rangpur store page: always there (App\Support\StoresPage).
+        $this->writeUrl($writer, "{$baseUrl}/stores", now(), 'weekly', '0.8');
         $this->writeUrl($writer, "{$baseUrl}/offers", now(), 'daily', '0.7');
         $this->writeUrl($writer, "{$baseUrl}/most-popular", now(), 'daily', '0.7');
-        $count += 2;
+        $count += 3;
 
         Page::query()
             ->select(['id', 'slug', 'updated_at', 'status'])

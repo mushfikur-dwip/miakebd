@@ -13,9 +13,18 @@
 
             <div v-if="wide.length > 0" class="flex flex-col gap-4 sm:gap-6"
                 :class="grid.length > 0 ? 'mt-4 sm:mt-6' : ''">
+                <!-- A slim strip, the shape other shops give a fixed mid-page
+                     banner - the owner found the full artwork shape too tall
+                     (2026-10-23). max-height, not aspect-ratio: artwork
+                     already drawn slim (1689:300 and thinner) shows whole,
+                     while today's 1689:600 banners get a centre crop to
+                     ~3.75:1. That crop was checked against the live Puja
+                     artwork - headline and bottom chip both survive; any
+                     slimmer cuts them. Phones keep the whole banner - at
+                     390px wide there is no height to spare. -->
                 <BannerLinkComponent v-for="banner in wide" :key="banner.id" :link="banner.link">
-                    <img class="w-full rounded-2xl" :src="banner.image" :alt="banner.title || 'Suglow'" loading="lazy"
-                        decoding="async">
+                    <img class="w-full rounded-2xl sm:max-h-[300px] sm:object-cover sm:object-center" :src="banner.image"
+                        :alt="banner.title || 'Suglow'" loading="lazy" decoding="async">
                 </BannerLinkComponent>
             </div>
         </div>

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\Ask;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\PaymentStatus;
@@ -101,6 +102,27 @@ class Order extends Model
     {
         return (int) $this->payment_status === PaymentStatus::PAID
             && !in_array((int) $this->status, [OrderStatus::CANCELED, OrderStatus::REJECTED], true);
+    }
+
+    /**
+     * What the Customer Follow-up page counts as the customer having bought
+     * something - looser than scopeCountedAsSale(), which needs PAID on
+     * every order. A till sale is paid at once, so POS still needs PAID; a
+     * cash-on-delivery order is only paid on delivery, so online/pick-up
+     * orders instead need `active` (a real placed order, not an abandoned
+     * checkout). Either way a cancelled or rejected order never counts.
+     */
+    public function scopePurchase($query)
+    {
+        return $query->where(function ($group) {
+            $group->where(function ($pos) {
+                $pos->where('order_type', OrderType::POS)
+                    ->where('payment_status', PaymentStatus::PAID);
+            })->orWhere(function ($online) {
+                $online->where('order_type', '!=', OrderType::POS)
+                    ->where('active', Ask::YES);
+            });
+        })->whereNotIn('status', [OrderStatus::CANCELED, OrderStatus::REJECTED]);
     }
 
     /** Rung up at the till rather than ordered online. */

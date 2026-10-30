@@ -6,6 +6,7 @@ use App\Enums\Activity;
 use App\Enums\Ask;
 use App\Libraries\AppLibrary;
 use App\Support\ProductSeoContent;
+use App\Support\ShippingReturnText;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 class SimpleProductDetailsResource extends JsonResource
@@ -47,7 +48,9 @@ class SimpleProductDetailsResource extends JsonResource
             // The merchant's own text, else the generated about paragraph, so
             // the Product Details tab is never empty.
             'details'                   => filled($this->description) ? $this->description : '<p>' . e($content['about'][0] ?? '') . '</p>',
-            'shipping_and_return'       => $this->shipping_and_return,
+            // The product's own text when the admin wrote some, else the
+            // shop-wide Bangla default - the tab was empty on every product.
+            'shipping_and_return'       => ShippingReturnText::forProduct($this->shipping_and_return),
             'category_slug'             => $this->category?->slug,
             'unit'                      => $this->unit?->name,
             'stock'                     => $this->show_stock_out == Activity::DISABLE ? ($this->can_purchasable == Ask::NO ? (int)env('NON_PURCHASE_QUANTITY') : (int)$this->stock_items_sum_quantity) : 0,

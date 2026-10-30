@@ -1,17 +1,26 @@
 <template>
-    <section class="storefront-welcome container" aria-labelledby="storefront-heading">
-        <div>
-            <p class="storefront-eyebrow">{{ setting.site_homepage_label || 'Suglow · Beauty & everyday care' }}</p>
-            <h1 id="storefront-heading">{{ setting.site_homepage_title || 'Find your everyday glow.' }}</h1>
-            <p class="storefront-intro">{{ setting.site_homepage_description || 'Explore skincare, makeup and beauty essentials in Bangladesh.' }}</p>
-        </div>
-        <router-link :to="{ name: 'frontend.product' }" class="storefront-shop-link">
-            {{ $t('label.explore_all_products') }}
-            <i class="lab-line-arrow-right rtl:rotate-180" aria-hidden="true"></i>
-        </router-link>
-    </section>
-
     <SliderComponent />
+
+    <!-- The shop's introduction as a slim strip card under the hero (the
+         owner asked for it there, like the thin promo strips other shops run,
+         2026-10-23): the carousel opens the page, then this low band - words
+         left, button right. Still the page's h1, still the three admin-written
+         lines (Settings -> Site -> Homepage introduction). The card is inside
+         the container, not the container itself, so on phones it keeps the
+         page's side margins. -->
+    <section class="container mb-6 sm:mb-10" aria-labelledby="storefront-heading">
+        <div class="storefront-welcome">
+            <div>
+                <p class="storefront-eyebrow">{{ setting.site_homepage_label || 'Suglow · Beauty & everyday care' }}</p>
+                <h1 id="storefront-heading">{{ setting.site_homepage_title || 'Find your everyday glow.' }}</h1>
+                <p class="storefront-intro">{{ setting.site_homepage_description || 'Explore skincare, makeup and beauty essentials in Bangladesh.' }}</p>
+            </div>
+            <router-link :to="{ name: 'frontend.product' }" class="storefront-shop-link">
+                {{ $t('label.explore_all_products') }}
+                <i class="lab-line-chevron-right rtl:rotate-180" aria-hidden="true"></i>
+            </router-link>
+        </div>
+    </section>
 
     <HomeBannerComponent />
 

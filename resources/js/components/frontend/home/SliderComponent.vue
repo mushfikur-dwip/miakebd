@@ -4,7 +4,9 @@
          paint. The fade held it at opacity 0 until the observer fired, so the
          banner - preloaded by master.blade.php and already downloaded - was
          counted as painted 0.6-1s late. -->
-    <section v-if="sliders.length > 0 || !fetched" class="mb-4 sm:mb-20">
+    <!-- mb-8, not the old mb-20: the introduction band now sits right under
+         the hero (HomeComponent) and brings its own breathing room. -->
+    <section v-if="sliders.length > 0 || !fetched" class="mb-4 sm:mb-8">
         <div class="container">
             <!-- Plain Swiper markup, turned into the carousel one frame after
                  the first slide has been painted (initHero). swiper/vue
@@ -54,7 +56,7 @@
                             <a v-if="safeLink(slider.link)" :href="safeLink(slider.link)"
                                 class="pointer-events-auto mt-1 inline-flex items-center gap-2 py-2 px-5 sm:py-2.5 sm:px-7 rounded-full bg-primary text-white text-sm font-bold capitalize shadow-btn-primary transition-all duration-300 hover:bg-primary/90 active:scale-95">
                                 {{ $t('label.shop_now') }}
-                                <i class="lab-line-arrow-right text-xs rtl:rotate-180"></i>
+                                <i class="lab-line-chevron-right text-xs rtl:rotate-180"></i>
                             </a>
                         </div>
                     </div>

@@ -406,12 +406,15 @@ class AccountAbuseLimitsTest extends TestCase
         $this->travel(61)->seconds();
         $this->assertLocked($this->rightFrom('192.0.2.1'));
 
+        // As verify-phone leaves the row: verified, carrying the hash of the
+        // proof it handed the owner's browser (OtpProofBindingTest).
         DB::table('otps')->insert([
             'phone' => '1711111111', 'code' => '+880', 'token' => '4821', 'is_verified' => Ask::YES, 'created_at' => now(),
+            'proof' => \App\Support\OtpProof::hash('owner-proof'),
         ]);
         $reset = $this->withServerVariables(['REMOTE_ADDR' => self::OWNER_IP])->withHeaders(['x-api-key' => 'test-key'])
             ->postJson('/api/auth/forgot-password/reset-password', [
-                'phone' => '1711111111', 'country_code' => '+880',
+                'phone' => '1711111111', 'country_code' => '+880', 'proof' => 'owner-proof',
                 'password' => 'brand-new-1', 'password_confirmation' => 'brand-new-1',
             ])->assertCreated();
         $this->assertNotNull($reset->getCookie(LoginLock::COOKIE, false));

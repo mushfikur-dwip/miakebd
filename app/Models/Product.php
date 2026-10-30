@@ -7,6 +7,7 @@ use App\Enums\OrderStatus;
 use App\Enums\Status;
 use App\Models\Concerns\HasOutletStock;
 use App\Models\Concerns\ResolvesMediaUrls;
+use App\Support\Search\ProductSearchResult;
 use Spatie\Image\Enums\Fit;
 use Spatie\MediaLibrary\HasMedia;
 use Illuminate\Support\Facades\Auth;
@@ -45,6 +46,9 @@ class Product extends Model implements HasMedia
         'warranty',
         'refundable',
         'description',
+        // The admin's own "Search words" box (Task 9): other names
+        // customers type for this product, read by ProductSearchIndex.
+        'search_terms',
         'shipping_and_return',
         'add_to_flash_sale',
         'discount',
@@ -56,6 +60,7 @@ class Product extends Model implements HasMedia
         // Derived from the name by seo:generate (App\Support\ProductTypes).
         'seo_type',
         'seo_concerns',
+        'seo_origin',
     ];
     protected array $dates = ['deleted_at'];
     protected $casts = [
@@ -131,6 +136,46 @@ class Product extends Model implements HasMedia
             'CASE WHEN EXISTS (SELECT 1 FROM media WHERE media.model_type = ? AND media.model_id = products.id AND media.collection_name = ?) THEN 0 ELSE 1 END',
             [$this->getMorphClass(), 'product']
         );
+    }
+
+    /** Only the products a ProductSearchResult matched. */
+    public function scopeSearchMatched($query, ProductSearchResult $result)
+    {
+        return $query->whereIn('products.id', $result->ids);
+    }
+
+    /**
+     * Closest-matching first, by a ProductSearchResult's dense ranks - one
+     * `products.id IN (...)` clause per rank, database-agnostic (no JSON, no
+     * FIELD()/array_position) so it runs the same on sqlite in tests and
+     * MySQL in production. Applied ahead of any other order (photosFirst,
+     * for example) so ties within a rank still fall back to that order.
+     * Adds no order at all when there is nothing to rank.
+     */
+    public function scopeSearchRanked($query, ProductSearchResult $result)
+    {
+        if ($result->ids === []) {
+            return $query;
+        }
+
+        $byRank = [];
+        foreach ($result->ids as $id) {
+            $byRank[$result->ranks[$id]][] = $id;
+        }
+        ksort($byRank);
+
+        $cases = [];
+        $bindings = [];
+
+        foreach ($byRank as $rank => $ids) {
+            $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+            $cases[] = "WHEN products.id IN ({$placeholders}) THEN {$rank}";
+            array_push($bindings, ...$ids);
+        }
+
+        $sql = 'CASE '.implode(' ', $cases).' ELSE '.count($byRank).' END';
+
+        return $query->orderByRaw($sql, $bindings);
     }
 
     public function scopeRandAndLimitOrOrderBy($query, $rand = 0, $orderColumn = 'id', $orderType = 'asc')

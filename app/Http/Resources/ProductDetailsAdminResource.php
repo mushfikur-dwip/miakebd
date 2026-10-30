@@ -39,6 +39,7 @@ class ProductDetailsAdminResource extends JsonResource
             "refundable"                   => $this->refundable,
             "status"                       => $this->status,
             "tags"                         => AppLibrary::tagString($this?->tags),
+            "search_terms"                 => $this->search_terms ?? '',
             "description"                  => $this->description === null ? '' : $this->description,
             "preview"                      => $this->preview,
             "image"                        => $this->preview,

@@ -7,6 +7,7 @@ use Exception;
 use App\Enums\Status;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\TokenStoreRequest;
+use App\Support\TokenIdle;
 use Laravel\Sanctum\PersonalAccessToken;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +29,16 @@ class RefreshTokenController extends Controller
     public function refreshToken(TokenStoreRequest $request)
     {
         try {
+            // Idle expiry first (App\Support\TokenIdle), and OUTSIDE the
+            // rotation transaction: the check deletes an idle token, as every
+            // authenticated route does, and that deletion has to survive the
+            // refusal below. This route never asked, so a token copied off a
+            // lost phone months ago could be swapped for a brand-new live one.
+            $presented = PersonalAccessToken::findToken((string) $request->token);
+            if ($presented && TokenIdle::expired($presented)) {
+                throw new Exception('invalid token');
+            }
+
             return DB::transaction(function () use ($request) {
                 $token = PersonalAccessToken::findToken((string) $request->token);
 

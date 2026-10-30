@@ -17,6 +17,10 @@ export const auth = {
         authDefaultPermission: {},
         phone: {},
         email: {},
+        // The one-time proof verify-phone/verify-email hands this browser.
+        // Register, login-verify and reset-password refuse without it, so a
+        // code verified here cannot be used from another session.
+        otpProof: null,
         authDefaultMenu: {},
     },
     getters: {
@@ -52,6 +56,9 @@ export const auth = {
         },
         authDefaultMenu: function (state) {
             return state.authDefaultMenu;
+        },
+        otpProof: function (state) {
+            return state.otpProof;
         },
     },
     actions: {
@@ -150,6 +157,7 @@ export const auth = {
                 axios
                     .post(url, payload)
                     .then((res) => {
+                        context.commit("otpProof", res.data.proof || null);
                         resolve(res);
                     })
                     .catch((err) => {
@@ -163,6 +171,7 @@ export const auth = {
                 axios
                     .post(url, payload)
                     .then((res) => {
+                        context.commit("otpProof", res.data.proof || null);
                         resolve(res);
                     })
                     .catch((err) => {
@@ -227,6 +236,7 @@ export const auth = {
                 axios
                     .post(url, payload)
                     .then((res) => {
+                        context.commit("otpProof", res.data.proof || null);
                         resolve(res);
                     })
                     .catch((err) => {
@@ -240,6 +250,7 @@ export const auth = {
                 axios
                     .post(url, payload)
                     .then((res) => {
+                        context.commit("otpProof", res.data.proof || null);
                         resolve(res);
                     })
                     .catch((err) => {
@@ -279,6 +290,15 @@ export const auth = {
             state.authDefaultPermission = payload.defaultPermission;
             state.authDefaultMenu = payload.defaultMenu;
         },
+        // The sidebar and page permissions as the server has them now
+        // (services/accessRefresh.js). Only these four: the session itself -
+        // token, epoch, user - is sign-in's business.
+        authAccess: function (state, payload) {
+            state.authMenu = payload.menu;
+            state.authPermission = payload.permission;
+            state.authDefaultPermission = payload.defaultPermission;
+            state.authDefaultMenu = payload.defaultMenu;
+        },
         // The token this page still held has been moved into the cookie.
         authTokenMoved: function (state) {
             state.authToken = null;
@@ -312,9 +332,13 @@ export const auth = {
         email: function (state, payload) {
             state.email.otp = payload;
         },
+        otpProof: function (state, payload) {
+            state.otpProof = payload;
+        },
         reset: function (state) {
             state.phone = {};
             state.email = {};
+            state.otpProof = null;
         },
     },
 };

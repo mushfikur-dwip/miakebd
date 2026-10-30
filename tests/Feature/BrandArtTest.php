@@ -59,8 +59,35 @@ class BrandArtTest extends TestCase
 
             $this->assertFileExists(public_path(ltrim($path, '/')), "$key points at a file that does not ship");
         }
+    }
 
-        $this->assertFileExists(public_path('images/art/auth.webp'), 'the sign-in pages show images/art/auth.webp');
+    /**
+     * The six sign-in / sign-up pages share AuthArtComponent (2026-10-24):
+     * a Higgsfield photograph per variant. New file names, not auth.webp, so
+     * the CDN cannot keep serving the old picture.
+     */
+    public function test_every_auth_page_shows_the_shared_art_and_its_photos_ship(): void
+    {
+        $art = file_get_contents(resource_path('js/components/frontend/auth/AuthArtComponent.vue'));
+
+        foreach (['auth-signin.webp', 'auth-signup.webp'] as $file) {
+            $this->assertStringContainsString('"' . $file . '"', $art);
+            $this->assertFileExists(public_path('images/art/' . $file), "images/art/$file does not ship");
+        }
+
+        foreach ([
+            'LoginComponent'                => 'signin',
+            'ForgotPasswordComponent'       => 'signin',
+            'ForgotPasswordVerifyComponent' => 'signin',
+            'ResetPasswordComponent'        => 'signin',
+            'SignupComponent'               => 'signup',
+            'SignupVerifyComponent'         => 'signup',
+        ] as $page => $variant) {
+            $vue = file_get_contents(resource_path("js/components/frontend/auth/$page.vue"));
+
+            $this->assertStringContainsString('<AuthArtComponent variant="' . $variant . '" />', $vue, "$page lost its art panel");
+            $this->assertStringContainsString('components: { AuthArtComponent', $vue, "$page does not register AuthArtComponent");
+        }
     }
 
     /** PaymentComponent's pictures for cash on delivery and the wallet. */

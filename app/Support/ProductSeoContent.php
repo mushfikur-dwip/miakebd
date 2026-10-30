@@ -25,7 +25,8 @@ class ProductSeoContent
 {
     private const CACHE_MINUTES = 30;
     private const MAX_FAQS = 7;
-    private const RETURN_DAYS = 7;
+    /** The shop's return window; the homepage answers state the same figure. */
+    public const RETURN_DAYS = 7;
 
     /** @return array{about: string[], faqs: array<int,array{question: string, answer: string}>, facts: array<int,array{key: string, value: string, url: ?string}>} */
     public static function build(Product $product): array
@@ -57,7 +58,10 @@ class ProductSeoContent
             fn () => ProductBrand::query()->where('status', Status::ACTIVE)->storefront()->pluck('name')->all()
         );
 
-        return ProductNameFacts::parse((string) $product->name, $brandNames);
+        // With the brand's home country as the origin when the name states
+        // none (BrandOrigins): what the fact table, the Product markup's
+        // countryOfOrigin and the generated text all read.
+        return BrandOrigins::enrich(ProductNameFacts::parse((string) $product->name, $brandNames), $product->brand?->name);
     }
 
     /** The product's type entry: the derived column first, else read from the name. */

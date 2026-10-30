@@ -33,3 +33,6 @@ Schedule::command('feeds:products')->hourly()->withoutOverlapping();
 
 // Tells Bing, Yandex, Seznam and Naver which pages changed. See App\Support\IndexNow.
 Schedule::command('indexnow:submit')->hourly()->withoutOverlapping();
+
+// Keeps search_logs bounded. See App\Services\SearchLogService.
+Schedule::command('search-log:prune')->dailyAt('02:30')->withoutOverlapping();

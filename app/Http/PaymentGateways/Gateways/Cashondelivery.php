@@ -6,12 +6,14 @@ use Exception;
 use App\Enums\Ask;
 use App\Enums\Status;
 use App\Models\Order;
+use App\Models\Product;
 use App\Models\Stock;
 use App\Enums\Activity;
 use App\Models\PaymentGateway;
 use App\Services\PaymentService;
 use App\Services\PaymentAbstract;
 use App\Services\StockGuard;
+use App\Support\StorefrontOrderGuard;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Dipokhalder\Settings\Facades\Settings;
@@ -73,23 +75,45 @@ class Cashondelivery extends PaymentAbstract
     {
         try {
             DB::transaction(function () use ($order, $request) {
-                if ($request->token) {
-                    $capturePaymentNotification = DB::table('capture_payment_notifications')->where([
-                        ['token', $request->token]
-                    ]);
-                    $token                      = $capturePaymentNotification->first();
-
-                    if (!blank($token) && $order->id == $token->order_id) {
-                        $order->active = Ask::YES;
-                        $order->save();
-                        $placed = Stock::where(['model_id' => $order->id, 'model_type' => Order::class, 'status' => Status::INACTIVE])->get();
-                        Stock::where(['model_id' => $order->id, 'model_type' => Order::class, 'status' => Status::INACTIVE])?->update(['status' => Status::ACTIVE]);
-                        // Its units are off the shelf now: one down to its last is announced.
-                        app(StockGuard::class)->settle(app(StockGuard::class)->changesOf($placed, 1, false), false);
-                        $capturePaymentNotification->delete();
-                        $this->response = true;
-                    }
+                if (!$request->token) {
+                    return;
                 }
+
+                $capturePaymentNotification = DB::table('capture_payment_notifications')->where([
+                    ['token', $request->token]
+                ]);
+                $token = $capturePaymentNotification->first();
+
+                if (blank($token) || $order->id != $token->order_id) {
+                    return;
+                }
+
+                // One confirmation at a time per order, and per product: two
+                // customers confirming the last unit together queue here, so
+                // the second sees what the first took.
+                Order::whereKey($order->id)->lockForUpdate()->first();
+                $placed     = Stock::where(['model_id' => $order->id, 'model_type' => Order::class, 'status' => Status::INACTIVE])->get();
+                $productIds = $placed->pluck('product_id')->unique()->values()->all();
+                Product::withTrashed()->whereIn('id', $productIds)->lockForUpdate()->get();
+
+                // Taken off sale since the draft was written? Then it is not sold.
+                StorefrontOrderGuard::assertOnSale($productIds);
+
+                Stock::where(['model_id' => $order->id, 'model_type' => Order::class, 'status' => Status::INACTIVE])->update(['status' => Status::ACTIVE]);
+
+                // The shelf, re-read now that these rows count. Checkout checked
+                // it when the draft was written, but a draft holds nothing, so
+                // two drafts for the last unit both passed - and both used to be
+                // confirmed, taking the shelf to -1 with the "stock cannot be
+                // zero" switch on. StockGuard refuses the one that would end
+                // below zero (this transaction rolls back, the order stays a
+                // draft) and announces an item down to its last.
+                app(StockGuard::class)->settle(app(StockGuard::class)->changesOf($placed, 1, false), true);
+
+                $order->active = Ask::YES;
+                $order->save();
+                $capturePaymentNotification->delete();
+                $this->response = true;
             });
 
             if ($this->response && $order->active == Ask::YES) {
@@ -98,7 +122,9 @@ class Cashondelivery extends PaymentAbstract
             return redirect()->route('payment.fail', ['order' => $order, 'paymentGateway' => 'cashondelivery'])->with('error', trans('all.message.something_wrong'));
         } catch (Exception $e) {
             Log::info($e->getMessage());
-            DB::rollBack();
+            // No DB::rollBack() here: the transaction above has already rolled
+            // itself back, and a second rollBack reaches past it to whatever
+            // transaction wraps this request.
             return redirect()->route('payment.fail', ['order' => $order, 'paymentGateway' => 'cashondelivery'])->with('error', $e->getMessage());
         }
     }

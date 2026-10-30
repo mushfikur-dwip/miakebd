@@ -23,6 +23,7 @@ use Illuminate\Support\Facades\Auth;
 use App\Http\Requests\ProductRequest;
 use App\Http\Requests\PaginateRequest;
 use App\Support\BranchAccess;
+use App\Support\Search\ProductSearch;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 use App\Models\ProductAttributeOption;
 use Picqer\Barcode\BarcodeGeneratorJPG;
@@ -66,6 +67,27 @@ class ProductService
             $orderColumn = $request->get('order_column') ?? 'id';
             $orderType   = $request->get('order_type') ?? 'desc';
 
+            // The storefront's live suggestions and search page: the Bangla/
+            // Banglish engine over today's catalogue. It returns null for a
+            // term that is only filler words or empty, and then the caller
+            // keeps today's LIKE. Admin and POS callers never set this.
+            $search = $storefrontOnly && filled($requests['name'] ?? null)
+                ? ProductSearch::forCatalogue()->search((string) $requests['name'])
+                : null;
+
+            // The results page breaks its own tie the same way, after rank
+            // and photo: by name, not by the newest id - so suggestions and
+            // the results page agree on order whenever neither caller asks
+            // for a specific one.
+            if ($search && !$request->filled('order_column')) {
+                $orderColumn = 'products.name';
+                $orderType   = 'asc';
+            }
+
+            if ($search) {
+                unset($requests['name']);
+            }
+
             // outlet_id narrows stock to one branch. Admin screens send
             // nothing and get the total across all branches.
             // $storefrontOnly is the website asking for its own view: POS-only
@@ -77,7 +99,10 @@ class ProductService
                 ->when(!$storefrontOnly, fn($query) => $query->withSum('productOrders', 'quantity')->withCount('variations'))
                 ->with('media', 'category', 'brand', 'taxes', 'tags', 'reviews')->with(['wishlist' => fn($query) => $query->where('user_id', Auth::check() ? Auth::user()->id : 0)])->withReviewRating()->withStockQuantity($request->get('outlet_id'))->where(function ($query) use ($requests) {
                 $this->applyFilters($query, $requests);
-            })->orderBy($orderColumn, $orderType)->$method(
+            })->when($search, fn ($q) => $q->searchMatched($search)->searchRanked($search)->photosFirst())
+                ->orderBy($orderColumn, $orderType)
+                ->when($search && $method === 'get' && (int) $request->get('limit') > 0, fn ($q) => $q->limit((int) $request->get('limit')))
+                ->$method(
                 $methodValue
             );
         } catch (Exception $exception) {
@@ -177,6 +202,7 @@ class ProductService
                 if ($request->barcode_id == BarcodeType::UPC_A) {
                     $barcode_value = str_pad(substr($request->sku, -11), 11, '0', STR_PAD_LEFT);
                 }
+                $this->releaseSkuFromDeleted((string) $request->sku);
                 $baseSlug = Str::slug($request->name);
                 $slug     = $baseSlug;
                 $counter  = 1;
@@ -234,6 +260,9 @@ class ProductService
         try {
             DB::transaction(function () use ($request, $product) {
                 if ($request->barcode_id != $product->barcode_id || $request->sku != $product->sku) {
+                    if ($request->sku != $product->sku) {
+                        $this->releaseSkuFromDeleted((string) $request->sku);
+                    }
                     // Same reason as in store(): read below without a guard.
                     $barcode_value = null;
 
@@ -327,6 +356,28 @@ class ProductService
     /**
      * @throws Exception
      */
+    /**
+     * Frees an SKU (the barcode number) still held by deleted products.
+     *
+     * Deleting a product only hides it, and products.sku is unique across
+     * hidden rows too, so a deleted product's barcode could never be used
+     * again: re-adding the same item failed with "sku already taken" (owner,
+     * 2026-10-24). Called inside the save's transaction, so a save that fails
+     * leaves the deleted product untouched. Its SKU becomes
+     * "<sku>-deleted-<id>": still readable in old orders and reports, and
+     * never a valid SKU (the form only accepts digits).
+     */
+    private function releaseSkuFromDeleted(string $sku): void
+    {
+        if ($sku === '') {
+            return;
+        }
+
+        Product::onlyTrashed()->where('sku', $sku)->get()->each(function (Product $deleted) use ($sku) {
+            $deleted->forceFill(['sku' => $sku . '-deleted-' . $deleted->id])->saveQuietly();
+        });
+    }
+
     public function destroy(Product $product): void
     {
         try {
@@ -628,12 +679,27 @@ class ProductService
     public function categoryWiseProducts(Request $request)
     {
         try {
+            // The search results page, through the same Bangla/Banglish
+            // engine the live suggestions use. It returns null for a term
+            // that holds no word to search on (only fillers, only
+            // punctuation), and then today's LIKE below stays in charge.
+            $term   = trim((string) $request->name);
+            $search = $term !== '' ? ProductSearch::forCatalogue()->search($term) : null;
+
             $customProductFilter = [
                 'name',
                 'sku',
                 'slug',
                 'status'
             ];
+
+            // The engine has already decided which products the typed term
+            // means - mid-word hits included, since it unions today's LIKE
+            // in - so a second `products.name LIKE '%term%'` on top of it
+            // would throw away everything it had to spell-correct.
+            if ($search) {
+                $customProductFilter = array_diff($customProductFilter, ['name']);
+            }
 
             $customProductFilterMask = [
                 'name'   => 'products.name',
@@ -678,6 +744,12 @@ class ProductService
                     $concern = $slug($request->concern);
                     $query->where('products.seo_concerns', 'like', $concern ? '%,' . $concern . ',%' : 'no-such-concern');
                 }
+                // /korean-skincare: the page slug names a country code
+                // (App\Support\BrandOrigins); a slug with no page lists nothing.
+                if (!blank($request->origin)) {
+                    $page = ($origin = $slug($request->origin)) ? (\App\Support\BrandOrigins::pages()[$origin] ?? null) : null;
+                    $query->where('products.seo_origin', $page['code'] ?? '');
+                }
             };
 
             $productCategory = Product::storefront()->select('products.id', 'products.name', 'products.sku', 'products.slug', 'products.status', 'products.product_category_id', 'products.product_brand_id', 'products.variation_price')->with('brand', 'variations')->where(function ($query) use ($request, $categories) {
@@ -698,7 +770,11 @@ class ProductService
                         $query->where($customProductFilterMask[$key], 'like', '%' . $req . '%');
                     }
                 }
-            })->where($brandPageFilter)->where($collectionFilter)->get();
+            })->where($brandPageFilter)->where($collectionFilter)
+                // The brand, variation and max-price facets describe what
+                // the shopper is looking at, so they come from the matched
+                // set, not from the whole catalogue.
+                ->when($search, fn ($query) => $query->searchMatched($search))->get();
 
             $perPage     = $request->post('per_page', 30);
             $orderColumn = 'products.name';
@@ -780,6 +856,12 @@ class ProductService
                         }
                     }
                 })->where($brandPageFilter)->where($collectionFilter)
+                ->when($search, fn ($query) => $query->searchMatched($search))
+                // Closest match first, ahead of the photo order, so a photo
+                // only ever breaks a tie between equally close products and
+                // never beats a closer one. Default order only, like the
+                // photo order below it.
+                ->when($search && blank($request->post('sort_by')), fn ($query) => $query->searchRanked($search))
                 // Default order only: an explicit sort (price, rating, newest) is
                 // exactly what the shopper asked for.
                 ->when(blank($request->post('sort_by')), fn ($query) => $query->photosFirst())
@@ -788,6 +870,14 @@ class ProductService
                         $query->whereBetween('variation_price', [$request->min_price, $request->max_price]);
                     }
                 })->paginate($perPage);
+
+            // Task 8: logs the results page's own, unfiltered first-page
+            // searches - see unfilteredSearch() - for the admin Customer
+            // Searches page. Never allowed to fail the search itself; see
+            // SearchLogService::record().
+            if ($search && $this->unfilteredSearch($request)) {
+                app(SearchLogService::class)->record($search, $products->total());
+            }
 
             $variations = $productCategory->map(function ($query) {
                 return $query->variations;
@@ -851,6 +941,36 @@ class ProductService
             Log::info($exception->getMessage());
             throw new Exception(QueryExceptionLibrary::message($exception), 422);
         }
+    }
+
+    /**
+     * A plain search: the shopper typed a term and nothing else.
+     *
+     * The same endpoint serves the search results page, the category pages,
+     * /brand/{slug}, /product-type/{slug} and /concern/{slug}, and every
+     * facet the shopper then ticks - so "no results" on a request that also
+     * carries a category, a brand page, a type or concern page, a brand or
+     * variation facet, the price slider, or a page past the first says
+     * nothing about the term itself. Task 8 logs the searches this is true
+     * of, which is the only reason it exists.
+     *
+     * $request->brand and $request->variation arrive as JSON strings, and
+     * the shop sends the empty list as the literal '[]', which blank() does
+     * not see as empty.
+     */
+    private function unfilteredSearch(Request $request): bool
+    {
+        $unused = fn ($value) => blank($value) || $value === '[]';
+
+        return blank($request->category)
+            && blank($request->brand_slug)
+            && blank($request->type)
+            && blank($request->concern)
+            && blank($request->origin)
+            && $unused($request->brand)
+            && $unused($request->variation)
+            && !($request->max_price > 0)
+            && (int) $request->post('page', 1) <= 1;
     }
 
     /**

@@ -349,6 +349,7 @@ export default {
                     tags: "",
                     convertTags: [],
                     description: "",
+                    search_terms: "",
                 },
                 search: {
                     paginate: 1,
@@ -484,6 +485,7 @@ export default {
             this.props.form.convertTags = this.tagUpdate(product.product_tags);
             this.props.form.tags = ""
             this.props.form.description = product.description;
+            this.props.form.search_terms = product.search_terms ?? "";
         },
         tagUpdate: function (objects) {
             let tags = [];

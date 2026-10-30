@@ -30,6 +30,7 @@ use App\Support\ProductSeoContent;
 use App\Support\TikTokPixel;
 use App\Support\SeoSchema;
 use App\Support\StorefrontPaths;
+use App\Support\StoresPage;
 use App\Support\ViteAssets;
 use App\Services\ProductService;
 use App\Services\SettingService;
@@ -134,7 +135,7 @@ class RootController extends Controller
             case StorefrontPaths::NOINDEX:
                 return $this->shell(['seo' => [
                     'title'       => 'Suglow — Authentic Cosmetics & Skincare in Bangladesh',
-                    'description' => 'Shop authentic cosmetics & skincare at Suglow. Imported from Malaysia, Thailand & Indonesia. Cash on delivery across Bangladesh.',
+                    'description' => 'Shop authentic cosmetics & skincare at Suglow. Imported from South Korea, Japan, Malaysia, Thailand & Indonesia. Cash on delivery across Bangladesh.',
                     'keywords'    => null,
                     // A checkout or account screen has nothing to rank for and
                     // no canonical address worth declaring.
@@ -510,6 +511,12 @@ class RootController extends Controller
         return $this->collection(CollectionMetaResolver::CONCERN, $slug);
     }
 
+    /** /korean-skincare, /japanese-skincare — every product from one country ("korean skincare price in bangladesh"). */
+    public function collectionOrigin(string $originPage): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application
+    {
+        return $this->collection(CollectionMetaResolver::ORIGIN, $originPage);
+    }
+
     /**
      * Vue renders the listing on the same path; this makes the raw HTML right
      * for crawlers. A page with too few products, or a type whose topic is a
@@ -593,6 +600,30 @@ class RootController extends Controller
                 'type'        => 'website',
                 'robots'      => 'index, follow, max-image-preview:large',
             ],
+        ]);
+    }
+
+    /**
+     * /stores — the Rangpur store page: both outlets, map links, the Korean
+     * brands in stock and the questions people ask an assistant, as real
+     * HTML and as WebPage + Store + FAQPage markup. See App\Support\StoresPage.
+     */
+    public function stores(): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application
+    {
+        $page = StoresPage::build();
+
+        return $this->shell([
+            'seo' => [
+                'title'       => $page['title'],
+                'description' => $page['description'],
+                'keywords'    => 'cosmetics shop rangpur, korean cosmetics rangpur, best cosmetics shop in rangpur, korean skincare rangpur, authentic cosmetics rangpur, suglow rangpur, ramc shopping complex cosmetics, prime medical college rangpur',
+                'canonical'   => $page['url'],
+                'image'       => null,
+                'type'        => 'website',
+                'robots'      => 'index, follow, max-image-preview:large',
+            ],
+            'structuredData' => StoresPage::structuredData($page),
+            'storesPage'     => $page,
         ]);
     }
 

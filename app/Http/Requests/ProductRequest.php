@@ -48,9 +48,13 @@ class ProductRequest extends FormRequest
                 'required',
                 'numeric',
                 'max_digits:20',
-                // The database keeps SKU unique even after soft deletion.
-                // Match that constraint here so the form gets a usable error.
-                Rule::unique("products", "sku")->ignore($this->route('product.id'))
+                // Unique among products that still exist. A deleted product
+                // used to keep its SKU (the barcode) forever, so a product
+                // that was deleted could never be added again (owner,
+                // 2026-10-24). ProductService::releaseSkuFromDeleted() moves
+                // a deleted product's SKU aside before the save, so the
+                // database's own unique index is still satisfied.
+                Rule::unique("products", "sku")->whereNull('deleted_at')->ignore($this->route('product.id'))
             ],
             'product_category_id'        => ['required', 'numeric', 'not_in:0', 'exists:product_categories,id'],
             'barcode_id'                 => ['required', 'numeric', 'not_in:0', 'exists:barcodes,id'],
@@ -73,6 +77,7 @@ class ProductRequest extends FormRequest
             'warranty'                   => ['nullable', 'string', 'max:100'],
             'description'                => ['nullable', 'string', 'max:5000'],
             'tags'                       => ['nullable', 'json'],
+            'search_terms'               => ['nullable', 'string', 'max:1000'],
         ];
     }
 

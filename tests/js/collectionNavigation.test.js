@@ -16,9 +16,14 @@ import phoneService from '../../resources/js/services/phoneService.js';
 // questions; the footer links the biggest types.
 const emptyComponent = { render: () => null };
 const axiosCalls = [];
+// The published origin pages (/korean-skincare ...); empty until a test fills it.
+const originPages = [];
 const fakeAxios = {
     get(url) {
         axiosCalls.push(url);
+        if (url === 'frontend/collection/origin') {
+            return Promise.resolve({ data: { data: originPages.slice() } });
+        }
         if (url === 'frontend/collection/type') {
             return Promise.resolve({ data: { data: [
                 { name: 'Serum', path: '/product-type/serum', count: 41 },
@@ -121,6 +126,27 @@ test('the router knows the type and concern pages and the listing asks for that 
     assert.equal(brand.requests.find(request => request.action === 'frontendProduct/categoryWiseProducts').payload.type, null);
 });
 
+test('the router knows the origin pages and the listing asks for that origin', async () => {
+    const korean = await routerFor('/korean-skincare');
+    assert.equal(korean.currentRoute.value.name, 'frontend.origin.korean-skincare');
+    assert.equal(korean.currentRoute.value.matched.at(-1).components.default, productComponent);
+    const listing = listingContext(korean);
+    assert.equal(listing.context.seoType, 'origin');
+    assert.equal(listing.context.seoSlug, 'korean-skincare');
+    const request = listing.requests.find(request => request.action === 'frontendProduct/categoryWiseProducts');
+    assert.equal(request.payload.origin, 'korean-skincare');
+    assert.equal(request.payload.type, null);
+    assert.equal(request.payload.brand_slug, null);
+
+    const japanese = await routerFor('/japanese-skincare');
+    assert.equal(listingContext(japanese).context.seoSlug, 'japanese-skincare');
+
+    // The plain listing and a type page send no origin.
+    const serum = listingContext(await routerFor('/product-type/serum'));
+    assert.equal(serum.context.seoType, 'type');
+    assert.equal(serum.requests.find(request => request.action === 'frontendProduct/categoryWiseProducts').payload.origin, null);
+});
+
 test('the footer renders a Shop by type column from the collection API', async () => {
     const router = await routerFor('/');
     const app = Vue.createSSRApp({ render: () => Vue.h(footerComponent) });
@@ -157,6 +183,28 @@ test('the footer loads the biggest twelve types when it mounts', async () => {
     footerComponent.mounted.call(context);
     await new Promise(resolve => setImmediate(resolve));
     assert.ok(axiosCalls.includes('frontend/collection/type'), axiosCalls.join(', '));
-    assert.deepEqual(context.shopByTypes.map(type => type.path), ['/product-type/serum', '/product-type/face-wash']);
+    assert.deepEqual(Array.from(context.shopByTypes, type => type.path), ['/product-type/serum', '/product-type/face-wash']);
     assert.ok(context.shopByTypes.length <= 12);
+});
+
+test('the footer puts the published origin pages first in Shop by type', async () => {
+    originPages.push({ name: 'Korean Skincare', path: '/korean-skincare', count: 78 });
+    try {
+        axiosCalls.length = 0;
+        const context = {
+            ...footerComponent.data(),
+            ...footerComponent.methods,
+            $store: { dispatch: () => Promise.resolve({ data: { data: [] } }), getters: {} },
+        };
+        for (const [name, getter] of Object.entries(footerComponent.computed || {})) {
+            Object.defineProperty(context, name, { get: () => getter.call(context) });
+        }
+        footerComponent.mounted.call(context);
+        await new Promise(resolve => setImmediate(resolve));
+        await new Promise(resolve => setImmediate(resolve));
+        assert.ok(axiosCalls.includes('frontend/collection/origin'), axiosCalls.join(', '));
+        assert.deepEqual(Array.from(context.shopByTypes, type => type.path), ['/korean-skincare', '/product-type/serum', '/product-type/face-wash']);
+    } finally {
+        originPages.length = 0;
+    }
 });

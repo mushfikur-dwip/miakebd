@@ -77,7 +77,7 @@
                         <td>{{ $order->order_serial_no }}</td>
                         <td>{{ App\Libraries\AppLibrary::datetime($order->order_datetime) }}</td>
                         <td>{{ $order?->user?->name }}</td>
-                        <td>{{ trans('posPaymentMethod.' . $order->pos_payment_method, [], 'en') }}</td>
+                        <td>{{ App\Support\PosTenders::label($order, 'en') }}</td>
                         <td>{{ trans('orderStatus.' . $order->status, [], 'en') }}</td>
                         <td>{{ App\Libraries\AppLibrary::flatAmountFormat($order->discount) }}</td>
                         <td>{{ App\Libraries\AppLibrary::flatAmountFormat($order->total) }}</td>

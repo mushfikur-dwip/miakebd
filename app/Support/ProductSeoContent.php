@@ -86,6 +86,9 @@ class ProductSeoContent
         $facts    = self::nameFacts($product);
         $pricing  = SeoSchema::pricing($product);
         $inStock  = SeoSchema::isInStock($product);
+        // In stock with nothing on the shelf: sold beyond stock while the
+        // "stock cannot be zero" switch is off, so no promise of a day.
+        $noShelf  = StorefrontStock::shelf((int) $product->stock_items_sum_quantity, (int) $product->can_purchasable) === 0;
         $type     = self::type($product, $facts);
         $concerns = self::concerns($product, $facts);
         $written  = self::writtenBlocks($product);
@@ -94,7 +97,7 @@ class ProductSeoContent
 
         return [
             'about' => self::about($product, $written),
-            'faqs'  => self::faqs($name, $facts, $pricing, $inStock, $type, $written, $money, $rate),
+            'faqs'  => self::faqs($name, $facts, $pricing, $inStock, $type, $written, $money, $rate, $noShelf),
             'facts' => self::facts($product, $facts, $inStock, $type, $concerns, $written),
         ];
     }
@@ -150,7 +153,7 @@ class ProductSeoContent
     }
 
     /** @return array<int,array{question: string, answer: string}> */
-    private static function faqs(string $name, array $facts, array $pricing, bool $inStock, ?array $type, array $written, string $money, string $rate): array
+    private static function faqs(string $name, array $facts, array $pricing, bool $inStock, ?array $type, array $written, string $money, string $rate, bool $noShelf = false): array
     {
         $faqs = [];
 
@@ -178,7 +181,9 @@ class ProductSeoContent
         $faqs[] = [
             'question' => "Is {$name} in stock?",
             'answer'   => $inStock
-                ? 'Yes, it is in stock now and ships within a day.'
+                ? ($noShelf
+                    ? 'Yes, you can order it now on suglow.com.'
+                    : 'Yes, it is in stock now and ships within a day.')
                 : 'It is out of stock right now. Check suglow.com again or call ' . SiteSchema::PHONE_TEXT . ' to ask when it is back.',
         ];
 

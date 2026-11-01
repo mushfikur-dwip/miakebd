@@ -47,7 +47,11 @@ class StockService
         try {
             $method      = $request->get('paginate', 0) == 1 ? 'paginate' : 'get';
             $methodValue = $request->get('paginate', 0) == 1 ? $request->get('per_page', 10) : '*';
-            $orderColumn = in_array($request->get('order_column'), ['id', 'name', 'sku']) ? $request->get('order_column') : 'id';
+            // "stock" sorts by the count each row shows, so it is applied to
+            // the finished rows further down. The products are read in name
+            // order for it, which keeps equal counts alphabetical.
+            $byStock     = $request->get('order_column') === 'stock';
+            $orderColumn = in_array($request->get('order_column'), ['id', 'name', 'sku']) ? $request->get('order_column') : ($byStock ? 'name' : 'id');
             $orderType   = $request->get('order_type') === 'asc' ? 'asc' : 'desc';
 
             // 0 is how the branch filter asks for the unassigned pool - the
@@ -82,7 +86,7 @@ class StockService
                             ->orWhereHas('variations', fn($variationQuery) => $variationQuery->where('sku', 'like', '%' . $sku . '%'));
                     });
                 })
-                ->orderBy($orderColumn, $orderType)
+                ->orderBy($orderColumn, $byStock ? 'asc' : $orderType)
                 ->get(['id', 'name', 'sku', 'status', 'can_purchasable']);
 
             if ($products->isEmpty()) {
@@ -110,6 +114,15 @@ class StockService
                 foreach ($productVariations as $variation) {
                     $this->items[] = $this->row($product, ProductVariation::class, $variation['id'], $variation['names'], $variation['sku'], $quantities, $outletNames);
                 }
+            }
+
+            // Before the page is cut: page one of "low to high" holds the
+            // lowest counts of the whole list. usort is stable, so equal
+            // counts keep their name order either way.
+            if ($byStock) {
+                usort($this->items, fn ($a, $b) => $orderType === 'asc'
+                    ? $a['stock'] <=> $b['stock']
+                    : $b['stock'] <=> $a['stock']);
             }
 
             if ($method == 'paginate') {

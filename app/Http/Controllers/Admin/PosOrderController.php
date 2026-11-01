@@ -58,7 +58,8 @@ class PosOrderController extends AdminController implements HasMiddleware
                 $request->integer('pos_payment_method'),
                 $request->pos_payment_note,
                 (string) $request->reason,
-                $request->pin
+                $request->pin,
+                (array) $request->input('pos_payments', [])
             ));
         } catch (CashException $exception) {
             return response(['status' => false, 'message' => $exception->getMessage()], $exception->status());

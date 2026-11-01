@@ -7,6 +7,7 @@ import { parse, compileTemplate } from '@vue/compiler-sfc';
 import * as Vue from 'vue';
 import * as renderer from 'vue/server-renderer';
 import * as quantity from '../../resources/js/components/frontend/components/quantityControl.js';
+import * as stockLine from '../../resources/js/services/storefrontStockLine.js';
 import { loadStoreModule, storeContext } from './helpers/loadStoreModule.js';
 
 const { descriptor } = parse(await fs.readFile(new URL('../../resources/js/components/frontend/product/ProductDetailsComponent.vue', import.meta.url), 'utf8'));
@@ -18,6 +19,7 @@ vm.runInNewContext((await transform(descriptor.script.content, { format: 'cjs' }
     require(name) {
         if (name === 'vue') return Vue;
         if (name.endsWith('/quantityControl')) return quantity;
+        if (name.endsWith('/storefrontStockLine')) return stockLine;
         if (name.endsWith('/alertService')) return { success: message => events.push(['success', message]), error: message => events.push(['error', message]) };
         if (name.endsWith('/pixelService')) return { addToCart: (...args) => { if (failTracking) throw new Error('Blocked'); events.push(['pixel', ...args]); } };
         return {};
@@ -179,7 +181,9 @@ async function renderPage(data = {}) {
         components: Object.fromEntries(Object.keys(component.components).map(name => [name, empty])),
         data: () => ({ ...component.data(), temp: ctx.temp, productReady: true, orderHelpProduct: {}, initialVariations: [], cartButtonsVisible: false,
             cartSubmitting: false, enableAddToCardButton: false, product: { name: 'Body lotion', rating_star: 0, rating_star_count: 0, wishlist: false },
-            setting: {}, images: [], categories: [], videos: [], reviews: [], relatedProducts: [], ...data }),
+            setting: {}, images: [], categories: [], videos: [], reviews: [], relatedProducts: [],
+            // The stock line under the quantity box (sold beyond stock, 2026-11-01).
+            stockShown: component.computed.stockShown.call({ temp: ctx.temp }), ...data }),
         methods: { ...component.methods, currencyFormat: value => String(value) },
     };
     const app = Vue.createSSRApp(rendered);

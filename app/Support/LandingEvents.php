@@ -50,7 +50,7 @@ class LandingEvents
     public static function plan(Request $request, ?Product $product = null): array
     {
         try {
-            if (!self::isAVisitor($request)) {
+            if (!self::isAVisitor($request) || self::isRateLink($request)) {
                 return [];
             }
 
@@ -86,7 +86,7 @@ class LandingEvents
         $planned = $request->attributes->get(self::ATTRIBUTE);
         $request->attributes->remove(self::ATTRIBUTE);
 
-        if (!is_array($planned) || $response->getStatusCode() !== 200) {
+        if (!is_array($planned) || $response->getStatusCode() !== 200 || self::isRateLink($request)) {
             return;
         }
 
@@ -133,6 +133,16 @@ class LandingEvents
         $agent = (string) $request->userAgent();
 
         return str_starts_with($agent, 'Mozilla/5.0') && !preg_match(self::NOT_A_PERSON, $agent);
+    }
+
+    /**
+     * /rate/{order}/{token}: the token lets anyone holding the link rate that
+     * order, so its URL is never sent to Meta or TikTok. master.blade.php
+     * prints no pixel there either.
+     */
+    private static function isRateLink(Request $request): bool
+    {
+        return $request->is('rate/*');
     }
 
     /**

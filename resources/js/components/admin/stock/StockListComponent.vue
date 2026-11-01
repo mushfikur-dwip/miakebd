@@ -10,11 +10,9 @@
                          field has to already have focus available. -->
                     <div class="flex items-center h-10 px-3 rounded-md border border-[#EFF0F6] bg-white">
                         <i class="lab lab-line-qrcode ltr:mr-2 rtl:ml-2"></i>
-                        <input id="scanSku" ref="skuField" v-model="props.search.sku" type="search"
-                            :placeholder="$t('label.scan_or_type_barcode')" class="w-40 sm:w-52 text-sm"
-                            @keyup.enter.prevent="search" />
-                        <button v-if="props.search.sku" @click.prevent="clearSku" type="button"
-                            class="text-sm text-red-500 fa-regular fa-circle-xmark"></button>
+                        <input id="scanSku" ref="skuField" v-model="scanText" type="search"
+                            :placeholder="$t('label.scan_or_type_barcode')" class="w-40 sm:w-52 px-1 text-sm"
+                            @keyup.enter.prevent="scan" />
                     </div>
                     <!-- The rule itself, where the stock it governs is read.
                          Behind the branch PIN, so only someone trusted with
@@ -23,7 +21,9 @@
                         class="stock-zero-switch db-btn py-2 border"
                         :class="cannotBeZero ? 'border-emerald-500 text-emerald-700 bg-emerald-50'
                             : 'border-amber-500 text-amber-700 bg-amber-50'">
-                        <i class="lab" :class="cannotBeZero ? 'lab-fill-lock' : 'lab-line-unlock'"></i>
+                        <!-- Font Awesome's pair, as on the POS branch lock: Iconly has no
+                             closed lock, and lab-fill-lock rendered nothing. -->
+                        <i class="fa-solid" :class="cannotBeZero ? 'fa-lock' : 'fa-lock-open'" aria-hidden="true"></i>
                         <span>{{ $t('message.stock_zero_switch_title') }}:
                             {{ cannotBeZero ? $t('label.on') : $t('label.off') }}</span>
                     </button>
@@ -32,6 +32,26 @@
                         <i class="lab lab-line-stock"></i>
                         <span>{{ $t('label.stock_adjustment') }}</span>
                     </router-link>
+                    <!-- Sales that went past recorded stock (2026-10-31). -->
+                    <router-link :to="{ name: 'admin.stock.soldBeyondStock' }"
+                        class="db-btn py-2 border border-red-200 text-red-700 bg-red-50">
+                        <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                        <span>{{ $t('label.sold_beyond_stock') }}</span>
+                    </router-link>
+                    <!-- The server orders every row before it cuts the page,
+                         so "low to high" opens on the lowest counts in the
+                         shop, not the lowest of one page. -->
+                    <div class="flex items-center gap-1.5">
+                        <label for="stockSort" class="text-sm text-gray-500 whitespace-nowrap">{{ $t('label.sort_by') }}</label>
+                        <div class="db-field-down-arrow">
+                            <select id="stockSort" v-model="sortBy" @change="sort" class="db-card-filter-select">
+                                <option value="newest">{{ $t('label.sort_stock_newest') }}</option>
+                                <option value="stock_low">{{ $t('label.sort_stock_low') }}</option>
+                                <option value="stock_high">{{ $t('label.sort_stock_high') }}</option>
+                                <option value="name">{{ $t('label.sort_stock_name') }}</option>
+                            </select>
+                        </div>
+                    </div>
                     <TableLimitComponent :method="list" :search="props.search" :page="paginationPage" />
                     <FilterComponent @click.prevent="handleSlide('stock-filter')" />
                     <div class="dropdown-group">
@@ -284,6 +304,15 @@ import forEach from "lodash/forEach";
 import ENV from "../../../config/env";
 import StockEditModalComponent from "./StockEditModalComponent";
 
+// What each "Sort by" choice asks the server for. "Newest first" is the
+// order the page always opened in.
+const SORTS = {
+    newest: { order_column: 'id', order_type: 'desc' },
+    stock_low: { order_column: 'stock', order_type: 'asc' },
+    stock_high: { order_column: 'stock', order_type: 'desc' },
+    name: { order_column: 'name', order_type: 'asc' },
+};
+
 export default {
     name: "StockListComponent",
     components: {
@@ -332,6 +361,10 @@ export default {
                 }
             },
             editModal: { isShowModal: false },
+            // The scan box's own text. The code the list is filtered by is
+            // props.search.sku; a scan that finds its item empties this.
+            scanText: "",
+            sortBy: "newest",
             editItem: {},
             editKey: 0,
             loadError: "",
@@ -444,17 +477,44 @@ export default {
             this.editKey += 1;
             this.editModal.isShowModal = true;
         },
-        clearSku: function () {
-            this.props.search.sku = "";
-            this.list();
-            // Hand focus straight back so the next scan lands in the field.
-            this.$nextTick(() => this.$refs.skuField?.focus());
+        /**
+         * A scan, or a typed code and Enter: the list narrows to the code.
+         * When it finds the item the box empties, ready for the next scan,
+         * and the list shows that item until the next scan replaces it. When
+         * it finds nothing, or the request fails, the code stays in the box to
+         * be read and corrected. A next scan typed while this one loaded is
+         * left alone. Enter on an empty box shows the whole list again.
+         */
+        scan: function () {
+            const code = String(this.scanText ?? "").trim();
+            if (code === "") {
+                this.scanText = "";
+                if (this.props.search.sku === "") {
+                    return Promise.resolve();
+                }
+                this.props.search.sku = "";
+                return this.list();
+            }
+            this.props.search.sku = code;
+            return this.list().then((loaded) => {
+                if (loaded && this.stocks.length > 0 && String(this.scanText ?? "").trim() === code) {
+                    this.scanText = "";
+                }
+                this.$nextTick(() => this.$refs.skuField?.focus());
+            });
+        },
+        sort: function () {
+            const order = SORTS[this.sortBy] || SORTS.newest;
+            this.props.search.order_column = order.order_column;
+            this.props.search.order_type = order.order_type;
+            return this.list();
         },
         clear: function () {
             this.props.search.paginate = 1;
             this.props.search.page = 1;
             this.props.search.product_name = "";
             this.props.search.sku = "";
+            this.scanText = "";
             this.props.search.outlet_id = null;
             this.props.search.status = null;
             this.list();
@@ -487,13 +547,17 @@ export default {
         list: function (page = 1) {
             this.loading.isActive = true;
             this.props.search.page = page;
-            this.$store.dispatch('stock/lists', this.props.search).then(res => {
+            // Resolves true when the list arrived and false when it failed, so
+            // a scan can tell "found" from rows left on screen from before.
+            return this.$store.dispatch('stock/lists', this.props.search).then(res => {
                 this.loading.isActive = false;
                 this.loadError = "";
+                return true;
             }).catch((err) => {
                 this.loading.isActive = false;
                 this.loadError = this.requestFailed(err);
                 alertService.error(this.loadError);
+                return false;
             });
         },
         xls: function () {

@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Libraries\AppLibrary;
 use Illuminate\Http\Resources\Json\JsonResource;
+use App\Support\StorefrontStock;
 
 class CampaignProductResource extends JsonResource
 {
@@ -56,7 +57,11 @@ class CampaignProductResource extends JsonResource
             // the retail percentage across would discount it a second time.
             'discount' => 0,
 
-            'stock'                     => $this->stock ?? 0,
+            // Read from the stock rows like every other card (it used to read a
+            // "stock" column products do not have, so every campaign card said
+            // Stock out); reported by the same rule as the rest of the site.
+            'stock'                     => StorefrontStock::reported((int) $this->stock_items_sum_quantity,
+                (int) $this->can_purchasable, (int) $this->show_stock_out),
             'taxes'                     => ProductTaxResource::collection($this->taxes),
             // See SimpleProductResource: the cart needs this for product-wise shipping.
             'shipping'                  => [

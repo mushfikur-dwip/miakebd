@@ -19,13 +19,14 @@
                     <button type="button" @click="setMode('add')"
                         class="db-btn py-2 border text-sm"
                         :class="mode === 'add' ? 'border-primary bg-primary text-white' : 'border-gray-200 text-heading bg-white'">
-                        <i class="lab lab-line-add-square"></i>
+                        <i class="lab lab-line-add-circle"></i>
                         <span>{{ $t('label.add_stock') }}</span>
                     </button>
                     <button type="button" @click="setMode('force')"
                         class="db-btn py-2 border text-sm"
                         :class="mode === 'force' ? 'border-amber-500 bg-amber-50 text-amber-800' : 'border-gray-200 text-heading bg-white'">
-                        <i class="lab lab-fill-lock"></i>
+                        <!-- Iconly has no lock glyph (only unlock); Font Awesome is loaded with the admin. -->
+                        <i class="fa-solid fa-lock text-xs"></i>
                         <span>{{ $t('label.force_total_correction') }}</span>
                     </button>
                 </div>
@@ -110,7 +111,7 @@
                     </div>
                 </div>
 
-                <small class="db-field-alert d-block mt-2" v-if="error">{{ error }}</small>
+                <small class="db-field-alert block mt-2" v-if="error">{{ error }}</small>
 
                 <div class="modal-btns mt-6">
                     <button type="submit" class="modal-btn-fill"

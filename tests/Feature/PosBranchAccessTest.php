@@ -323,7 +323,6 @@ class PosBranchAccessTest extends TestCase
         $sale = Order::findOrFail($this->ringUp($this->ramc)->assertSuccessful()->json('data.id'));
         $this->assertSame($this->ramc->id, (int) $sale->outlet_id);
         $this->getJson('/api/admin/product/pos-products?paginate=0&outlet_id=' . $this->ramc->id)->assertOk()->assertJsonPath('data.0.stock', 49);
-        $this->getJson('/api/admin/pos/summary?outlet_id=' . $this->ramc->id)->assertOk()->assertJsonPath('data.count', 1);
         $this->getJson('/api/admin/cash-calculation/summary?outlet_id=' . $this->ramc->id)->assertOk();
         $this->getJson('/api/admin/stock/item-quantity?product_id=' . $this->product->id . '&outlet_id=' . $this->ramc->id)
             ->assertOk()->assertJsonPath('data.quantity', 49);
@@ -341,7 +340,6 @@ class PosBranchAccessTest extends TestCase
 
         $this->assertBranchRefused($this->getJson('/api/admin/product/pos-products?paginate=0&outlet_id=' . $prime), 'the Prime product grid');
         $this->assertBranchRefused($this->getJson('/api/admin/product/pos-product/' . $this->product->id . '?outlet_id=' . $prime), 'a Prime product');
-        $this->assertBranchRefused($this->getJson('/api/admin/pos/summary?outlet_id=' . $prime), "Prime's day");
         $this->assertBranchRefused($this->getJson('/api/admin/pos/employees?outlet_id=' . $prime), "Prime's people");
 
         $this->assertBranchRefused($this->getJson('/api/admin/cash-calculation/page?outlet_id=' . $prime), 'the Prime cash page');
@@ -438,41 +436,5 @@ class PosBranchAccessTest extends TestCase
         // is one of them.
         $this->ramcCashier();
         $this->assertSame(['Floating Fahim', 'RAMC Rina', 'RAMC cashier'], $names('/api/admin/pos/employees'));
-    }
-
-    // ------------------------------------------------------------ the strip under the branch picker
-
-    public function test_the_days_summary_counts_for_cashiers_and_totals_for_balance_viewers(): void
-    {
-        $this->owner();
-        $this->ringUp($this->ramc)->assertSuccessful();
-        $this->ringUp($this->ramc, ['pos_payment_method' => PosPaymentMethod::MOBILE_BANKING, 'pos_payment_note' => 'TRX1', 'pos_received_amount' => null])->assertSuccessful();
-        $this->ringUp($this->prime)->assertSuccessful();
-
-        $this->getJson('/api/admin/pos/summary?outlet_id=' . $this->ramc->id)
-            ->assertOk()
-            ->assertJsonPath('data.count', 2)
-            ->assertJsonPath('data.can_see_totals', true)
-            ->assertJsonPath('data.total', 300)
-            ->assertJsonPath('data.methods.cash', 150)
-            ->assertJsonPath('data.methods.mfs', 150);
-
-        $this->ramcCashier();
-        $this->getJson('/api/admin/pos/summary?outlet_id=' . $this->ramc->id)
-            ->assertOk()
-            ->assertJsonPath('data.count', 2)
-            ->assertJsonPath('data.can_see_totals', false)
-            ->assertJsonPath('data.total', null)
-            ->assertJsonPath('data.methods', null);
-
-        $this->ramcCashier(['cash-calculation_balance']);
-        $this->getJson('/api/admin/pos/summary?outlet_id=' . $this->ramc->id)->assertOk()->assertJsonPath('data.total', 300);
-    }
-
-    public function test_the_summary_needs_the_pos_permission(): void
-    {
-        $this->signIn($this->user('Clerk', EnumRole::STUFF, ['stock']));
-
-        $this->getJson('/api/admin/pos/summary?outlet_id=' . $this->ramc->id)->assertForbidden();
     }
 }

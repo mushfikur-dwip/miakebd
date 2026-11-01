@@ -4,8 +4,10 @@ namespace App\Services;
 
 use Exception;
 use App\Enums\Ask;
+use App\Models\Transaction;
 use App\Models\User;
 use App\Enums\Role as EnumRole;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Hash;
@@ -18,6 +20,7 @@ use App\Http\Requests\PaginateRequest;
 use App\Http\Requests\ChangeImageRequest;
 use App\Http\Requests\UserChangePasswordRequest;
 use App\Libraries\QueryExceptionLibrary;
+use App\Support\CustomerPhoto;
 
 
 class CustomerService
@@ -59,22 +62,35 @@ class CustomerService
             $requests    = $request->all();
             $method      = $request->get('paginate', 0) == 1 ? 'paginate' : 'get';
             $methodValue = $request->get('paginate', 0) == 1 ? $request->get('per_page', 10) : '*';
-            $orderColumn = $request->get('order_column') ?? 'id';
-            $orderType   = $request->get('order_type') ?? 'desc';
+            $orderColumn = in_array($request->get('order_column'), ['id', 'name', 'email', 'phone', 'status', 'created_at'], true)
+                ? $request->get('order_column')
+                : 'id';
+            $orderType   = $request->get('order_type') === 'asc' ? 'asc' : 'desc';
 
-            return User::with('media', 'addresses')->role(EnumRole::CUSTOMER)->where(function ($query) use ($requests) {
-                foreach ($requests as $key => $request) {
-                    if (in_array($key, $this->userFilter)) {
+            return User::with('media', 'addresses')
+                ->role(EnumRole::CUSTOMER)
+                // The page's Purchases column: the same rule the follow-up
+                // page counts by (Order::scopePurchase), counted per row here.
+                ->withCount(['orders as purchases_count' => fn($query) => $query->purchase()])
+                ->where(function ($query) use ($requests) {
+                    foreach ($requests as $key => $value) {
+                        // An empty search box is no filter; `like '%%'` on every
+                        // column was harmless but needless work.
+                        if (!in_array($key, $this->userFilter) || blank($value)) {
+                            continue;
+                        }
                         if ($key == 'phone') {
-                            $query->whereRaw("CONCAT(country_code, phone) LIKE ?", ["%{$request}%"]);
+                            $query->whereRaw("CONCAT(country_code, phone) LIKE ?", ["%{$value}%"]);
+                        } elseif ($key == 'status') {
+                            // A status is a code, not text to search in.
+                            $query->where('status', (int) $value);
                         } else {
-                            $query->where($key, 'like', '%' . $request . '%');
+                            $query->where($key, 'like', '%' . $value . '%');
                         }
                     }
-                }
-            })->orderBy($orderColumn, $orderType)->$method(
-                $methodValue
-            );
+                })
+                ->orderBy($orderColumn, $orderType)
+                ->$method($methodValue);
         } catch (Exception $exception) {
             Log::info($exception->getMessage());
             throw new Exception(QueryExceptionLibrary::message($exception), 422);
@@ -88,11 +104,14 @@ class CustomerService
     {
         try {
             DB::transaction(function () use ($request) {
+                // Most customers have no email (CustomerRequest asks for an
+                // email or a phone): the username then comes from the name,
+                // as the storefront's own signup does.
                 $this->user = User::create([
                     'name'              => $request->name,
-                    'email'             => $request->email,
+                    'email'             => $request->email ?: null,
                     'phone'             => $request->phone,
-                    'username'          => $this->username($request->email),
+                    'username'          => $request->email ? $this->username($request->email) : AppLibrary::username($request->name),
                     'password'          => bcrypt($request->password),
                     'email_verified_at' => now(),
                     'status'            => $request->status,
@@ -168,7 +187,7 @@ class CustomerService
             DB::transaction(function () use ($customer, $request) {
                 $this->user               = $customer;
                 $this->user->name         = $request->name;
-                $this->user->email        = $request->email;
+                $this->user->email        = $request->email ?: null;
                 $this->user->phone        = $request->phone;
                 $this->user->status       = $request->status;
                 $this->user->country_code = $request->country_code;
@@ -231,6 +250,78 @@ class CustomerService
     }
 
     /**
+     * Money into a customer's wallet by hand, with the record the wallet tab
+     * shows: who moved it, why, and the balance before and after.
+     *
+     * @throws Exception 422 when the target is not a plain customer
+     */
+    public function creditWallet(User $customer, float $amount, string $note): Transaction
+    {
+        $this->assertPlainCustomer($customer);
+
+        return $this->moveWallet($customer, abs($amount), $note, 'manual_credit', '+');
+    }
+
+    /**
+     * Money out of a customer's wallet by hand. Never below zero.
+     *
+     * @throws Exception 422 when the target is not a plain customer, or the wallet holds less
+     */
+    public function debitWallet(User $customer, float $amount, string $note): Transaction
+    {
+        $this->assertPlainCustomer($customer);
+
+        return $this->moveWallet($customer, -abs($amount), $note, 'manual_debit', '-');
+    }
+
+    /**
+     * The one write behind both. The customer row is locked while its balance
+     * changes: two staff crediting at the same moment used to read the same
+     * old balance, and one credit was lost. The balance check runs under the
+     * same lock for the same reason.
+     *
+     * @throws Exception
+     */
+    private function moveWallet(User $customer, float $amount, string $note, string $type, string $sign): Transaction
+    {
+        try {
+            return DB::transaction(function () use ($customer, $amount, $note, $type, $sign) {
+                $locked = User::whereKey($customer->id)->lockForUpdate()->firstOrFail();
+                $before = round((float) $locked->balance, 6);
+                $after  = round($before + $amount, 6);
+
+                if ($after < 0) {
+                    throw new Exception(trans('all.message.wallet_insufficient_balance'), 422);
+                }
+
+                $locked->balance = $after;
+                $locked->save();
+                $customer->balance = $after;
+
+                return Transaction::create([
+                    'user_id'        => $customer->id,
+                    'admin_id'       => Auth::id(),
+                    // Two movements in the same second used to get the same number.
+                    'transaction_no' => ($sign === '+' ? 'WC-' : 'WD-') . now()->format('ymdHis') . '-' . $customer->id . '-' . strtoupper(Str::random(4)),
+                    'amount'         => abs($amount),
+                    'payment_method' => $type,
+                    'type'           => $type,
+                    'sign'           => $sign,
+                    'note'           => $note,
+                    'balance_before' => $before,
+                    'balance_after'  => $after,
+                ]);
+            });
+        } catch (Exception $exception) {
+            if ($exception->getCode() === 422) {
+                throw $exception;
+            }
+            Log::info($exception->getMessage());
+            throw new Exception(QueryExceptionLibrary::message($exception), 422);
+        }
+    }
+
+    /**
      * @throws Exception
      */
     public function changePassword(UserChangePasswordRequest $request, User $customer): User
@@ -255,9 +346,10 @@ class CustomerService
         $this->assertPlainCustomer($customer);
 
         try {
+            // A photo of a person, kept like the ones customers upload
+            // themselves: no EXIF/GPS, a random name (CustomerPhoto).
             if ($request->image) {
-                $customer->clearMediaCollection('profile');
-                $customer->addMediaFromRequest('image')->toMediaCollection('profile');
+                CustomerPhoto::replace($customer, $request->file('image'), 'profile');
             }
             return $customer;
         } catch (Exception $exception) {

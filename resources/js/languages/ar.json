@@ -31,6 +31,7 @@
         "uploaded": "تاريخ الرفع"
     },
     "menu": {
+        "sold_beyond_stock": "مبيعات خارج المخزون",
         "license": "رخصة",
         "create": "إنشاء",
         "edit": "تعديل",
@@ -146,6 +147,12 @@
         "campaigns": "الحملات"
     },
     "label": {
+        "available_to_order": "متاح للطلب",
+        "stock_not_counted": "المخزون غير محسوب",
+        "beyond_stock": "خارج المخزون",
+        "sold_beyond_stock": "مبيعات خارج المخزون",
+        "units_beyond_stock": "وحدات خارج المخزون",
+        "online": "عبر الإنترنت",
         "sign_in_code": "رمز تسجيل الدخول",
         "staff_login_otp": "رمز تسجيل دخول الموظفين (OTP)",
         "all_brands": "جميع العلامات التجارية",
@@ -663,11 +670,13 @@
         "sales_tracking_only": "تتبع المبيعات فقط - يظهر في قائمة البائع بنقطة البيع ولا يمكنه تسجيل الدخول",
         "no_login": "بدون دخول",
         "branch_locked": "فرعك",
-        "today_at_branch": "اليوم في هذا الفرع",
-        "sales_today": "مبيعات اليوم",
         "change_due": "الباقي",
         "short_by": "ينقص",
         "exact_amount": "المبلغ بالضبط",
+        "sort_stock_newest": "الأحدث أولاً",
+        "sort_stock_low": "المخزون: من الأقل إلى الأكثر",
+        "sort_stock_high": "المخزون: من الأكثر إلى الأقل",
+        "sort_stock_name": "الاسم: من A إلى Z",
         "sold_from": "تم البيع من",
         "sold_quantity": "كمية المبيعات",
         "reset_password": "إعادة تعيين كلمة المرور",
@@ -686,6 +695,8 @@
         "subject": "الموضوع",
         "message": "الرسالة",
         "created_by": "تم إنشاء بواسطة",
+        "joined": "تاريخ الانضمام",
+        "guest": "زائر",
         "created_date": "تاريخ الإنشاء",
         "enable_wallet": "تفعيل المحفظة",
         "tel": "هاتف",
@@ -764,6 +775,14 @@
         "warranty": "الضمان",
         "mfs": "MFS",
         "input_amount": "إدخال المبلغ",
+        "split": "مقسّم",
+        "split_payment": "دفع مقسّم",
+        "split_help": "اكتب المبلغ الذي يدفعه العميل بكل طريقة. يجب أن يساوي مجموع الأجزاء الإجمالي.",
+        "remaining": "المتبقي",
+        "rest_amount": "الباقي",
+        "adds_up": "يساوي الإجمالي",
+        "over_by": "زيادة بمقدار",
+        "cash_received": "النقد المستلم",
         "order_payment": "دفع الطلب",
         "total_amount": "المبلغ الإجمالي",
         "enter_note": "أدخل ملاحظة",
@@ -868,7 +887,16 @@
         "search_employee": "ابحث عن موظف",
         "sales_amount": "مبلغ المبيعات",
         "order_help_title": "هل تواجه مشكلة في الطلب؟",
-        "create_account_one_click": "أنشئ حسابك بنقرة واحدة"
+        "create_account_one_click": "أنشئ حسابك بنقرة واحدة",
+        "waiting_for_your_review": "في انتظار تقييمك",
+        "tap_a_star_to_rate": "اضغط على نجمة للتقييم",
+        "anything_to_add": "هل تريد إضافة شيء؟ (اختياري)",
+        "your_rating": "تقييمك",
+        "you_bought_this_rate_it": "لقد اشتريت هذا — قيّمه",
+        "rate_your_products": "قيّم منتجاتك",
+        "you_can_use": "يمكنك استخدام",
+        "manage_photos": "إضافة الصور أو حذفها",
+        "review_link_hint": "رابط التقييم، يعمل بعد توصيل الطلب"
     },
     "button": {
         "try_again": "حاول مرة أخرى",
@@ -989,7 +1017,8 @@
         "add_tag": "Add Concern",
         "add_campaign": "إضافة حملة",
         "whatsapp": "واتساب",
-        "phone_call": "اتصال هاتفي"
+        "phone_call": "اتصال هاتفي",
+        "done": "تم"
     },
     "number": {
         "10": "10",
@@ -1005,6 +1034,11 @@
         "something_wrong": ".هناك خطأ ما"
     },
     "message": {
+        "only_n_in_stock": "المتوفر {n} فقط",
+        "n_in_cart": "{n} في السلة بالفعل",
+        "no_stock_can_sell": "غير متوفر في المخزون، ويمكن بيعه",
+        "order_sold_beyond_stock": "وحدات بيعت خارج المخزون: {n}",
+        "sold_beyond_stock_help": "مبيعات نقطة البيع والموقع التي تجاوزت المخزون المسجل: بيعت أثناء إيقاف مفتاح \"لا يمكن أن يكون المخزون صفراً\"، أو منتجات لا يُحسب مخزونها.",
         "login_code_enter": "أدخل الرمز المكوّن من 6 أرقام المرسل إلى {destination}.",
         "login_code_resent": "تم إرسال الرمز مرة أخرى.",
         "weak_password": "كلمة المرور الخاصة بك هي كلمة افتراضية شائعة. غيّرها الآن من ملفك الشخصي.",
@@ -1143,6 +1177,12 @@
         "guest_account_created": "حسابك جاهز. يمكنك الآن تطبيق كوبون.",
         "checkout_session_ended": "انتهت جلسة الدفع. يرجى إدخال بيانات التوصيل مرة أخرى — سلتك محفوظة.",
         "agree_policies_required": "يرجى وضع علامة في المربع للموافقة على سياسات المتجر.",
-        "coupon_after_account": "تُستخدم الكوبونات من حساب. أنشئ حسابك أدناه بنقرة واحدة وسيُطبَّق {code} مباشرة بعدها."
+        "coupon_after_account": "تُستخدم الكوبونات من حساب. أنشئ حسابك أدناه بنقرة واحدة وسيُطبَّق {code} مباشرة بعدها.",
+        "rate_order_greeting": "مرحباً {name}، كيف تجد طلبك #{order}؟",
+        "thanks_for_your_review": "شكراً على تقييمك!",
+        "rate_link_expired": "انتهت صلاحية هذا الرابط. سجّل الدخول لتقييم طلباتك.",
+        "choose_a_star": "يرجى اختيار تقييم بالنجوم.",
+        "photo_not_added": "تعذّر إضافة هذه الصورة. جرّب صورة أخرى (JPG أو PNG أو WebP).",
+        "preparing_photo": "جارٍ تجهيز الصورة…"
     }
 }

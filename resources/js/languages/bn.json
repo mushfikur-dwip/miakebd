@@ -31,6 +31,7 @@
         "uploaded": "আপলোড"
     },
     "menu": {
+        "sold_beyond_stock": "স্টকের বাইরে বিক্রি",
         "license": "লাইসেন্স",
         "create": "তৈরি করুন",
         "edit": "সম্পাদনা করুন",
@@ -147,6 +148,12 @@
         "campaigns": "ক্যাম্পেইন"
     },
     "label": {
+        "available_to_order": "অর্ডার করা যাবে",
+        "stock_not_counted": "স্টক গোনা হয় না",
+        "beyond_stock": "স্টকের বাইরে",
+        "sold_beyond_stock": "স্টকের বাইরে বিক্রি",
+        "units_beyond_stock": "স্টকের বাইরে কয়টা",
+        "online": "অনলাইন",
         "sign_in_code": "সাইন-ইন কোড",
         "staff_login_otp": "স্টাফ লগইন কোড (OTP)",
         "all_brands": "সব ব্র্যান্ড",
@@ -663,11 +670,13 @@
         "sales_tracking_only": "শুধু বিক্রয় হিসাব - POS-এর বিক্রয়কারী তালিকায় থাকবেন, লগইন করতে পারবেন না",
         "no_login": "লগইন নেই",
         "branch_locked": "আপনার ব্রাঞ্চ",
-        "today_at_branch": "আজ এই ব্রাঞ্চে",
-        "sales_today": "টি বিক্রয় আজ",
         "change_due": "ফেরত দিতে হবে",
         "short_by": "কম আছে",
         "exact_amount": "সঠিক টাকা",
+        "sort_stock_newest": "নতুন আগে",
+        "sort_stock_low": "স্টক: কম থেকে বেশি",
+        "sort_stock_high": "স্টক: বেশি থেকে কম",
+        "sort_stock_name": "নাম: A থেকে Z",
         "branch_stock": "ব্রাঞ্চ স্টক",
         "not_stock_controlled": "স্টক গোনা হয় না",
         "scan_or_type_barcode": "বারকোড / SKU স্ক্যান করুন বা লিখুন",
@@ -708,6 +717,8 @@
         "subject": "বিষয়",
         "message": "বার্তা",
         "created_by": "তৈরি করেছেন",
+        "joined": "যোগ দিয়েছেন",
+        "guest": "অতিথি",
         "created_date": "তৈরির তারিখ",
         "enable_wallet": "ওয়ালেট সক্রিয় করুন",
         "tel": "টেলিফোন",
@@ -776,6 +787,14 @@
         "order_payment": "অর্ডার পেমেন্ট",
         "total_amount": "মোট পরিমাণ",
         "input_amount": "পরিমাণ প্রবেশ করুন",
+        "split": "স্প্লিট",
+        "split_payment": "ভাগ করে পেমেন্ট",
+        "split_help": "গ্রাহক কোন মেথডে কত টাকা দিচ্ছেন তা লিখুন। সব অংশ মিলিয়ে মোট টাকার সমান হতে হবে।",
+        "remaining": "বাকি",
+        "rest_amount": "বাকিটা",
+        "adds_up": "মোট টাকার সাথে মিলেছে",
+        "over_by": "বেশি হয়েছে",
+        "cash_received": "নগদ নেওয়া হয়েছে",
         "enter_note": "নোট লিখুন",
         "total_discounts": "মোট ছাড়",
         "total_shipping_charges": "মোট শিপিং চার্জ",
@@ -895,7 +914,16 @@
         "delivery_details": "ডেলিভারির তথ্য",
         "deliver_to": "ডেলিভারি ঠিকানা",
         "added": "যোগ হয়েছে",
-        "create_account_one_click": "এক ক্লিকে অ্যাকাউন্ট তৈরি করুন"
+        "create_account_one_click": "এক ক্লিকে অ্যাকাউন্ট তৈরি করুন",
+        "waiting_for_your_review": "আপনার রিভিউর অপেক্ষায়",
+        "tap_a_star_to_rate": "রেটিং দিতে একটি স্টারে ট্যাপ করুন",
+        "anything_to_add": "আরও কিছু বলতে চান? (ঐচ্ছিক)",
+        "your_rating": "আপনার রেটিং",
+        "you_bought_this_rate_it": "আপনি এটি কিনেছেন — রেটিং দিন",
+        "rate_your_products": "আপনার প্রোডাক্টগুলো রেট করুন",
+        "you_can_use": "আপনি ব্যবহার করতে পারেন",
+        "manage_photos": "ছবি যোগ বা মুছুন",
+        "review_link_hint": "রিভিউ লিংক, অর্ডার ডেলিভারি হওয়ার পর কাজ করে"
     },
     "button": {
         "try_again": "আবার চেষ্টা করুন",
@@ -1021,7 +1049,8 @@
         "continue_to_payment": "পেমেন্টে এগিয়ে যান",
         "change": "পরিবর্তন",
         "continue_shopping": "কেনাকাটা চালিয়ে যান",
-        "choose_options": "অপশন বেছে নিন"
+        "choose_options": "অপশন বেছে নিন",
+        "done": "সম্পন্ন"
     },
     "number": {
         "10": "10",
@@ -1037,6 +1066,11 @@
         "something_wrong": "কিছু ভুল।"
     },
     "message": {
+        "only_n_in_stock": "স্টকে আছে মাত্র {n}টা",
+        "n_in_cart": "{n}টা কার্টে আছে",
+        "no_stock_can_sell": "স্টকে নেই, তবু বিক্রি করা যাবে",
+        "order_sold_beyond_stock": "স্টকের বাইরে বিক্রি: {n}টা",
+        "sold_beyond_stock_help": "POS আর ওয়েবসাইটের যে বিক্রিগুলো লেখা স্টকের বাইরে গেছে: \"স্টক শূন্য হতে পারবে না\" সুইচ বন্ধ থাকার সময়ের বিক্রি, বা যে প্রোডাক্টের স্টক গোনা হয় না।",
         "login_code_enter": "{destination} এ পাঠানো ৬ সংখ্যার কোডটি লিখুন।",
         "login_code_resent": "কোডটি আবার পাঠানো হয়েছে।",
         "weak_password": "আপনার পাসওয়ার্ডটি একটি সাধারণ ডিফল্ট পাসওয়ার্ড। এখনই প্রোফাইল থেকে পরিবর্তন করুন।",
@@ -1213,6 +1247,12 @@
         "guest_account_created": "আপনার অ্যাকাউন্ট তৈরি হয়েছে। এখন কুপন ব্যবহার করতে পারবেন।",
         "checkout_session_ended": "আপনার চেকআউট সেশন শেষ হয়ে গেছে। ডেলিভারির তথ্য আবার দিন — আপনার কার্ট ঠিক আছে।",
         "agree_policies_required": "স্টোরের নীতিমালায় সম্মতি দিতে বক্সে টিক দিন।",
-        "coupon_after_account": "কুপন ব্যবহার করতে অ্যাকাউন্ট লাগে। নিচে এক ক্লিকে অ্যাকাউন্ট তৈরি করুন, সাথে সাথেই {code} যোগ হয়ে যাবে।"
+        "coupon_after_account": "কুপন ব্যবহার করতে অ্যাকাউন্ট লাগে। নিচে এক ক্লিকে অ্যাকাউন্ট তৈরি করুন, সাথে সাথেই {code} যোগ হয়ে যাবে।",
+        "rate_order_greeting": "হাই {name}, অর্ডার #{order} কেমন লাগছে?",
+        "thanks_for_your_review": "আপনার রিভিউর জন্য ধন্যবাদ!",
+        "rate_link_expired": "এই লিংকের মেয়াদ শেষ। অর্ডার রেট করতে সাইন ইন করুন।",
+        "choose_a_star": "অনুগ্রহ করে একটি স্টার রেটিং বেছে নিন।",
+        "photo_not_added": "এই ছবিটি যোগ করা যায়নি। অন্য একটি ছবি দিন (JPG, PNG বা WebP)।",
+        "preparing_photo": "ছবি প্রস্তুত হচ্ছে…"
     }
 }

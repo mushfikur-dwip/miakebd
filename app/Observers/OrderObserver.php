@@ -21,6 +21,27 @@ use Illuminate\Support\Facades\Log;
 class OrderObserver
 {
     /**
+     * Handle the Order "saving" event (fires before both insert and update).
+     *
+     * delivered_at marks the moment an order *becomes* Delivered - the clock
+     * every review reminder and signed review link is measured from - so it
+     * is set once and never moved. `isDirty('status')` is what keeps it to
+     * that moment: without it, any later unrelated save (payment captured,
+     * payment status corrected, ...) of an order already sitting at
+     * Delivered with a still-null delivered_at - every order delivered
+     * before this release - would stamp it today instead of leaving it null.
+     * A status bounce off Delivered and back - there is no state machine
+     * stopping that - still never restarts the reminder or extends the
+     * link's window, because delivered_at is only ever set, never cleared.
+     */
+    public function saving(Order $order): void
+    {
+        if ((int) $order->status === OrderStatus::DELIVERED && $order->isDirty('status') && $order->delivered_at === null) {
+            $order->delivered_at = now();
+        }
+    }
+
+    /**
      * Handle the Order "created" event.
      */
     public function created(Order $order): void

@@ -9,7 +9,9 @@ use App\Enums\OrderType;
 use App\Enums\Status;
 use App\Rules\ValidJsonOrder;
 use App\Enums\PosPaymentMethod;
+use App\Support\PosTenders;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 use Dipokhalder\Settings\Facades\Settings;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -36,7 +38,7 @@ class PosOrderRequest extends FormRequest
         // so they receive the same cash/reference checks as JSON requests.
         $paymentMethod = (int) $this->input('pos_payment_method');
 
-        return [
+        $rules = [
             'customer_id'        => ['required', 'numeric'],
             // The employee the sale is credited to. Optional, so API clients that
             // predate it keep working; when sent it must be an active employee -
@@ -64,6 +66,7 @@ class PosOrderRequest extends FormRequest
             'pos_payment_method' => ['required', 'integer', Rule::in([
                 PosPaymentMethod::CASH, PosPaymentMethod::CARD,
                 PosPaymentMethod::MOBILE_BANKING, PosPaymentMethod::OTHER,
+                PosPaymentMethod::SPLIT,
             ])],
             'pos_payment_note' => $paymentMethod === PosPaymentMethod::CARD
                 ? ['required', 'numeric', 'min_digits:4', 'max_digits:4']
@@ -74,6 +77,31 @@ class PosOrderRequest extends FormRequest
                 ? ['required', 'numeric', 'gte:total', 'between:0,999999999999']
                 : ['nullable', 'numeric'],
         ];
+
+        // Paid by several methods: each part carries its own amount and
+        // reference (PosTenders::rules), the summary note is written by the
+        // server, and the notes handed over are checked against the cash
+        // part in withValidator().
+        if ($paymentMethod === PosPaymentMethod::SPLIT) {
+            $rules += PosTenders::rules();
+        }
+
+        return $rules;
+    }
+
+    /** What the parts of a split mean together: see PosTenders::check(). */
+    public function withValidator(Validator $validator): void
+    {
+        if ((int) $this->input('pos_payment_method') !== PosPaymentMethod::SPLIT) {
+            return;
+        }
+
+        $validator->after(fn(Validator $validator) => PosTenders::check(
+            $validator,
+            $this->input('pos_payments'),
+            (float) $this->input('total'),
+            $this->input('pos_received_amount')
+        ));
     }
     public function messages()
     {

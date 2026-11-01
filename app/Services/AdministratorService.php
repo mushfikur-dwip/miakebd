@@ -12,6 +12,7 @@ use App\Http\Requests\UserChangePasswordRequest;
 use App\Libraries\AppLibrary;
 use App\Libraries\QueryExceptionLibrary;
 use App\Models\User;
+use App\Support\CustomerPhoto;
 use Exception;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -195,8 +196,8 @@ class AdministratorService
     {
         try {
             if ($administrator->hasRole(EnumRole::ADMIN)) {
-                $administrator->clearMediaCollection('profile');
-                $administrator->addMediaFromRequest('image')->toMediaCollection('profile');
+                // As CustomerService::changeImage.
+                CustomerPhoto::replace($administrator, $request->file('image'), 'profile');
                 return $administrator;
             } else {
                 throw new Exception(trans('The permission is denied.'), 422);

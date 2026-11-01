@@ -36,3 +36,8 @@ Schedule::command('indexnow:submit')->hourly()->withoutOverlapping();
 
 // Keeps search_logs bounded. See App\Services\SearchLogService.
 Schedule::command('search-log:prune')->dailyAt('02:30')->withoutOverlapping();
+
+// One review nudge per delivered order, 3-14 days after delivery. See
+// App\Services\ReviewReminderService. The overlap lock lasts 60 minutes, not
+// the default 24 hours, so a run that is killed pauses reminders for an hour.
+Schedule::command('reviews:remind')->hourly()->withoutOverlapping(60);

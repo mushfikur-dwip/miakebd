@@ -13,6 +13,7 @@ use App\Models\Product;
 use App\Models\ProductVariation;
 use App\Models\Stock;
 use App\Models\StockAdjustment;
+use App\Support\BranchAccess;
 use App\Support\CashException;
 use Exception;
 use Illuminate\Support\Facades\Auth;
@@ -31,6 +32,11 @@ class StockAdjustmentService
     ];
 
     /**
+     * The adjustment history. Sorts only by a column the page offers (an
+     * unknown one used to be a 422), can be narrowed to one branch on either
+     * side of a movement, and shows staff bound to branches only the
+     * movements that touched theirs.
+     *
      * @throws Exception
      */
     public function list(PaginateRequest $request)
@@ -39,8 +45,14 @@ class StockAdjustmentService
             $requests    = $request->all();
             $method      = $request->get('paginate', 0) == 1 ? 'paginate' : 'get';
             $methodValue = $request->get('paginate', 0) == 1 ? $request->get('per_page', 10) : '*';
-            $orderColumn = $request->get('order_column') ?? 'id';
-            $orderType   = $request->get('order_type') ?? 'desc';
+            $orderColumn = in_array($request->get('order_column'), ['id', 'date', 'type', 'reference_no'], true)
+                ? $request->get('order_column')
+                : 'id';
+            $orderType   = $request->get('order_type') === 'asc' ? 'asc' : 'desc';
+            // One branch, whichever side it was on: what went into it, and
+            // what a transfer took out of it.
+            $outletId    = $request->get('outlet_id');
+            $access      = BranchAccess::current();
 
             return StockAdjustment::with('fromOutlet', 'toOutlet', 'creator')
                 ->withCount('stocks')
@@ -55,7 +67,15 @@ class StockAdjustmentService
                         }
                     }
                 })
+                ->when(!blank($outletId), fn($query) => $query->where(fn($side) => $side
+                    ->where('from_outlet_id', (int) $outletId)
+                    ->orWhere('to_outlet_id', (int) $outletId)))
+                ->when($access->restricted(), fn($query) => $query->where(fn($side) => $side
+                    ->whereIn('from_outlet_id', $access->ids())
+                    ->orWhereIn('to_outlet_id', $access->ids())))
                 ->orderBy($orderColumn, $orderType)
+                // Two movements saved in the same second still come in one order.
+                ->orderBy('id', $orderType)
                 ->$method($methodValue);
         } catch (Exception $exception) {
             Log::info($exception->getMessage());

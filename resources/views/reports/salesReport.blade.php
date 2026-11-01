@@ -127,7 +127,7 @@
                         <tr>
                             <td>{{ $order->order_serial_no }}</td>
                             <td>{{ App\Libraries\AppLibrary::datetime($order->order_datetime) }}</td>
-                            <td>{{ $order->order_type == App\Enums\OrderType::POS ? trans('posPaymentMethod.' . $order->pos_payment_method, [], 'en') : $order?->paymentMethod?->name }}
+                            <td>{{ $order->order_type == App\Enums\OrderType::POS ? App\Support\PosTenders::label($order, 'en') : $order?->paymentMethod?->name }}
                             </td>
                             <td>{{ trans('payment_status.' . $order->payment_status, [], 'en') }}</td>
                             <td>{{ App\Libraries\AppLibrary::flatAmountFormat($order->discount) }}</td>

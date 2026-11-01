@@ -15,6 +15,7 @@ use App\Models\CashEntry;
 use App\Models\CashPinFailure;
 use App\Models\Order;
 use App\Models\Outlet;
+use App\Models\PosPayment;
 use App\Models\PosSaleChange;
 use App\Models\Stock;
 use App\Support\CashException;
@@ -145,13 +146,15 @@ class CashLedgerService
     // ---------------------------------------------------------------- POS
 
     /**
-     * Brings the branch's money in line with one till order: its total in the
-     * account its payment method points at - the drawer for cash, card or MFS
-     * e-money otherwise - while it is a paid, live sale, and nothing anywhere
-     * else. Posts only the difference from what is already there, so it is
-     * safe to call on every save: cancelling, rejecting, marking unpaid or
-     * deleting a sale each post one reversal, restoring it posts the sale
-     * again, and a corrected payment method moves the money across.
+     * Brings the branch's money in line with one till order: each part of
+     * its payment in the account that part's method points at - the drawer
+     * for cash, card or MFS e-money otherwise; a single-method sale is one
+     * part for the whole total (see Order::tenders) - while it is a paid,
+     * live sale, and nothing anywhere else. Posts only the difference from
+     * what is already there, so it is safe to call on every save: cancelling,
+     * rejecting, marking unpaid or deleting a sale each post one reversal
+     * per account, restoring it posts the sale again, and a corrected payment
+     * method moves the money across.
      */
     public function syncOrder(Order $order, bool $deleted = false): void
     {
@@ -159,13 +162,19 @@ class CashLedgerService
             return;
         }
 
-        $account = self::POS_ACCOUNTS[(int) $order->pos_payment_method] ?? null;
-        $target  = 0.0;
-        if (!$deleted
-            && $account !== null
+        $live = !$deleted
             && (int) $order->payment_status === PaymentStatus::PAID
-            && !in_array((int) $order->status, [OrderStatus::CANCELED, OrderStatus::REJECTED], true)) {
-            $target = round((float) $order->total, 2);
+            && !in_array((int) $order->status, [OrderStatus::CANCELED, OrderStatus::REJECTED], true);
+
+        // What each account should hold of this sale: "other" names no account.
+        $targets = [];
+        if ($live) {
+            foreach ($order->tenders() as $tender) {
+                $account = self::POS_ACCOUNTS[$tender['method']] ?? null;
+                if ($account !== null) {
+                    $targets[$account] = round(($targets[$account] ?? 0) + $tender['amount'], 2);
+                }
+            }
         }
 
         // What this order has already put where, as "outlet:account" => sum.
@@ -178,10 +187,12 @@ class CashLedgerService
             ->mapWithKeys(fn($row) => [(int) $row->outlet_id . ':' . (int) $row->account => round((float) $row->total, 2)]);
 
         // Whatever sits anywhere else is taken back; the order's own branch
-        // and payment account get the target.
+        // and payment accounts get their targets.
         $wanted = $posted->map(fn() => 0.0)->all();
-        if ($order->outlet_id && $account !== null) {
-            $wanted[(int) $order->outlet_id . ':' . $account] = $target;
+        if ($order->outlet_id) {
+            foreach ($targets as $account => $amount) {
+                $wanted[(int) $order->outlet_id . ':' . $account] = $amount;
+            }
         }
 
         $lines = [];
@@ -195,9 +206,13 @@ class CashLedgerService
 
         // Money leaving one account and arriving in another in the same save
         // is the sale's own money moving - its payment method was corrected -
-        // not a sale taken back and another rung up.
+        // not a sale taken back and another rung up. So is any change to a
+        // live sale whose money is already on the books (a split re-cut
+        // between cash and "other", say); a reversed sale restored, whose
+        // money is not, is posted as a sale again.
         $differences = array_column(array_merge([], ...array_values($lines)), 'amount');
-        $moved       = $differences && min($differences) < 0 && max($differences) > 0;
+        $held        = round((float) array_sum($posted->all()), 2) > 0;
+        $moved       = $live && $differences && ((min($differences) < 0 && max($differences) > 0) || $held);
 
         foreach ($lines as $outletId => $outletLines) {
             $this->post($outletId, array_map(fn(array $line) => $line + [
@@ -585,12 +600,28 @@ class CashLedgerService
             ->where('order_datetime', '>=', $start->format('Y-m-d H:i:s'))
             ->where('order_datetime', '<', $end->format('Y-m-d H:i:s'));
 
-        $byMethod = (clone $orders)
+        $figures = (clone $orders)
+            ->selectRaw('COALESCE(SUM(total), 0) as total, COALESCE(SUM(tax), 0) as tax, COALESCE(SUM(discount), 0) as discount, COUNT(*) as orders')
+            ->toBase()
+            ->first();
+
+        // By method: single-method sales by the order's own method (one with
+        // no method recorded counts in the total alone, as it always has),
+        // plus the parts of split sales, each by the method of the part. The
+        // four methods therefore still add up to the total.
+        $single = (clone $orders)
+            ->where(fn($query) => $query->where('pos_payment_method', '!=', PosPaymentMethod::SPLIT)->orWhereNull('pos_payment_method'))
             ->groupBy('pos_payment_method')
-            ->selectRaw('pos_payment_method, SUM(total) as total, SUM(tax) as tax, SUM(discount) as discount, COUNT(*) as orders')
+            ->selectRaw('pos_payment_method as method, SUM(total) as total')
             ->toBase()
             ->get()
-            ->keyBy(fn($row) => (int) $row->pos_payment_method);
+            ->keyBy(fn($row) => (int) $row->method);
+        $parts = PosPayment::whereIn('order_id', (clone $orders)->where('pos_payment_method', PosPaymentMethod::SPLIT)->select('id'))
+            ->groupBy('method')
+            ->selectRaw('method, SUM(amount) as total')
+            ->toBase()
+            ->get()
+            ->keyBy(fn($row) => (int) $row->method);
 
         $units = Stock::where('stocks.model_type', Order::class)
             ->whereIn('stocks.model_id', (clone $orders)->select('id'))
@@ -599,16 +630,16 @@ class CashLedgerService
             ->toBase()
             ->first();
 
-        $sum    = fn(string $field) => round((float) $byMethod->sum($field), 2);
-        $method = fn(int $method) => round((float) ($byMethod->get($method)?->total ?? 0), 2);
+        $method = fn(int $method) => round((float) ($single->get($method)?->total ?? 0) + (float) ($parts->get($method)?->total ?? 0), 2);
+        $total  = round((float) $figures->total, 2);
         $cost   = round((float) ($units->cost ?? 0), 2);
 
         return [
-            'total'        => $sum('total'),
-            'count'        => (int) $byMethod->sum('orders'),
-            'discount'     => $sum('discount'),
+            'total'        => $total,
+            'count'        => (int) $figures->orders,
+            'discount'     => round((float) $figures->discount, 2),
             'cost'         => $cost,
-            'profit'       => round($sum('total') - $sum('tax') - $cost, 2),
+            'profit'       => round($total - round((float) $figures->tax, 2) - $cost, 2),
             'missing_cost' => (int) ($units->missing ?? 0),
             'methods'      => [
                 'cash'  => $method(PosPaymentMethod::CASH),

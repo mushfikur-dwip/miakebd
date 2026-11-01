@@ -6,6 +6,7 @@ use App\Enums\OrderType;
 use App\Enums\PaymentStatus;
 use App\Libraries\AppLibrary;
 use App\Models\Order;
+use App\Support\PosTenders;
 use Exception;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -49,7 +50,8 @@ class PosOrderTelegramNotificationService
             'Branch: ' . $this->escape($order?->outlet?->name ?? 'N/A'),
             'Customer: ' . $this->escape($customer ?: 'Walk-in Customer'),
             'Total: ' . $this->escape(AppLibrary::currencyAmountFormat($order->total)),
-            'Payment Method: ' . $this->escape(trans('posPaymentMethod.' . $order->pos_payment_method)),
+            // "Split (Cash … + Card … (1234))" when paid by more than one method.
+            'Payment Method: ' . $this->escape(PosTenders::label($order)),
             'Order Status: ' . $this->escape(trans('orderStatus.' . $order->status)),
             'Date: ' . $this->escape(AppLibrary::datetime($order->order_datetime)),
             'Details: ' . $this->escape($url),

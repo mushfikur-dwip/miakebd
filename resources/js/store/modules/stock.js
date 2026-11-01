@@ -41,6 +41,14 @@ export const stock = {
         }
     },
     actions: {
+        // Sold beyond stock (2026-10-31): the report, and one item's orders.
+        // Passed as params so outlet_id 0 (the website) is sent as such.
+        soldBeyondStock: function (context, payload) {
+            return axios.get('admin/stock/sold-beyond-stock', { params: payload });
+        },
+        soldBeyondStockOrders: function (context, payload) {
+            return axios.get('admin/stock/sold-beyond-stock/orders', { params: payload });
+        },
         lists: function (context, payload) {
             return new Promise((resolve, reject) => {
                 let url = 'admin/stock';

@@ -99,26 +99,6 @@
           :closeOnSelect="true" :searchable="true" :clearOnClose="true" :placeholder="$t('label.select_sale_by')"
           :search-placeholder="$t('label.search_employee')" @update:modelValue="setSalesBy($event)" />
       </div>
-      <!-- Today at this branch: how many sales so far, and for someone who
-           may see balances how much by method. Refreshed in place after
-           every sale; a skeleton only while there is nothing to show yet. -->
-      <div v-if="checkoutProps.form.outlet_id" class="pos-today mb-1 rounded-lg border border-[#EFF0F6] bg-white px-3 py-2 text-xs" aria-live="polite">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[10px] font-semibold uppercase tracking-wide text-gray-500">{{ $t('label.today_at_branch') }}</span>
-          <span v-if="!summary && summaryLoading" class="pos-skeleton inline-block h-3 w-20 rounded bg-gray-100 animate-pulse" aria-hidden="true"></span>
-          <span v-else-if="summary" class="font-semibold text-heading tabular-nums" :class="summaryLoading ? 'opacity-60' : ''">
-            {{ summary.count }} {{ $t('label.sales_today') }}
-          </span>
-        </div>
-        <div v-if="summary && summary.can_see_totals" class="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5"
-          :class="summaryLoading ? 'opacity-60' : ''">
-          <span class="text-base font-bold text-primary tabular-nums">{{ money(summary.total) }}</span>
-          <span class="text-gray-500 tabular-nums">{{ $t('label.cash') }} {{ money(summary.methods.cash) }}</span>
-          <span class="text-gray-500 tabular-nums">{{ $t('label.card') }} {{ money(summary.methods.card) }}</span>
-          <span class="text-gray-500 tabular-nums">{{ $t('label.mfs') }} {{ money(summary.methods.mfs) }}</span>
-          <span v-if="summary.methods.other > 0" class="text-gray-500 tabular-nums">{{ $t('label.other') }} {{ money(summary.methods.other) }}</span>
-        </div>
-      </div>
     </div>
 
     <div v-if="carts.length === 0" class="flex items-center justify-center">
@@ -277,6 +257,7 @@ import roleEnum from "../../../enums/modules/roleEnum";
 import appService from "../../../services/appService";
 import discountTypeEnum from "../../../enums/modules/discountTypeEnum";
 import alertService from "../../../services/alertService";
+import { refusalText } from "../../../services/posStockRule";
 import targetService from "../../../services/targetService";
 import ReceiptComponent from "./ReceiptComponent";
 import PaymentComponent from "./PaymentComponent";
@@ -307,10 +288,6 @@ export default {
       },
       order: {},
       employees: [],
-      // Today at the selected branch (admin/pos/summary); see loadSummary().
-      summary: null,
-      summaryLoading: false,
-      summaryRequest: 0,
       discount: null,
       checkoutProps: {
         form: {
@@ -554,39 +531,6 @@ export default {
         this.employees = [];
       });
     },
-    /**
-     * Today's figures for the selected branch. The previous answer stays on
-     * screen (dimmed) while the next one is on its way, so a sale updates the
-     * numbers in place instead of blanking them; an older answer that lands
-     * after a newer request is ignored.
-     */
-    loadSummary: function () {
-      const outletId = this.checkoutProps.form.outlet_id;
-      if (!outletId) {
-        this.summary = null;
-        return;
-      }
-      const request = ++this.summaryRequest;
-      this.summaryLoading = true;
-      axios.get("admin/pos/summary", { params: { outlet_id: outletId } }).then((res) => {
-        if (request === this.summaryRequest) {
-          this.summary = res.data.data;
-        }
-      }).catch(() => {
-        if (request === this.summaryRequest) {
-          // Nothing is better than another branch's or a stale day.
-          this.summary = null;
-        }
-      }).finally(() => {
-        if (request === this.summaryRequest) {
-          this.summaryLoading = false;
-        }
-      });
-    },
-    money: function (amount) {
-      return this.currencyFormat(Number(amount) || 0, this.setting.site_digit_after_decimal_point,
-        this.setting.site_default_currency_symbol, this.setting.site_currency_position);
-    },
     setSalesBy: function (id) {
       this.checkoutProps.form.sales_by_id = id;
       try {
@@ -608,9 +552,7 @@ export default {
       if (salesBy && !this.employeesFor(this.employees, id).some((employee) => employee.id === salesBy)) {
         this.checkoutProps.form.sales_by_id = null;
       }
-      this.summary = null;
       this.productList();
-      this.loadSummary();
     },
     productList: function (page = 1) {
       this.loading.isActive = true;
@@ -635,9 +577,31 @@ export default {
       if (quantity === 0 || quantity < 0 || quantity === "0") {
         quantity = 1;
       }
-      this.$store.dispatch('posCart/quantity', { id: id, status: quantity }).then().catch();
+      this.$store.dispatch('posCart/quantity', { id: id, status: quantity }).catch((err) => this.stockRefused(err, id, e.target, product));
       this.checkoutProps.form.discount = 0;
       this.$store.dispatch('posCart/discount', this.checkoutProps.form.discount).then().catch();
+    },
+    /**
+     * The cart refused a quantity: more than the branch holds while the
+     * "stock cannot be zero" switch is on. The message says how many there
+     * are; a typed number becomes the most the branch has (or, with none,
+     * goes back to what the line had).
+     */
+    stockRefused: function (err, id = null, input = null, line = null) {
+      if (!err || err.message !== 'stockOut') {
+        return;
+      }
+      alertService.error(refusalText((key, values) => this.$t(key, values), err));
+      if (!input || !line) {
+        return;
+      }
+      const most = Number(err.stock);
+      if (id !== null && most >= 1) {
+        this.$store.dispatch('posCart/quantity', { id: id, status: most }).catch(() => {});
+        input.value = most;
+      } else {
+        input.value = line.quantity;
+      }
     },
     quantityIncrement: function (id, product) {
       let quantity = product.quantity;
@@ -645,7 +609,7 @@ export default {
       if (quantity <= 0) {
         quantity = 1;
       }
-      this.$store.dispatch('posCart/quantity', { id: id, status: quantity }).then().catch();
+      this.$store.dispatch('posCart/quantity', { id: id, status: quantity }).catch((err) => this.stockRefused(err));
       this.checkoutProps.form.discount = 0;
       this.$store.dispatch('posCart/discount', this.checkoutProps.form.discount).then().catch();
     },
@@ -655,7 +619,7 @@ export default {
       if (quantity <= 0) {
         quantity = 1;
       }
-      this.$store.dispatch('posCart/quantity', { id: id, status: quantity }).then().catch();
+      this.$store.dispatch('posCart/quantity', { id: id, status: quantity }).catch((err) => this.stockRefused(err));
       this.checkoutProps.form.discount = 0;
       this.$store.dispatch('posCart/discount', this.checkoutProps.form.discount).then().catch();
     },
@@ -731,6 +695,8 @@ export default {
         pos_payment_method: data.pos_payment_method,
         pos_payment_note: data.pos_payment_method === posPaymentMethodEnum.CASH ? "" : data.pos_payment_note,
         pos_received_amount: data.pos_received_amount,
+        // The parts of a split payment; null for a single method.
+        pos_payments: data.pos_payments || null,
         products: JSON.stringify(this.posCartProducts)
       }
       this.$store.dispatch('posOrder/save', this.form).then(orderResponse => {
@@ -742,9 +708,8 @@ export default {
           this.discountErrorMessage = "";
           this.loading.isActive = false;
           // The sale just took goods out of this branch, so pull the tiles
-          // again to show what is left - and today's figures with them.
+          // again to show what is left.
           this.productList();
-          this.loadSummary();
         }).catch();
         alertService.success(this.$t('message.pos_order'));
         this.$store.dispatch('posOrder/show', orderResponse.data.data.id).then(res => {

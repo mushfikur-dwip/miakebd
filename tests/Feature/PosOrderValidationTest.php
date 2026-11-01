@@ -57,6 +57,21 @@ class PosOrderValidationTest extends TestCase
         $this->assertTrue($this->paymentValidator(['pos_payment_method' => 999, 'total' => 500])->fails());
     }
 
+    // A split sent as a form string still has to carry its parts.
+    public function test_a_split_payment_as_a_form_string_requires_its_parts(): void
+    {
+        $input     = ['pos_payment_method' => '25', 'total' => 500, 'pos_received_amount' => 200];
+        $request   = PosOrderRequest::create('/api/admin/pos', 'POST', $input);
+        $this->app->instance('request', $request);
+        $validator = Validator::make($input, Arr::only($request->rules(), [
+            'pos_payment_method', 'pos_payment_note', 'pos_received_amount', 'pos_payments',
+        ]));
+
+        $this->assertTrue($validator->fails());
+        $this->assertTrue($validator->errors()->has('pos_payments'));
+        $this->assertFalse($validator->errors()->has('pos_payment_note'), 'the summary note is written by the server');
+    }
+
     public function test_valid_cash_and_card_form_payments_are_accepted(): void
     {
         $this->assertFalse($this->paymentValidator([

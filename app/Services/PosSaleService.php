@@ -8,6 +8,7 @@ use App\Events\SendPosSaleChangeTelegram;
 use App\Models\Order;
 use App\Models\PosSaleChange;
 use App\Support\CashException;
+use App\Support\PosTenders;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
@@ -29,11 +30,13 @@ use Illuminate\Support\Facades\DB;
  */
 class PosSaleService
 {
+    // What a sale may be paid by, including split (parts in pos_payments).
     public const METHODS = [
         PosPaymentMethod::CASH,
         PosPaymentMethod::CARD,
         PosPaymentMethod::MOBILE_BANKING,
         PosPaymentMethod::OTHER,
+        PosPaymentMethod::SPLIT,
     ];
 
     public function __construct(
@@ -70,33 +73,49 @@ class PosSaleService
     }
 
     /**
+     * @param array $payments the parts when $method is SPLIT: [{method, amount, note}], already validated
      * @throws CashException
      */
-    public function changeMethod(Order $order, int $method, ?string $paymentNote, string $reason, ?string $pin): Order
+    public function changeMethod(Order $order, int $method, ?string $paymentNote, string $reason, ?string $pin, array $payments = []): Order
     {
         $this->assertLive($order);
         if (!in_array($method, self::METHODS, true)) {
             throw new CashException(trans('all.message.pos_method_invalid'));
         }
-        if ($method === (int) $order->pos_payment_method) {
-            throw new CashException(trans('all.message.pos_method_same'));
-        }
+        $tenders = $method === PosPaymentMethod::SPLIT ? PosTenders::normalize($payments) : [];
+        $this->assertNotPaidThatWay($order, $method, $tenders);
         $this->pins->verifyMethodPin((int) $order->outlet_id, $pin);
 
-        $change = DB::transaction(function () use ($order, $method, $paymentNote, $reason) {
+        $change = DB::transaction(function () use ($order, $method, $tenders, $paymentNote, $reason) {
             $sale = $this->lock($order);
-            if ($method === (int) $sale->pos_payment_method) {
-                throw new CashException(trans('all.message.pos_method_same'));
-            }
+            $this->assertNotPaidThatWay($sale, $method, $tenders);
 
             $from     = (int) $sale->pos_payment_method;
             $fromNote = $sale->pos_payment_note;
 
+            if ($tenders) {
+                // The parts are written before the order saves, so the ledger
+                // - which follows the save - moves the money straight to them.
+                // The notes handed over are unknown here: the cash part is
+                // recorded as paid exactly, no change due.
+                $sale->posPayments()->delete();
+                $sale->posPayments()->createMany($tenders);
+                $sale->pos_payment_note    = PosTenders::summary($tenders);
+                $cash                      = PosTenders::cashPortion($tenders);
+                $sale->pos_received_amount = $cash > 0 ? $cash : null;
+            } else {
+                $sale->pos_payment_note = $method === PosPaymentMethod::CASH ? null : $paymentNote;
+                // Paid in cash means the whole total was handed over, no change due.
+                $sale->pos_received_amount = $method === PosPaymentMethod::CASH ? $sale->total : null;
+            }
             $sale->pos_payment_method = $method;
-            $sale->pos_payment_note   = $method === PosPaymentMethod::CASH ? null : $paymentNote;
-            // Paid in cash means the whole total was handed over, no change due.
-            $sale->pos_received_amount = $method === PosPaymentMethod::CASH ? $sale->total : null;
             $sale->save();
+            if (!$tenders) {
+                // A single method has no parts: whatever a split left goes,
+                // after the save, so the ledger saw the sale as it was until
+                // the moment it changed.
+                $sale->posPayments()->delete();
+            }
             $this->followInLedger($sale);
 
             return $this->record($sale, PosSaleChange::METHOD, $reason, [
@@ -110,6 +129,23 @@ class PosSaleService
         $this->announce($change);
 
         return $order->refresh();
+    }
+
+    /**
+     * The same method - and, for a split, the same parts - is no change.
+     *
+     * @throws CashException
+     */
+    private function assertNotPaidThatWay(Order $sale, int $method, array $tenders): void
+    {
+        if ($method !== (int) $sale->pos_payment_method) {
+            return;
+        }
+        if ($method === PosPaymentMethod::SPLIT && !PosTenders::same($tenders, $sale->tenders())) {
+            return;
+        }
+
+        throw new CashException(trans($method === PosPaymentMethod::SPLIT ? 'all.message.pos_split_same' : 'all.message.pos_method_same'));
     }
 
     /**

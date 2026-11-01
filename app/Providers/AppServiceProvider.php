@@ -20,6 +20,10 @@ class AppServiceProvider extends ServiceProvider
         // Every .env write refuses values that would break or extend the file.
         $this->app->bind(\Dipokhalder\EnvEditor\EnvEditor::class, \App\Support\SafeEnvEditor::class);
 
+        // Every upload is stored under the extension of what its bytes are,
+        // never the one the client gave it. See the class.
+        $this->app->bind(\Spatie\MediaLibrary\MediaCollections\FileAdder::class, \App\Support\SafeFileAdder::class);
+
         // Shared, so the "stock cannot be zero" switch is read once per
         // request rather than once per stock row.
         $this->app->singleton(\App\Support\StockPolicy::class);

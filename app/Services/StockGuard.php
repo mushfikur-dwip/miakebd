@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\Ask;
 use App\Enums\Status;
 use App\Events\SendLowStockTelegram;
+use App\Models\Order;
 use App\Models\Outlet;
 use App\Models\Product;
 use App\Models\ProductVariation;
@@ -55,9 +56,12 @@ class StockGuard
         foreach ($changes->groupBy(fn($change) => $change['item_type'] . '|' . $change['item_id'] . '|' . ($change['outlet_id'] ?: 0)) as $lines) {
             $first   = $lines->first();
             $product = $products->get($first['product_id']);
-            if (!$product || (int) $product->can_purchasable === Ask::NO) {
+            if (!$product) {
                 continue;
             }
+            // Uncounted products (can_purchasable = NO) are never refused and
+            // never announced, but a sale of one past zero is still marked.
+            $counted = (int) $product->can_purchasable !== Ask::NO;
 
             $outletId = $first['outlet_id'] ?: null;
             $moved    = (int) $lines->sum('quantity');
@@ -71,7 +75,7 @@ class StockGuard
             //
             // Stock that covers the sale is never affected either way - this
             // only ever fires when the movement would end below zero.
-            if ($refuse && $this->policy->cannotBeZero() && $moved < 0 && $left < 0) {
+            if ($counted && $refuse && $this->policy->cannotBeZero() && $moved < 0 && $left < 0) {
                 throw new Exception(trans('all.message.stock_not_enough', [
                     'name'   => $this->itemName($product, $first),
                     'branch' => $outletId ? (Outlet::find($outletId)?->name ?? '') : trans('all.label.unassigned'),
@@ -79,7 +83,13 @@ class StockGuard
                 ]), 422);
             }
 
-            if ($outletId && $moved < 0 && $left - $moved > self::LOW && $left <= self::LOW) {
+            // Sold beyond stock: the units of this sale the item did not hold,
+            // written on the sale's own rows and kept as history.
+            if ($moved < 0 && $left < 0) {
+                $this->markBeyond($lines, min(-$moved, -$left));
+            }
+
+            if ($counted && $outletId && $moved < 0 && $left - $moved > self::LOW && $left <= self::LOW) {
                 $alerts[] = [
                     'product_id' => (int) $first['product_id'],
                     'item_type'  => $first['item_type'],
@@ -113,7 +123,31 @@ class StockGuard
             'item_id'    => (int) $row->item_id,
             'outlet_id'  => $row->outlet_id ? (int) $row->outlet_id : null,
             'quantity'   => $sign * (float) $row->quantity,
+            // Which row, and what it belongs to: settle() marks a sale's own
+            // rows when the sale took the item below zero.
+            'stock_id'   => (int) $row->id,
+            'model_type' => $row->model_type,
         ])->values()->all();
+    }
+
+    /**
+     * Writes how many of a sale's units the item did not hold onto the sale's
+     * own stock rows, oldest row first and never more than a row's own units.
+     * Rows of anything but an order (purchases, transfers, damage) are left.
+     */
+    private function markBeyond(Collection $lines, int $beyond): void
+    {
+        $sales = $lines->filter(fn($line) => ($line['model_type'] ?? null) === Order::class
+            && !empty($line['stock_id']) && $line['quantity'] < 0)->sortBy('stock_id');
+
+        foreach ($sales as $line) {
+            if ($beyond <= 0) {
+                break;
+            }
+            $mark = (int) min(-$line['quantity'], $beyond);
+            Stock::whereKey($line['stock_id'])->update(['beyond_stock' => $mark]);
+            $beyond -= $mark;
+        }
     }
 
     /** What a branch holds of an item; for the unassigned pool, what the whole shop holds. */

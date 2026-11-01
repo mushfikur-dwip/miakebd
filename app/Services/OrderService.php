@@ -14,6 +14,8 @@ use App\Enums\OrderType;
 use App\Models\StockTax;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
+use App\Enums\PosPaymentMethod;
+use App\Support\PosTenders;
 use App\Events\SendOrderSms;
 use Illuminate\Http\Request;
 use App\Events\SendOrderMail;
@@ -196,8 +198,20 @@ class OrderService
     {
         try {
             DB::transaction(function () use ($request) {
+                $validated = $request->validated();
+                $tenders   = [];
+                if ((int) $validated['pos_payment_method'] === PosPaymentMethod::SPLIT) {
+                    // Paid by several methods: the parts become rows of their
+                    // own (below); the order keeps a readable summary and, for
+                    // the cash part only, the notes handed over.
+                    $tenders                          = PosTenders::normalize($validated['pos_payments']);
+                    $validated['pos_payment_note']    = PosTenders::summary($tenders);
+                    $validated['pos_received_amount'] = PosTenders::cashPortion($tenders) > 0 ? $validated['pos_received_amount'] : null;
+                }
+                unset($validated['pos_payments']);
+
                 $this->order = Order::create(
-                    $request->validated() + [
+                    $validated + [
                         'user_id'        => $request->customer_id,
                         'status'         => OrderStatus::CONFIRMED,
                         'payment_status' => PaymentStatus::PAID,
@@ -208,17 +222,19 @@ class OrderService
                     ]
                 );
 
+                if ($tenders) {
+                    $this->order->posPayments()->createMany($tenders);
+                    // The observer posted nothing at `created` - the parts were
+                    // not written yet - so the ledger is brought in line here,
+                    // under the observer's own rule: a ledger failure is
+                    // logged, never allowed to stop a sale.
+                    $this->followLedger($this->order);
+                }
+
                 $products = json_decode($request->products);
                 $changes  = [];
                 if (!blank($products)) {
                     foreach ($products as $product) {
-                        $changes[] = [
-                            'product_id' => (int) $product->product_id,
-                            'item_type'  => $product->variation_id > 0 ? ProductVariation::class : Product::class,
-                            'item_id'    => (int) ($product->variation_id > 0 ? $product->variation_id : $product->product_id),
-                            'outlet_id'  => $this->order->outlet_id ? (int) $this->order->outlet_id : null,
-                            'quantity'   => -$product->quantity,
-                        ];
                         $stockId = Stock::create([
                             'product_id'      => $product->product_id,
                             // The branch picked in the POS. Without it the sale
@@ -239,6 +255,17 @@ class OrderService
                             'total'           => $product->total,
                             'status'          => Status::ACTIVE,
                         ]);
+                        // What the sale takes, for StockGuard below; the row id
+                        // lets it mark this line if it was sold beyond stock.
+                        $changes[] = [
+                            'product_id' => (int) $product->product_id,
+                            'item_type'  => $product->variation_id > 0 ? ProductVariation::class : Product::class,
+                            'item_id'    => (int) ($product->variation_id > 0 ? $product->variation_id : $product->product_id),
+                            'outlet_id'  => $this->order->outlet_id ? (int) $this->order->outlet_id : null,
+                            'quantity'   => -$product->quantity,
+                            'stock_id'   => (int) $stockId->id,
+                            'model_type' => Order::class,
+                        ];
                         if ($product->taxes) {
                             $j               = 0;
                             $productTaxArray = [];
@@ -280,6 +307,16 @@ class OrderService
             DB::rollBack();
             Log::info($exception->getMessage());
             throw new Exception(QueryExceptionLibrary::message($exception), 422);
+        }
+    }
+
+    /** The same policy as OrderObserver::syncCashDrawer: the cash page must not be able to stop a sale. */
+    private function followLedger(Order $order): void
+    {
+        try {
+            app(CashLedgerService::class)->syncOrder($order);
+        } catch (\Throwable $e) {
+            Log::error('Cash ledger could not follow order ' . $order->id . ': ' . $e->getMessage());
         }
     }
 

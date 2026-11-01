@@ -203,7 +203,7 @@
                 <div class="rounded-2xl border border-gray-100">
                     <h3 class="p-4 capitalize font-bold text-center">{{ $t('label.order_summary') }}</h3>
                     <ul class="border-b border-t border-dashed border-gray-100">
-                        <li v-for="orderProduct in orderProducts" :key="orderProduct"
+                        <li v-for="orderProduct in orderProducts" :key="orderProduct.id"
                             class="py-4 mx-4 flex gap-3 border-b last:border-0 border-dashed border-gray-100">
                             <img :src="orderProduct.product_image" alt="product"
                                 class="w-14 h-14 object-cover rounded-md flex-shrink-0" />
@@ -221,19 +221,9 @@
                                             {{ $t('label.quantity') }}: {{ orderProduct.quantity }}
                                         </span>
                                     </div>
-                                    <router-link
-                                        v-if="order.status === enums.orderStatusEnum.DELIVERED && !orderProduct.product_user_review"
-                                        :to="{ name: 'frontend.account.productReview', params: { slug: orderProduct.product_slug } }"
-                                        class="text-sm font-semibold capitalize py-1 px-3 rounded-full whitespace-nowrap bg-[#FFF4F1] text-primary transition-all duration-500 hover:text-white hover:bg-primary">
-                                        {{ $t('button.write_review') }}
-                                    </router-link>
-
-                                    <router-link
-                                        v-if="order.status === enums.orderStatusEnum.DELIVERED && orderProduct.product_user_review"
-                                        :to="{ name: 'frontend.account.productReview.edit', params: { slug: orderProduct.product_slug, id: orderProduct.product_user_review_id } }"
-                                        class="text-sm font-semibold capitalize py-1 px-3 rounded-full whitespace-nowrap bg-[#FFF4F1] text-primary transition-all duration-500 hover:text-white hover:bg-primary">
-                                        {{ $t('button.edit_review') }}
-                                    </router-link>
+                                    <RateProductComponent v-if="order.status === enums.orderStatusEnum.DELIVERED" class="w-full mt-3" compact
+                                        :product="{ id: orderProduct.product_id, name: orderProduct.product_name, image: orderProduct.product_image, slug: orderProduct.product_slug }"
+                                        :review="orderProduct.my_review" :save="saveReview" :can-manage-photos="true" @saved="reloadOrder" />
                                 </div>
                             </div>
                         </li>
@@ -295,6 +285,7 @@ import { useRoute } from 'vue-router'
 import OrderReceiptComponent from "./OrderReceiptComponent";
 import GuestClaimComponent from "./GuestClaimComponent.vue";
 import OrderSuccessComponent from "./OrderSuccessComponent.vue";
+import RateProductComponent from "../../components/RateProductComponent.vue";
 import orderBridge from "../../../../services/orderBridge";
 import orderTypeEnum from "../../../../enums/modules/orderTypeEnum";
 import askEnum from "../../../../enums/modules/askEnum";
@@ -302,7 +293,7 @@ import phoneService from "../../../../services/phoneService";
 
 export default {
     name: "OrderDetailsComponent",
-    components: { LoadingComponent, OrderReceiptComponent, GuestClaimComponent, OrderSuccessComponent },
+    components: { LoadingComponent, OrderReceiptComponent, GuestClaimComponent, OrderSuccessComponent, RateProductComponent },
     setup() {
         const route = useRoute();
         return { route: route };
@@ -476,6 +467,16 @@ export default {
             // the new owner before the customer navigates anywhere.
             if (this.$route.params.id) {
                 this.$store.dispatch("frontendOrder/show", this.$route.params.id).then().catch();
+            }
+        },
+        saveReview: function (form, review) {
+            return this.$store.dispatch('frontendProductReview/saveFor', { form, reviewId: review ? review.id : null });
+        },
+        // Re-fetches the order so every line of the same product shows the
+        // new rated state, the same re-fetch onGuestClaimed uses.
+        reloadOrder: function () {
+            if (this.$route.params.id) {
+                this.$store.dispatch("frontendOrder/show", this.$route.params.id).then().catch(() => {});
             }
         },
         showTarget: function (id, cClass) {

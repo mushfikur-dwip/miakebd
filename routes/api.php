@@ -74,6 +74,7 @@ use App\Http\Controllers\Admin\SmsGatewayController;
 use App\Http\Controllers\Admin\SocialMediaController;
 use App\Http\Controllers\Admin\StateController;
 use App\Http\Controllers\Admin\StockController;
+use App\Http\Controllers\Admin\SoldBeyondStockController;
 use App\Http\Controllers\Admin\StockAdjustmentController;
 use App\Http\Controllers\Admin\CashCalculationController;
 use App\Http\Controllers\Admin\StoreSalesReportController;
@@ -119,6 +120,7 @@ use App\Http\Controllers\Frontend\ProductVariationController as FrontendProductV
 use App\Http\Controllers\Frontend\ProfileController;
 use App\Http\Controllers\Frontend\PromotionController as FrontendPromotionController;
 use App\Http\Controllers\Frontend\PromotionProductController as FrontendPromotionProductController;
+use App\Http\Controllers\Frontend\RateLinkController;
 use App\Http\Controllers\Frontend\ReturnAndRefundController as FrontendReturnAndRefundController;
 use App\Http\Controllers\Frontend\ReturnReasonController as FrontendReturnReasonController;
 use App\Http\Controllers\Frontend\SettingController as FrontendSettingController;
@@ -844,6 +846,9 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'branch',
         // The "stock cannot be zero" switch. Changing it needs the branch PIN.
         Route::get('/setup', [StockController::class, 'setup']);
         Route::match(['put', 'patch'], '/setup', [StockController::class, 'updateSetup']);
+        // Sold beyond stock (2026-10-31): what was sold past recorded stock.
+        Route::get('/sold-beyond-stock', [SoldBeyondStockController::class, 'index']);
+        Route::get('/sold-beyond-stock/orders', [SoldBeyondStockController::class, 'orders']);
 
         Route::prefix('adjustment')->group(function () {
             Route::get('/', [StockAdjustmentController::class, 'index']);
@@ -940,8 +945,6 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'branch',
         Route::post('/', [PosController::class, 'store']);
         Route::post('/customer', [PosController::class, 'storeCustomer']);
         Route::get('/employees', [PosController::class, 'employees']);
-        // Today at one branch, for the strip under the till's branch picker.
-        Route::get('/summary', [PosController::class, 'summary']);
     });
 
     Route::prefix('return-and-refund')->middleware(['auth:sanctum'])->group(function () {
@@ -1149,10 +1152,17 @@ Route::group(['prefix' => 'frontend'], function () {
 
     Route::prefix('product-review')->middleware(['auth:sanctum'])->group(function () {
         Route::post('/', [ProductReviewController::class, 'store'])->middleware('throttle:10,1,review-store');
+        Route::get('/pending', [ProductReviewController::class, 'pending']);
         Route::get('/show/{productReview}', [ProductReviewController::class, 'show']);
         Route::match(['post', 'put', 'patch'], '/{productReview}', [ProductReviewController::class, 'update'])->middleware('throttle:20,1,review-update');
         Route::post('/upload-image/{productReview}', [ProductReviewController::class, 'uploadImage'])->middleware('throttle:20,1,review-image');
         Route::get('/delete-image/{productReview}/{index}', [ProductReviewController::class, 'deleteImage']);
+    });
+
+    // Opened from the review reminder: no login, the token is the authority (App\Support\ReviewLink).
+    Route::prefix('rate')->group(function () {
+        Route::get('/{order}/{token}', [RateLinkController::class, 'show'])->middleware('throttle:30,1,review-link');
+        Route::post('/{order}/{token}', [RateLinkController::class, 'store'])->middleware('throttle:10,1,review-link-store');
     });
 
     Route::prefix('cookies')->group(function () {

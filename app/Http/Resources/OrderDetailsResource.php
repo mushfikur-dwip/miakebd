@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 
 use App\Enums\OrderStatus;
+use App\Enums\Status;
 use App\Libraries\AppLibrary;
 use App\Models\Order;
 use App\Models\PosSaleChange;
@@ -54,12 +55,29 @@ class OrderDetailsResource extends JsonResource
             'order_address'                  => AddressResource::collection($this->address),
             'outlet_address'                 => new OutletResource($this?->outletAddress),
             'order_products'                 => OrderProductResource::collection($this->orderProducts),
+            // Sold beyond stock: units this order sold past recorded stock, for
+            // the admin's red badge. Customers' own order lists never get it.
+            // Only active lines: a cancelled or reversed sale handed its units
+            // back (its lines went inactive), so it no longer counts.
+            'beyond_stock' => $this->when($request->is('api/admin/*'), fn() => (int) $this->orderProducts->where('status', Status::ACTIVE)->sum('beyond_stock')),
             'pos_payment_method'             => $this->pos_payment_method,
             'pos_payment_method_name'        => trans("posPaymentMethod." . $this->pos_payment_method),
             'pos_payment_note'               => $this->pos_payment_note,
             "pos_received_amount"            => AppLibrary::flatAmountFormat($this->pos_received_amount),
             "pos_currency_received_amount"   => AppLibrary::currencyAmountFormat($this->pos_received_amount),
-            "change_currency_amount"         => AppLibrary::currencyAmountFormat($this->pos_received_amount-$this->total),
+            // The notes handed over less what was due in notes: the whole
+            // total for a cash sale, the cash part of a split.
+            "change_currency_amount"         => AppLibrary::currencyAmountFormat($this->changeDue()),
+            // The parts of a split sale, in till order; empty for a single method.
+            'pos_payments'                   => $this->isTillSale() && $this->resource->isSplit()
+                ? array_map(fn(array $tender) => [
+                    'method'          => $tender['method'],
+                    'method_name'     => trans('posPaymentMethod.' . $tender['method']),
+                    'amount'          => AppLibrary::flatAmountFormat($tender['amount']),
+                    'amount_currency' => AppLibrary::currencyAmountFormat($tender['amount']),
+                    'note'            => $tender['note'],
+                ], $this->resource->tenders())
+                : [],
             // A till sale taken back with Reverse (cancelled), and every
             // correction made to it, oldest first.
             'is_reversed'                    => $this->isTillSale() && in_array((int) $this->status, [OrderStatus::CANCELED, OrderStatus::REJECTED], true),
@@ -72,5 +90,14 @@ class OrderDetailsResource extends JsonResource
     private function isTillSale(): bool
     {
         return $this->resource instanceof Order && $this->resource->isTillOrder();
+    }
+
+    private function changeDue(): float
+    {
+        if (!$this->resource instanceof Order) {
+            return 0.0;
+        }
+
+        return max(0.0, round((float) $this->resource->pos_received_amount - $this->resource->cashDue(), 2));
     }
 }

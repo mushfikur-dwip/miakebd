@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\ProductReview;
 use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -20,7 +21,7 @@ class GuestMergeService
      *   transactions  rows carry balance_before/balance_after; re-pointing them
      *                 would rewrite a real customer's wallet ledger. The order
      *                 payment is still reachable through transactions.order_id.
-     *   wishlists, product_reviews, push_notifications, default_access
+     *   wishlists, push_notifications, default_access
      *                 unreachable for a guest — those flows sit behind account
      *                 routes.
      */
@@ -33,6 +34,10 @@ class GuestMergeService
         'return_orders',
         'return_and_refunds',
         'return_and_refund_products',
+        // Reachable for a guest through the no-login /rate link
+        // (App\Support\ReviewLink), so a review they left before claiming
+        // their account must move with them like everything else here.
+        'product_reviews',
     ];
 
     /**
@@ -53,6 +58,15 @@ class GuestMergeService
 
         if (empty($guestIds)) {
             return 0;
+        }
+
+        // Two reviews of the same product - the target's own vs. a guest's,
+        // or two guests' against each other - would otherwise both survive
+        // the bulk move below: product_reviews carries no unique index to
+        // stop it, so the product's rating would double-count. At most one
+        // review per product for the target comes out the other side.
+        if (Schema::hasTable('product_reviews')) {
+            $this->dropDuplicateGuestReviews($target, $guestIds);
         }
 
         $movedOrders = 0;
@@ -90,5 +104,44 @@ class GuestMergeService
         ]);
 
         return $movedOrders;
+    }
+
+    /**
+     * Only guest rows (user_id in $guestIds) are deletion candidates; the
+     * target's own reviews are never touched. Per product: if the target has
+     * a review of it, every guest review of it is deleted; otherwise the
+     * newest guest review (highest id) is kept and the other guest reviews
+     * of it are deleted. Deletions are model deletes, so each deleted
+     * review's photos (media rows and files) go too.
+     */
+    private function dropDuplicateGuestReviews(User $target, array $guestIds): void
+    {
+        $reviews = ProductReview::whereIn('user_id', array_merge([$target->id], $guestIds))->get();
+
+        if ($reviews->isEmpty()) {
+            return;
+        }
+
+        $reviews->groupBy('product_id')->each(function (Collection $group) use ($target, $guestIds) {
+            $guestReviews = $group->filter(
+                fn(ProductReview $review) => in_array((int) $review->user_id, $guestIds, true)
+            );
+
+            if ($guestReviews->isEmpty()) {
+                return;
+            }
+
+            $targetAlreadyHasOne = $group->contains(
+                fn(ProductReview $review) => (int) $review->user_id === (int) $target->id
+            );
+
+            // The target's review wins outright when it has one - every
+            // guest review of this product is a duplicate. Otherwise the
+            // newest guest review (highest id) is kept.
+            $keeper = $targetAlreadyHasOne ? null : $guestReviews->sortByDesc('id')->first();
+
+            $guestReviews->reject(fn(ProductReview $review) => $keeper && $review->is($keeper))
+                ->each(fn(ProductReview $review) => $review->delete());
+        });
     }
 }

@@ -27,6 +27,7 @@ const text = {
         history_method: "Payment method changed",
         by: "By",
         locked_note: "Both need a PIN. Every change is recorded with your name and sent to the owner.",
+        split_incomplete: "Type the parts so they add up to the sale's total.",
     },
     bn: {
         reverse_sale: "বিক্রি রিভার্স",
@@ -49,6 +50,7 @@ const text = {
         history_method: "পেমেন্ট মেথড বদল",
         by: "করেছেন",
         locked_note: "দুটোতেই পিন লাগে। প্রতিটি পরিবর্তন আপনার নামে রেকর্ড হয় আর মালিকের কাছে যায়।",
+        split_incomplete: "অংশগুলো এমনভাবে লিখুন যেন মোট বিক্রির সমান হয়।",
     },
 };
 

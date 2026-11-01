@@ -2,8 +2,6 @@
 
 namespace App\Support;
 
-use App\Enums\Activity;
-use App\Enums\Ask;
 use App\Libraries\AppLibrary;
 use App\Models\Product;
 
@@ -516,9 +514,9 @@ class SeoSchema
     /**
      * Stock status exactly as the customer sees it.
      *
-     * This mirrors the `stock` expression in SimpleProductDetailsResource,
-     * which is what the product page renders. The previous version inverted two
-     * of the three branches, so the structured data contradicted the page:
+     * The product page renders its stock through StorefrontStock::reported(),
+     * and this asks the same function. An earlier copy of the expression
+     * inverted two of its branches, so the structured data contradicted the page:
      *
      *   can_purchasable = NO   page showed "In stock (100)", schema said OutOfStock
      *   show_stock_out = ENABLE (the column default)
@@ -526,20 +524,13 @@ class SeoSchema
      *
      * Google flags that as a mismatched-availability error and Merchant Center
      * disapproves the item, so the two must be derived from one expression.
+     * Since 2026-10-31 that expression also follows the "stock cannot be zero"
+     * switch: while it is off, the page sells a product past its stock.
      */
     public static function isInStock(Product $product): bool
     {
-        if ($product->show_stock_out != Activity::DISABLE) {
-            return false;
-        }
-
-        // A non-purchasable product is displayed with a synthetic quantity
-        // (NON_PURCHASE_QUANTITY) rather than as sold out.
-        if ($product->can_purchasable == Ask::NO) {
-            return (int) env('NON_PURCHASE_QUANTITY') > 0;
-        }
-
-        return (int) $product->stock_items_sum_quantity > 0;
+        return StorefrontStock::reported((int) $product->stock_items_sum_quantity, (int) $product->can_purchasable,
+            (int) $product->show_stock_out) > 0;
     }
 
     /**

@@ -31,6 +31,7 @@
         "uploaded": "Uploaded"
     },
     "menu": {
+        "sold_beyond_stock": "Sold Beyond Stock",
         "license": "License",
         "create": "Create",
         "edit": "Edit",
@@ -153,6 +154,12 @@
         "campaigns": "Campaigns"
     },
     "label": {
+        "available_to_order": "Available to order",
+        "stock_not_counted": "Stock not counted",
+        "beyond_stock": "Beyond stock",
+        "sold_beyond_stock": "Sold beyond stock",
+        "units_beyond_stock": "Units beyond stock",
+        "online": "Online",
         "sign_in_code": "Sign-in code",
         "staff_login_otp": "Staff login code (OTP)",
         "all_brands": "All brands",
@@ -714,11 +721,13 @@
         "sales_tracking_only": "Sales tracking only - listed in the POS Sale By picker, cannot sign in",
         "no_login": "No login",
         "branch_locked": "Your branch",
-        "today_at_branch": "Today at this branch",
-        "sales_today": "sales today",
         "change_due": "Change due",
         "short_by": "Short by",
         "exact_amount": "Exact",
+        "sort_stock_newest": "Newest first",
+        "sort_stock_low": "Stock: low to high",
+        "sort_stock_high": "Stock: high to low",
+        "sort_stock_name": "Name: A to Z",
         "branch_stock": "Branch Stock",
         "not_stock_controlled": "not stock controlled",
         "scan_or_type_barcode": "Scan or type barcode / SKU",
@@ -777,6 +786,7 @@
         "subject": "Subject",
         "message": "Message",
         "created_by": "Created By",
+        "joined": "Joined",
         "created_date": "Created Date",
         "tel": "Tel",
         "file": "File",
@@ -848,6 +858,14 @@
         "warranty": "Warranty",
         "mfs": "MFS",
         "input_amount": "Input Amount",
+        "split": "Split",
+        "split_payment": "Split payment",
+        "split_help": "Type how much the customer pays by each method. The parts must add up to the total.",
+        "remaining": "Remaining",
+        "rest_amount": "Rest",
+        "adds_up": "Adds up to the total",
+        "over_by": "Over by",
+        "cash_received": "Cash received",
         "order_payment": "Order Payment",
         "total_amount": "Total Amount",
         "enter_note": "Enter Note",
@@ -1006,7 +1024,16 @@
         "match_loose": "Guessed",
         "match_none": "Nothing",
         "last_searched": "Last searched",
-        "only_guessed": "Only searches the site had to guess"
+        "only_guessed": "Only searches the site had to guess",
+        "waiting_for_your_review": "Waiting for your review",
+        "tap_a_star_to_rate": "Tap a star to rate",
+        "anything_to_add": "Anything you'd like to add? (optional)",
+        "your_rating": "Your rating",
+        "you_bought_this_rate_it": "You bought this — rate it",
+        "rate_your_products": "Rate your products",
+        "you_can_use": "You can use",
+        "manage_photos": "Add or remove photos",
+        "review_link_hint": "the review link, works once the order is delivered"
     },
     "button": {
         "try_again": "Try again",
@@ -1144,7 +1171,8 @@
         "sms_this_group": "Send SMS to this group",
         "add_note": "Add note",
         "save_note": "Save note",
-        "try_search": "Try it"
+        "try_search": "Try it",
+        "done": "Done"
     },
     "number": {
         "10": "10",
@@ -1160,6 +1188,11 @@
         "something_wrong": "Something Wrong."
     },
     "message": {
+        "only_n_in_stock": "only {n} in stock",
+        "n_in_cart": "{n} already in the cart",
+        "no_stock_can_sell": "Not in stock, can still be sold",
+        "order_sold_beyond_stock": "Units sold beyond stock: {n}",
+        "sold_beyond_stock_help": "Till and website sales that went past the recorded stock: sold while the \"Stock cannot be zero\" switch was off, or products whose stock is not counted.",
         "login_code_enter": "Enter the 6-digit code sent to {destination}.",
         "login_code_resent": "The code was sent again.",
         "weak_password": "Your password is a common default. Change it now from your profile.",
@@ -1338,6 +1371,12 @@
         "checkout_session_ended": "Your checkout session ended. Please enter your delivery details again — your cart is safe.",
         "agree_policies_required": "Please tick the box to agree to the store policies.",
         "coupon_after_account": "Coupons are used from an account. Create yours below in one click and {code} is applied right after.",
-        "customer_searches_hint": "What customers typed in the site search. Guessed: matched by sound or spelling. Nothing: no product came back. Add the missing words to that product's Search words."
+        "customer_searches_hint": "What customers typed in the site search. Guessed: matched by sound or spelling. Nothing: no product came back. Add the missing words to that product's Search words.",
+        "rate_order_greeting": "Hi {name}, how are you liking order #{order}?",
+        "thanks_for_your_review": "Thanks for your review!",
+        "rate_link_expired": "This link has expired. Sign in to rate your orders.",
+        "choose_a_star": "Please choose a star rating.",
+        "photo_not_added": "This photo could not be added. Please try another one (JPG, PNG or WebP).",
+        "preparing_photo": "Preparing photo…"
     }
 }

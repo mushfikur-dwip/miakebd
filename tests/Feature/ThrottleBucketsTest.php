@@ -102,7 +102,7 @@ class ThrottleBucketsTest extends TestCase
             'POST api/refresh-token', 'PUT api/profile/change-password', 'POST api/profile/change-image',
             'POST api/profile', 'POST api/frontend/order', 'POST api/frontend/coupon/coupon-checking',
             'POST api/frontend/address', 'POST api/frontend/subscriber', 'POST api/frontend/track',
-            'POST api/frontend/product-review', 'GET api/admin/dashboard/total-sales',
+            'POST api/frontend/product-review', 'POST api/frontend/rate/{order}/{token}', 'GET api/admin/dashboard/total-sales',
         ];
 
         foreach ($expected as $endpoint) {

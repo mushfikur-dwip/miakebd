@@ -29,12 +29,14 @@ class ProductReviewRequest extends FormRequest
         // origin by /storage - stored XSS that could read the admin's token
         // out of localStorage. The array and its members are validated now.
         //
-        // star was unbounded, so one review could carry 1000 stars and drag a
-        // product's average wherever it liked.
+        // star was unbounded (and 0 was accepted), so one review could carry
+        // 1000 stars, or none, and drag a product's average wherever it
+        // liked. A star is now required, 1-5; the write-up is optional - a
+        // shopper who just wants to leave a rating shouldn't be blocked.
         return [
             'product_id' => ['required', 'numeric', 'exists:products,id'],
-            'star'       => ['required', 'numeric', 'between:0,5'],
-            'review'     => ['required', 'string', 'max:5000'],
+            'star'       => ['required', 'integer', 'between:1,5'],
+            'review'     => ['nullable', 'string', 'max:5000'],
             'images'     => ['nullable', 'array', 'max:5'],
             'images.*'   => ['image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ];

@@ -175,6 +175,11 @@ class PosProductGridTest extends TestCase
     {
         $outlet = $this->outlet('Main');
 
+        // The tiles' stock_limited/stock_out (2026-10-31) need the "stock
+        // cannot be zero" switch: one settings read per request, remembered
+        // after that. Read it up front so only the per-product cost is measured.
+        app(\App\Support\StockPolicy::class)->cannotBeZero();
+
         $this->catalogue(5, $outlet);
         $request = $this->request(['outlet_id' => $outlet->id]);
         $small   = $this->queriesFor(fn() => $this->tiles($request));
@@ -226,7 +231,7 @@ class PosProductGridTest extends TestCase
         $this->product('Soap')->forceFill(['description' => str_repeat('<p>Long marketing copy.</p>', 200)])->save();
 
         $this->assertSame(
-            ['id', 'name', 'cover', 'stock', 'flash_sale', 'is_offer', 'currency_price', 'discounted_price', 'rating_star', 'rating_star_count'],
+            ['id', 'name', 'cover', 'stock', 'stock_limited', 'stock_out', 'flash_sale', 'is_offer', 'currency_price', 'discounted_price', 'rating_star', 'rating_star_count'],
             array_keys($this->grid()[0])
         );
     }

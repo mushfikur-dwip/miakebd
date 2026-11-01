@@ -6,6 +6,7 @@ use App\Enums\Activity;
 use App\Enums\Ask;
 use App\Libraries\AppLibrary;
 use Illuminate\Http\Resources\Json\JsonResource;
+use App\Support\StorefrontStock;
 
 class SimpleProductResource extends JsonResource
 {
@@ -77,12 +78,7 @@ class SimpleProductResource extends JsonResource
             }
         }
 
-        if ($this->show_stock_out != Activity::DISABLE) {
-            return 0;
-        }
-
-        return $this->can_purchasable == Ask::NO
-            ? (int) env('NON_PURCHASE_QUANTITY')
-            : (int) $this->stock_items_sum_quantity;
+        return StorefrontStock::reported((int) $this->stock_items_sum_quantity, (int) $this->can_purchasable,
+            (int) $this->show_stock_out, request()->is('api/admin/*'));
     }
 }

@@ -17,18 +17,26 @@ class OrderMail extends Mailable
      */
 
     public string $name;
-    public int $orderId;
+    public mixed $orderId;
     public mixed $message;
 
-    public function __construct($name, $orderId, $message)
+    /**
+     * $subject is optional: existing order-status mail keeps "Order
+     * Notification" (build() falls back to it), while a later caller - the
+     * review reminder - can give the mail its own subject. Assigning it
+     * straight to the inherited Mailable::$subject lets Mail::fake()
+     * assertions read it without calling build().
+     */
+    public function __construct($name, $orderId, $message, ?string $subject = null)
     {
         $this->name    = $name;
         $this->orderId = $orderId;
         $this->message = $message;
+        $this->subject = $subject;
     }
 
     public function build()
     {
-        return $this->subject("Order Notification")->markdown('emails.order');
+        return $this->subject($this->subject ?: 'Order Notification')->markdown('emails.order');
     }
 }

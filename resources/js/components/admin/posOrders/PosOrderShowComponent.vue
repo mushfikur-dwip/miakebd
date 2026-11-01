@@ -20,6 +20,11 @@
                                 :class="'text-xs capitalize h-5 leading-5 px-2 rounded-3xl ' + orderStatusClass(order.status)">
                                 {{ enums.orderStatusEnumArray[order.status] }}
                             </span>
+                            <!-- Sold beyond stock: this many units went past what the shop held. -->
+                            <span v-if="order.beyond_stock > 0"
+                                class="text-xs h-5 leading-5 px-2 rounded-3xl whitespace-nowrap font-medium text-red-700 bg-red-50">
+                                {{ $t('message.order_sold_beyond_stock', { n: order.beyond_stock }) }}
+                            </span>
                         </div>
                     </div>
                     <ul class="flex flex-col gap-2">
@@ -49,6 +54,15 @@
                             {{ $t('label.payment_type') }}:
                             <span class="text-heading">
                                 {{ order.pos_payment_method_name }}
+                            </span>
+                        </li>
+                        <!-- Paid by more than one method: each part with its reference. -->
+                        <li v-if="order.pos_payments && order.pos_payments.length" class="text-xs pos-split-parts">
+                            {{ $t('label.split_payment') }}:
+                            <span class="text-heading">
+                                <template v-for="(part, index) in order.pos_payments" :key="part.method">
+                                    <template v-if="index > 0"> + </template>{{ part.method_name }} {{ part.amount_currency }}<template v-if="part.note"> ({{ part.note }})</template>
+                                </template>
                             </span>
                         </li>
                         <li class="text-xs" v-if="order.sales_by_name">
@@ -182,6 +196,10 @@
                                     {{ product.product_name }}
                                 </h4>
                                 <p class="text-sm overflow-hidden">{{ product.variation_names }}</p>
+                                <!-- Sold beyond stock: how many of this line went past the shelf. -->
+                                <p v-if="product.beyond_stock > 0" class="text-xs font-medium text-red-600 mb-1">
+                                    {{ $t('message.order_sold_beyond_stock', { n: product.beyond_stock }) }}
+                                </p>
                                 <div class="flex flex-wrap items-center justify-between gap-4">
                                     <div class="flex items-center gap-8">
                                         <span class="text-sm font-semibold">

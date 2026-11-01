@@ -16,7 +16,8 @@ import posPaymentMethodEnum from '../../resources/js/enums/modules/posPaymentMet
 // Branch-scoped POS (2026-10-30). The branch list the API answers with is
 // already limited to what the signed-in employee may work in; the till then
 // has to pick the one branch by itself and lock the picker, offer only that
-// branch's people as "Sale By", and keep the day's figures fresh after a sale.
+// branch's people as "Sale By". The day's figures are not on the till: they
+// live on the Cash Calculation page (2026-10-31).
 // The payment modal's cash box: change due, quick amounts, Enter to confirm.
 
 const root = new URL('../../', import.meta.url);
@@ -72,7 +73,7 @@ function instance(component, overrides = {}) {
 const posFile = 'resources/js/components/admin/pos/PosComponent.vue';
 const paymentFile = 'resources/js/components/admin/pos/PaymentComponent.vue';
 
-function till(PosComponent, outlets, axios) {
+function till(PosComponent, outlets) {
     const store = {
         getters: { 'outlet/lists': outlets, 'frontendSetting/lists': settings, 'posCart/lists': [] },
         dispatch: () => Promise.resolve({ data: { data: [] } }),
@@ -81,9 +82,6 @@ function till(PosComponent, outlets, axios) {
     const calls = [];
     const pos = instance(PosComponent, { $store: store });
     pos.productList = () => calls.push('products');
-    if (!axios) {
-        pos.loadSummary = () => calls.push('summary');
-    }
     return { pos, calls, store };
 }
 
@@ -95,7 +93,7 @@ test('one branch is selected at once and the picker locks; several preselect the
     assert.equal(one.pos.checkoutProps.form.outlet_id, 7);
     assert.equal(one.pos.branchLocked, true, 'nothing to choose: locked');
     assert.equal(one.pos.lockedBranchName, 'RAMC');
-    assert.deepEqual(one.calls, ['products', 'summary'], 'the grid and the day are loaded for the branch, no reload needed');
+    assert.deepEqual(one.calls, ['products'], 'only the grid is loaded for the branch; the day figures live on the Cash Calculation page');
 
     const two = till(PosComponent, [{ id: 7, name: 'RAMC' }, { id: 9, name: 'Prime' }]);
     two.pos.applyOutlets(two.store.getters['outlet/lists']);
@@ -137,43 +135,6 @@ test('Sale By offers the branch\'s people and drops one who does not work there'
     pos.checkoutProps.form.sales_by_id = 3;
     pos.setOutlet(9);
     assert.equal(pos.checkoutProps.form.sales_by_id, 3, 'Fahim works everywhere');
-});
-
-test('the day\'s figures refresh in place and a late older answer is ignored', async () => {
-    const pending = [];
-    const axios = { get: (url, config) => new Promise((resolve, reject) => pending.push({ url, config, resolve, reject })) };
-    const PosComponent = await loadScript(posFile, { axios });
-    const { pos } = till(PosComponent, [{ id: 7, name: 'RAMC' }], axios);
-    pos.checkoutProps.form.outlet_id = 7;
-
-    pos.loadSummary();
-    assert.equal(pos.summaryLoading, true);
-    assert.equal(pending[0].url, 'admin/pos/summary');
-    assert.deepEqual(plain(pending[0].config.params), { outlet_id: 7 });
-
-    pending[0].resolve({ data: { data: { count: 3, total: 450, can_see_totals: true, methods: { cash: 450, card: 0, mfs: 0, other: 0 } } } });
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(pos.summary.count, 3);
-    assert.equal(pos.summaryLoading, false);
-
-    // After a sale: the old figures stay on screen while the new ones load.
-    pos.loadSummary();
-    assert.equal(pos.summary.count, 3, 'not blanked');
-    assert.equal(pos.summaryLoading, true);
-    // A second refresh overtakes the first; the first answer must not win.
-    pos.loadSummary();
-    pending[2].resolve({ data: { data: { count: 5, total: 750, can_see_totals: true, methods: { cash: 750, card: 0, mfs: 0, other: 0 } } } });
-    await new Promise(resolve => setImmediate(resolve));
-    pending[1].resolve({ data: { data: { count: 4, total: 600, can_see_totals: true, methods: { cash: 600, card: 0, mfs: 0, other: 0 } } } });
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(pos.summary.count, 5);
-    assert.equal(pos.summaryLoading, false);
-
-    // No branch: nothing to show, nothing asked.
-    pos.checkoutProps.form.outlet_id = null;
-    pos.loadSummary();
-    assert.equal(pos.summary, null);
-    assert.equal(pending.length, 3);
 });
 
 test('the cash box shows the change due, refuses a short payment and offers the likely notes', async () => {
@@ -240,18 +201,16 @@ test('the touched templates still compile', async () => {
         assert.deepEqual(compiled.errors, [], file);
     }
 
-    // The employee form sends what the API reads, and the till asks the
-    // branch endpoint the lock relies on.
+    // The employee form sends what the API reads, and the till shows the lock.
     const form = await read('resources/js/components/admin/employees/EmployeeCreateComponent.vue');
     assert.match(form, /v-model="props\.form\.outlet_ids"/);
     assert.match(form, /v-model="props\.form\.can_login"/);
     const pos = await read(posFile);
-    assert.match(pos, /admin\/pos\/summary/);
     assert.match(pos, /v-if="branchLocked"/);
 
     // Every new label exists in all three languages.
     const keys = ['branch_access', 'all_branches', 'branches', 'login_access', 'can_login', 'sales_tracking_only',
-        'no_login', 'branch_locked', 'today_at_branch', 'sales_today', 'change_due', 'short_by', 'exact_amount'];
+        'no_login', 'branch_locked', 'change_due', 'short_by', 'exact_amount'];
     for (const language of ['en', 'bn', 'ar']) {
         const labels = JSON.parse(await read(`resources/js/languages/${language}.json`)).label;
         for (const key of keys) {

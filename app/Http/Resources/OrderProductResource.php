@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Enums\Ask;
+use App\Enums\Status;
 use App\Libraries\AppLibrary;
 use App\Models\ProductTax;
 use App\Models\ProductVariation;
@@ -48,10 +49,22 @@ class OrderProductResource extends JsonResource
             'variation_names'         => $this->variation_names,
             'product_user_review'     => $this?->product?->userReview ? true : false,
             'product_user_review_id'  => $this?->product?->userReview?->id,
+            // The viewer's own review of this line's product, for the order
+            // page's "rate this" prompt; null until they leave one.
+            'my_review'               => $this?->product?->userReview ? [
+                'id'     => $this->product->userReview->id,
+                'star'   => $this->product->userReview->star,
+                'review' => $this->product->userReview->review,
+                'images' => $this->product->userReview->images,
+            ] : null,
             'is_refundable'           => $this?->product?->refundable === Ask::YES ? true : false,
             'has_variation'           => $this->item_type == ProductVariation::class ? true : false,
             'variation_id'            => $this->item_type == ProductVariation::class ? $this->item_id : '',
             'product_tax'             => $this->productTax($this->product_id),
+            // Sold beyond stock (2026-10-31): units of this line the shop did
+            // not hold when it was sold. Admin only; customers never see it. An
+            // inactive line (cancelled or reversed sale) handed its units back.
+            'beyond_stock'            => $this->when($request->is('api/admin/*'), fn() => (int) $this->status === Status::ACTIVE ? (int) $this->beyond_stock : 0),
         ];
     }
 

@@ -103,9 +103,9 @@ class StockController extends AdminController implements HasMiddleware
     }
 
     /**
-     * Sets one product's stock across branches - the edit dialog on the stock
-     * screen. Recorded as recalculate adjustments, so it shows up in the
-     * adjustment history and can be undone from there.
+     * Adds units to one product's stock, branch by branch - the edit dialog on
+     * the stock screen. Each branch that received units becomes its own Add
+     * adjustment in the history; stock never goes down this way.
      */
     public function updateItem(StockItemUpdateRequest $request)
     {

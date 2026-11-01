@@ -251,4 +251,54 @@ class BranchStockTest extends TestCase
         $this->assertSame(11, $rows[0]['stock']);
         $this->assertFalse($rows[0]['stock_tracked']);
     }
+
+    // ------------------------------------------------------------ Sort by
+
+    public function test_sorting_by_stock_orders_every_row_before_the_page_is_cut(): void
+    {
+        $ramc  = $this->outlet('RAMC');
+        $aloe  = $this->product('Aloe Gel', 'A1');
+        $this->product('Bee Balm', 'B1'); // never moved: 0
+        $cica  = $this->product('Cica Cream', 'C1');
+        $toner = $this->product('Daily Toner', 'D1');
+        $this->move($aloe, $ramc, 5);
+        $this->move($cica, $ramc, 12);
+        $this->move($toner, $ramc, 5);
+
+        $names = fn (array $query) => array_column($this->rows($query), 'product_name');
+
+        // Equal counts keep name order, whichever way the counts run.
+        $this->assertSame(['Bee Balm', 'Aloe Gel', 'Daily Toner', 'Cica Cream'],
+            $names(['order_column' => 'stock', 'order_type' => 'asc']));
+        $this->assertSame(['Cica Cream', 'Aloe Gel', 'Daily Toner', 'Bee Balm'],
+            $names(['order_column' => 'stock', 'order_type' => 'desc']));
+
+        // Page one holds the lowest counts of the whole list, not the lowest
+        // of whatever the default order happened to put on it.
+        $request = PaginateRequest::create('/api/admin/stock', 'GET',
+            ['paginate' => 1, 'per_page' => 2, 'order_column' => 'stock', 'order_type' => 'asc']);
+        $request->setContainer(app())->validateResolved();
+        $first = app(StockService::class)->list($request);
+        $this->assertSame(['Bee Balm', 'Aloe Gel'], array_column($first->items(), 'product_name'));
+    }
+
+    public function test_sorting_by_stock_follows_the_branch_filter(): void
+    {
+        $ramc  = $this->outlet('RAMC');
+        $prime = $this->outlet('Prime');
+        // Created first, so id order would put it first: only the counts can decide.
+        $serum = $this->product('Snail Serum', 'S1');
+        $mask  = $this->product('Clay Mask', 'M1');
+        $this->move($mask, $ramc, 10);
+        $this->move($mask, $prime, 1);   // 11 in all
+        $this->move($serum, $ramc, 2);
+        $this->move($serum, $prime, 20); // 22 in all
+
+        $names = fn (array $query) => array_column($this->rows($query), 'product_name');
+
+        $this->assertSame(['Clay Mask', 'Snail Serum'], $names(['order_column' => 'stock', 'order_type' => 'asc']));
+        // Filtered to RAMC the page shows RAMC's counts, so it sorts by them.
+        $this->assertSame(['Snail Serum', 'Clay Mask'],
+            $names(['order_column' => 'stock', 'order_type' => 'asc', 'outlet_id' => $ramc->id]));
+    }
 }

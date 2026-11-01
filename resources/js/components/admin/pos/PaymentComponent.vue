@@ -13,7 +13,7 @@
                         <span class="text-primary text-base font-medium">{{ total }}</span>
                     </div>
                 </div>
-                <div class="mb-4">
+                <div class="mb-4" v-if="!split">
                     <h3 class="capitalize font-medium mb-2">{{ $t("label.select_payment_method") }}</h3>
                     <nav class="flex flex-wrap gap-4 active-group">
                         <button @click.prevent="updatePaymentMethod(posPaymentMethodEnum.CASH)" data-tab="#cash"
@@ -69,6 +69,15 @@
                         </button>
                     </nav>
                 </div>
+                <!-- Paid by more than one method: cash plus card / MFS / other.
+                     Ticked, the four tabs give way to the split editor. -->
+                <label class="pos-split-toggle mb-4 flex cursor-pointer select-none items-center gap-2 text-sm font-medium text-heading">
+                    <input type="checkbox" v-model="split" @change="toggleSplit(split)"
+                        class="h-4 w-4 rounded border-[#D9DBE9] text-primary focus:ring-primary">
+                    <span>{{ $t("label.split_payment") }}</span>
+                    <span class="text-xs font-normal text-gray-500">({{ $t("label.cash") }} + {{ $t("label.card") }} / {{ $t("label.mfs") }} / {{ $t("label.other") }})</span>
+                </label>
+                <template v-if="!split">
                 <div id="cash" :class="pos_payment_method === posPaymentMethodEnum.CASH ? 'active' : ''"
                     class="db-tab-div">
                     <div class="mb-4">
@@ -206,6 +215,23 @@
                     </div>
                     <div class="board grid grid-cols-10 justify-between gap-1.5 mb-6"></div>
                 </div>
+                </template>
+                <div v-else class="pos-split-panel">
+                    <PosSplitEditorComponent ref="split" :amount="Number(amount) || 0" @update="onSplitUpdate" @confirm="confirm" />
+                    <!-- The cash tab's numpad, typing into the editor box tapped last. -->
+                    <div class="grid grid-cols-4 gap-x-4 gap-y-3.5 mb-6 mt-4">
+                        <button v-for="key in splitKeys" :key="key.value" type="button" @click="splitKey(key.value)"
+                            class="num bg-[#F7F7FC] rounded-lg p-2.5 flex items-center justify-center text-base font-medium text-[#1F1F39]"
+                            :class="key.span ? 'row-span-2' : ''" :aria-label="key.value === 'back' ? 'Backspace' : key.label">
+                            <svg v-if="key.value === 'back'" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+                                <path
+                                    d="M16.9997 3.75H10.2797C8.86969 3.75 7.52969 4.34 6.57969 5.39L3.04969 9.27C1.63969 10.82 1.63969 13.18 3.04969 14.73L6.57969 18.61C7.52969 19.65 8.86969 20.25 10.2797 20.25H16.9997C19.7597 20.25 21.9997 18.01 21.9997 15.25V8.75C21.9997 5.99 19.7597 3.75 16.9997 3.75ZM16.5297 13.94C16.8197 14.23 16.8197 14.71 16.5297 15C16.3797 15.15 16.1897 15.22 15.9997 15.22C15.8097 15.22 15.6197 15.15 15.4697 15L13.5297 13.06L11.5897 15C11.4397 15.15 11.2497 15.22 11.0597 15.22C10.8697 15.22 10.6797 15.15 10.5297 15C10.2397 14.71 10.2397 14.23 10.5297 13.94L12.4697 12L10.5297 10.06C10.2397 9.77 10.2397 9.29 10.5297 9C10.8197 8.71 11.2997 8.71 11.5897 9L13.5297 10.94L15.4697 9C15.7597 8.71 16.2397 8.71 16.5297 9C16.8197 9.29 16.8197 9.77 16.5297 10.06L14.5897 12L16.5297 13.94Z"
+                                    fill="#1F1F39" />
+                            </svg>
+                            <template v-else>{{ key.label }}</template>
+                        </button>
+                    </div>
+                </div>
                 <!-- Disabled until the payment is complete - cash short of the
                      total, a card without its four digits, a transfer without
                      its reference - instead of a validation error after the tap. -->
@@ -223,10 +249,12 @@
 <script>
 import appService from "../../../services/appService";
 import posPaymentMethodEnum from "../../../enums/modules/posPaymentMethodEnum";
+import PosSplitEditorComponent from "./PosSplitEditorComponent";
 import { ref } from "vue";
 
 export default {
     name: "PaymentComponent",
+    components: { PosSplitEditorComponent },
     props: {
         // The total as text, for the header - and as a number, for the change.
         total: String,
@@ -240,7 +268,16 @@ export default {
             pos_payment_method: posPaymentMethodEnum.CASH,
             pos_payment_note: '',
             pos_received_amount: null,
-            keyboard: false
+            keyboard: false,
+            // Paid by more than one method: the editor's verdict and payload.
+            split: false,
+            splitState: { valid: false, payload: null },
+            splitKeys: [
+                { value: '1', label: '1' }, { value: '2', label: '2' }, { value: '3', label: '3' }, { value: 'back', label: '', span: true },
+                { value: '4', label: '4' }, { value: '5', label: '5' }, { value: '6', label: '6' },
+                { value: '7', label: '7' }, { value: '8', label: '8' }, { value: '9', label: '9' }, { value: 'clear', label: 'Clear', span: true },
+                { value: '00', label: '00' }, { value: '0', label: '0' }, { value: '.', label: '.' },
+            ],
         };
     },
     computed: {
@@ -267,6 +304,9 @@ export default {
         // Cash: at least the total. Card: its last four digits. Transfer or
         // other: a reference. The same rules PosOrderRequest applies.
         canConfirm: function () {
+            if (this.split) {
+                return this.splitState.valid;
+            }
             if (this.pos_payment_method === posPaymentMethodEnum.CASH) {
                 return this.received > 0 && this.shortBy === 0;
             }
@@ -327,7 +367,9 @@ export default {
             if (!this.canConfirm) {
                 return;
             }
-            this.$emit('orderSubmit', {
+            // Split: the editor's payload is the payment (one used row goes
+            // as that single method, two or more as a split with its parts).
+            this.$emit('orderSubmit', this.split ? this.splitState.payload : {
                 pos_payment_note: this.pos_payment_note,
                 pos_payment_method: this.pos_payment_method,
                 pos_received_amount: this.pos_received_amount,
@@ -335,6 +377,8 @@ export default {
             this.reset();
         },
         reset: function () {
+            this.split = false;
+            this.splitState = { valid: false, payload: null };
             this.pos_payment_note = '';
             this.pos_received_amount = null;
             ["cashInput", "cardInput", "mfs-trans", "other-trans"].forEach(id => {
@@ -361,7 +405,41 @@ export default {
             }
         },
 
+        // ---- split payment
+        toggleSplit: function (on) {
+            this.split = !!on;
+            this.splitState = { valid: false, payload: null };
+            this.pos_payment_note = '';
+            this.pos_received_amount = null;
+            ["cashInput", "cardInput", "mfs-trans", "other-trans"].forEach(id => {
+                const input = document.getElementById(id);
+                if (input) input.value = '';
+            });
+        },
+        // The editor says after every change whether the split is complete, and what to send.
+        onSplitUpdate: function (state) {
+            this.splitState = state;
+        },
+        // The numpad while split: into whichever editor box was tapped last.
+        splitKey: function (key) {
+            const editor = this.$refs.split;
+            if (!editor) {
+                return;
+            }
+            if (key === 'back') {
+                editor.backspace();
+            } else if (key === 'clear') {
+                editor.clear();
+            } else {
+                editor.type(key);
+            }
+        },
+
         solve: function (val, id) {
+            if (this.split) {
+                this.splitKey(val);
+                return;
+            }
             const v = document.getElementById(id);
             v.value += val;
             if (this.pos_payment_method === posPaymentMethodEnum.CASH) {
@@ -376,6 +454,10 @@ export default {
             inp.value = '';
         },
         back: function (inputId) {
+            if (this.split) {
+                this.splitKey('back');
+                return;
+            }
             if (inputId === "cashInput") {
                 this.pos_received_amount = this.pos_received_amount.slice(0, -1);
             } else if (inputId === "cardInput") {
@@ -425,6 +507,10 @@ export default {
         },
 
         clear: function (id) {
+            if (this.split) {
+                this.splitKey('clear');
+                return;
+            }
             this.pos_received_amount = '';
             this.pos_payment_note = '';
         },

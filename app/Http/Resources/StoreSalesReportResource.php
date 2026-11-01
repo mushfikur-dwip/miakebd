@@ -19,6 +19,8 @@ class StoreSalesReportResource extends JsonResource
             'discount_amount_price'   => AppLibrary::flatAmountFormat($this->discount),
             'pos_payment_method'      => $this->pos_payment_method,
             'pos_payment_method_name' => trans("posPaymentMethod." . $this->pos_payment_method),
+            // For a split sale: how it was paid, part by part.
+            'pos_payment_note'        => $this->pos_payment_note,
             'status'                  => $this->status,
             'status_name'             => trans('orderStatus.' . $this->status),
         ];

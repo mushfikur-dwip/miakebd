@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Enums\AnalyticSection;
 use App\Enums\Ask;
 use App\Enums\Status;
+use App\Models\Analytic;
 use App\Models\Product;
 use App\Models\ProductBrand;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -174,5 +176,49 @@ class LandingEventsTest extends TestCase
 
         $this->assertCount(4, $ids);
         $this->assertCount(4, $ids->unique());
+    }
+
+    /**
+     * The token in /rate/{order}/{token} lets anyone holding the link rate
+     * that order, so it must not reach Meta's or TikTok's logs: no pixel on
+     * that page, and nothing reported by the server.
+     */
+    public function test_the_rate_page_loads_no_tracker_and_reports_nothing(): void
+    {
+        $html = $this->withHeaders(['User-Agent' => self::PHONE])
+            ->get('/rate/1/' . str_repeat('a1', 16))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringNotContainsString("fbq('init'", $html);
+        $this->assertStringNotContainsString('ttq.load', $html);
+        $this->assertStringNotContainsString('__LANDING_EVENTS__', $html);
+        $this->assertSame(0, DB::table('meta_events')->count());
+        $this->assertSame(0, DB::table('tiktok_events')->count());
+
+        $home = $this->withHeaders(['User-Agent' => self::PHONE])->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString("fbq('init'", $home);
+        $this->assertStringContainsString('ttq.load', $home);
+    }
+
+    /** Whatever the owner pasted in Admin > Analytics is a third-party tracker too. */
+    public function test_the_rate_page_leaves_out_the_snippets_pasted_in_admin_analytics(): void
+    {
+        $analytic = Analytic::create(['name' => 'Site tag', 'status' => Status::ACTIVE]);
+        foreach ([AnalyticSection::HEAD => 'head', AnalyticSection::BODY => 'body', AnalyticSection::FOOTER => 'footer'] as $section => $name) {
+            $analytic->analyticSections()->create([
+                'name'    => $name,
+                'section' => $section,
+                'data'    => "<script>window.__pasted_{$name} = location.href;</script>",
+            ]);
+        }
+
+        $home = $this->withHeaders(['User-Agent' => self::PHONE])->get('/')->assertOk()->getContent();
+        $rate = $this->withHeaders(['User-Agent' => self::PHONE])->get('/rate/1/' . str_repeat('a1', 16))->assertOk()->getContent();
+
+        foreach (['head', 'body', 'footer'] as $name) {
+            $this->assertStringContainsString("<script>window.__pasted_{$name} = location.href;</script>", $home, $name);
+            $this->assertStringNotContainsString("__pasted_{$name}", $rate, $name);
+        }
     }
 }

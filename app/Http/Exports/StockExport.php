@@ -37,7 +37,7 @@ class StockExport implements FromCollection, WithHeadings
             // as its own column - the same remark the page shows - or the
             // spreadsheet would claim those units never went anywhere.
             $stockArray[] = [
-                strlen((string) $stock['variation_names']) > 0 ?  $stock['product_name'] . '(' . $stock['variation_names'] . ')' : $stock['product_name'],
+                strlen((string) $stock['variation_names']) > 0 ? $stock['product_name'] . ' (' . $stock['variation_names'] . ')' : $stock['product_name'],
                 $stock['sku'] ?? '',
                 $stock['stock'],
                 $stock['billed_beyond'] ?? 0,

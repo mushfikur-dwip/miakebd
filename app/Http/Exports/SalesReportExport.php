@@ -5,6 +5,7 @@ namespace App\Exports;
 use App\Enums\OrderType;
 use App\Libraries\AppLibrary;
 use App\Services\OrderService;
+use App\Support\PosTenders;
 use App\Http\Requests\PaginateRequest;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\FromCollection;
@@ -33,7 +34,7 @@ class SalesReportExport implements FromCollection, WithHeadings
                 AppLibrary::flatAmountFormat($order->total),
                 AppLibrary::flatAmountFormat($order->discount),
                 AppLibrary::flatAmountFormat($order->shipping_charge),
-                $order->order_type == OrderType::POS ? trans("posPaymentMethod." . $order->pos_payment_method) : $order?->paymentMethod?->name,
+                $order->order_type == OrderType::POS ? PosTenders::label($order) : $order?->paymentMethod?->name,
                 trans('source.' . $order->source),
                 trans('payment_status.' . $order->payment_status)
             ];

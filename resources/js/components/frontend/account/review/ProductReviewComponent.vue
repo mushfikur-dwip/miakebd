@@ -14,19 +14,18 @@
             </div>
             <div class="p-6">
                 <div class="mb-6">
-                    <h4 class="capitalize font-semibold mb-3">{{ $t('label.your_review') }} ({{ activeRate }})</h4>
-                    <nav class="flex items-center gap-3">
+                    <h4 class="capitalize font-semibold mb-3">{{ $t('label.your_review') }} <span class="normal-case">({{ activeRate === 0 ? $t('label.tap_a_star_to_rate') : activeRate }})</span></h4>
+                    <nav class="flex items-center gap-1">
                         <button v-for="rate in 5" @click="activeRate = rate" type="button"
                             :class="{ '!text-[#F6A609]': activeRate >= rate }"
-                            class="lab-fill-star text-4xl text-line"></button>
+                            class="lab-fill-star !text-4xl text-line inline-flex items-center justify-center w-11 h-11"></button>
                     </nav>
                     <small class="db-field-alert" v-if="errors.star">
                         {{ errors.star[0] }}
                     </small>
                 </div>
                 <div class="mb-6">
-                    <h4 class="capitalize font-semibold mb-3">{{ $t('label.review_details') }} <span
-                            class="text-danger">*</span></h4>
+                    <h4 class="capitalize font-semibold mb-3">{{ $t('label.review_details') }}</h4>
                     <textarea class="field-control" v-model="props.form.review" v-bind:class="errors.review ? 'invalid' : ''"></textarea>
                     <small class="db-field-alert" v-if="errors.review">
                         {{ errors.review[0] }}
@@ -70,7 +69,7 @@ export default {
             loading: {
                 isActive: false,
             },
-            activeRate: 1,
+            activeRate: 0,
             imageUrl: Array(5).fill(null),
             selectFile: null,
             productData: {},
@@ -211,6 +210,10 @@ export default {
             }
         },
         save: function () {
+            if (this.activeRate < 1) {
+                this.errors = { star: [this.$t('message.choose_a_star')] };
+                return;
+            }
             try {
                 const fd = new FormData();
                 fd.append('star', this.activeRate);
@@ -248,7 +251,7 @@ export default {
                     };
                     this.images = {};
                     this.errors = {};
-                    this.$router.push({ name: "frontend.account.orderHistory" });
+                    window.history.state && window.history.state.back ? this.$router.back() : this.$router.push({ name: "frontend.account.orderHistory" });
                 }).catch((err) => {
                     this.loading.isActive = false;
                     this.errors = err.response.data.errors;

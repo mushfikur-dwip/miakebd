@@ -10,10 +10,12 @@
                     v-if="product.is_offer && product.flash_sale">{{ $t('label.flash_sale') }}</label>
 
                 <!-- Stock held by the branch selected in the till, so the
-                     cashier sees what is on this shelf, not company-wide. -->
+                     cashier sees what is on this shelf, not company-wide.
+                     Red "Stock Out" only when the till refuses the product;
+                     an amber 0 still sells (switch off, or stock not counted). -->
                 <label class="capitalize text-xs font-semibold rounded-xl py-1 px-2 shadow-badge absolute top-3 right-3 z-10"
-                    :class="product.stock > 0 ? 'bg-white text-heading' : 'bg-[#E93C3C] text-white'">
-                    {{ product.stock > 0 ? product.stock : $t('label.stock_out') }}
+                    :class="{ count: 'bg-white text-heading', out: 'bg-[#E93C3C] text-white', zero: 'bg-amber-100 text-amber-800' }[tileBadge(product).tone]">
+                    {{ tileBadge(product).tone === 'out' ? $t('label.stock_out') : tileBadge(product).count }}
                 </label>
 
                 <!-- Lazy, because the grid holds the whole catalogue and every
@@ -72,7 +74,8 @@
                 <h3 class="text-lg font-bold capitalize">{{ $t('label.product_variation') }}</h3>
                 <button @click="reset" type="button" class="lab-line-circle-cross text-lg text-[#E93C3C]"></button>
             </div>
-            <ProductDetailsComponent v-if="productId" :method="reset" :productId="productId" />
+            <!-- Keyed by each opening, so tapping the same product again opens it afresh. -->
+            <ProductDetailsComponent v-if="productId" :key="openCount" :method="reset" :productId="productId" />
         </div>
     </div>
 </template>
@@ -82,6 +85,8 @@
 import starRating from "vue-star-rating";
 import ProductDetailsComponent from "./ProductDetailsComponent";
 import targetService from "../../../services/targetService";
+import alertService from "../../../services/alertService";
+import { refusalText, tileBadge } from "../../../services/posStockRule";
 
 // The till loads the whole catalogue so search and the category and brand
 // filters answer instantly. Mounting a tile and a star-rating widget for every
@@ -102,6 +107,8 @@ export default {
         return {
             rating: [],
             productId: "",
+            openCount: 0,
+            closeTimer: null,
             visibleCount: BATCH,
             observer: null
         }
@@ -134,6 +141,9 @@ export default {
         }
     },
     methods: {
+        tileBadge: function (product) {
+            return tileBadge(product);
+        },
         // Re-observed after every batch because an observer only reports
         // changes: a sentinel still in view once a batch lands (a tall screen)
         // would never fire again. A fresh observe() reports the current state
@@ -154,11 +164,22 @@ export default {
             this.observer.observe(this.$refs.loadMore);
         },
         handleProductModal: function (product) {
+            // Switch on and nothing on this branch's shelf: refused at once,
+            // as checkout would refuse it.
+            if (product.stock_out) {
+                alertService.error(refusalText((key, values) => this.$t(key, values), { name: product.name, stock: product.stock }));
+                return;
+            }
+            // A tap right after closing the last popup cancels its pending clear.
+            clearTimeout(this.closeTimer);
+            this.openCount++;
             this.productId = product.id;
         },
         reset: function () {
             targetService.hideTarget("variation-modal", 'modal-active');
-            setTimeout(() => {
+            // Cleared once the close has faded, unless a product is tapped first.
+            clearTimeout(this.closeTimer);
+            this.closeTimer = setTimeout(() => {
                 this.productId = "";
             }, 500);
         },

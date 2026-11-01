@@ -356,8 +356,15 @@
          resources/js/services/pixelService.js. Nothing is printed when the id
          is unknown, and `render_base` is false when the snippet is already
          pasted in Admin -> Analytics, so the pixel is never initialised twice
-         (which would double every number). --}}
-    @if (!blank($metaPixel['id'] ?? null))
+         (which would double every number).
+
+         Nothing is printed on /rate/{order}/{token} either, and neither is the
+         TikTok pixel, __LANDING_EVENTS__ or anything pasted in
+         Admin -> Analytics (head, body and footer below): the token in that
+         URL lets anyone holding it rate the order, and a tracker sends the
+         page's URL to its platform. App\Support\LandingEvents reports nothing
+         there. --}}
+    @if (!blank($metaPixel['id'] ?? null) && !request()->is('rate/*'))
         <script>window.__BOOT_PIXEL__ = {!! json_encode([
             'id'         => $metaPixel['id'],
             'currency'   => $metaPixel['currency'] ?? 'BDT',
@@ -393,7 +400,7 @@
     {{-- The landing product's ViewContent id: the server reports it for this
          visit (App\Support\LandingEvents), and pixelService sends the
          browser's copy under the same id instead of mirroring it again. --}}
-    @if (!empty($landingEvents['view_content']))
+    @if (!empty($landingEvents['view_content']) && !request()->is('rate/*'))
         <script>window.__LANDING_EVENTS__ = {!! json_encode(['view_content' => $landingEvents['view_content']], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!};</script>
     @endif
 
@@ -407,9 +414,9 @@
          pixelService never sends it a page view - that would count every
          screen twice. The rest of the funnel is sent from pixelService,
          beside Meta's. Nothing is printed when no id is set (TIKTOK_PIXEL_ID),
-         or when the snippet is already pasted in Admin -> Analytics. See
-         App\Support\TikTokPixel. --}}
-    @if ($tiktokPixel['render_base'] ?? false)
+         or when the snippet is already pasted in Admin -> Analytics, or on
+         /rate/* (see the Meta pixel above). See App\Support\TikTokPixel. --}}
+    @if (($tiktokPixel['render_base'] ?? false) && !request()->is('rate/*'))
         <script>
             !function (w, d, t) {
               w.TiktokAnalyticsObject=t;var ttq=w[t]=w[t]||[];ttq.methods=["page","track","identify","instances","debug","on","off","once","ready","alias","group","enableCookie","disableCookie","holdConsent","revokeConsent","grantConsent"],ttq.setAndDefer=function(t,e){t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}};for(var i=0;i<ttq.methods.length;i++)ttq.setAndDefer(ttq,ttq.methods[i]);ttq.instance=function(t){for(
@@ -432,7 +439,7 @@
         <link rel="modulepreload" href="{{ $href }}">
     @endforeach
 
-    @if (!blank($analytics))
+    @if (!blank($analytics) && !request()->is('rate/*'))
         @foreach ($analytics as $analytic)
             @if (!blank($analytic->analyticSections))
                 @foreach ($analytic->analyticSections as $section)
@@ -497,7 +504,7 @@
         })();
     </script>
 
-    @if (!blank($analytics))
+    @if (!blank($analytics) && !request()->is('rate/*'))
         @foreach ($analytics as $analytic)
             @if (!blank($analytic->analyticSections))
                 @foreach ($analytic->analyticSections as $section)
@@ -848,7 +855,7 @@
     </div>
     <div id="app-end"></div>
 
-    @if (!blank($analytics))
+    @if (!blank($analytics) && !request()->is('rate/*'))
         @foreach ($analytics as $analytic)
             @if (!blank($analytic->analyticSections))
                 @foreach ($analytic->analyticSections as $section)

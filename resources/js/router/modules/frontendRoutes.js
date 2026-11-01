@@ -33,6 +33,7 @@ const  BlogComponent = () => import("../../components/frontend/blog/BlogComponen
 const  BlogDetailsComponent = () => import("../../components/frontend/blog/BlogDetailsComponent");
 const  BlogCategoryComponent = () => import("../../components/frontend/blog/BlogCategoryComponent");
 const  BlogTagPageComponent = () => import("../../components/frontend/blog/BlogTagPageComponent");
+const RateOrderComponent = () => import("../../components/frontend/rate/RateOrderComponent");
 
 export default [
     {
@@ -287,6 +288,21 @@ export default [
         path: "/page/:slug",
         component: PageComponent,
         name: "frontend.page",
+        meta: {
+            isFrontend: true,
+            auth: false,
+        },
+    },
+    {
+        // The public review-reminder link: no login, since a guest-checkout
+        // customer cannot sign in at all - the signed token in the URL is
+        // the only authority. Declared as its own top-level route, right
+        // before /account, so the StorefrontNotFoundTest path parser (which
+        // treats a relative child path as belonging to the previous absolute
+        // path) does not mistake /account's children for /rate's.
+        path: "/rate/:order/:token",
+        component: RateOrderComponent,
+        name: "frontend.rate",
         meta: {
             isFrontend: true,
             auth: false,

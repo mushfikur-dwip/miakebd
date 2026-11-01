@@ -98,6 +98,11 @@
                         <tr class="db-table-body-tr" v-for="order in orders" :key="order">
                             <td class="db-table-body-td">
                                 {{ order.order_serial_no }}
+                                <!-- Sold beyond stock: a line went past what the shop held. -->
+                                <span v-if="order.beyond_stock > 0"
+                                    class="ml-1 inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-red-600 bg-red-50">
+                                    {{ $t('label.beyond_stock') }}
+                                </span>
 
                             </td>
                             <td class="db-table-body-td">

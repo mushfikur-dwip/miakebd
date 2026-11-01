@@ -105,7 +105,7 @@
                             <td class="db-table-body-td">
                                 <span v-if="row.last_note">
                                     {{ textShortener(row.last_note.note, 30) }}
-                                    <span class="d-block text-xs text-gray-500">{{ $t(channelLabel(row.last_note.channel)) }} &middot; {{ row.last_note.created_at }}</span>
+                                    <span class="block text-xs text-gray-500">{{ $t(channelLabel(row.last_note.channel)) }} &middot; {{ row.last_note.created_at }}</span>
                                 </span>
                                 <span v-else class="text-gray-400">{{ $t('label.no_notes_yet') }}</span>
                             </td>
@@ -125,7 +125,7 @@
                                     <div class="max-w-[300px] mx-auto mt-2">
                                         <img class="w-full h-full" :src="ENV.API_URL + '/images/default/not-found/not_found.png'" alt="Not Found">
                                     </div>
-                                    <span class="d-block mt-3 text-lg">{{ $t('message.no_data_found') }}</span>
+                                    <span class="block mt-3 text-lg">{{ $t('message.no_data_found') }}</span>
                                 </div>
                             </td>
                         </tr>
@@ -249,7 +249,9 @@ export default {
             this.list();
         },
         clear: function () {
+            // Back to the tab's own order on page one, as the other lists' Clear does.
             this.props.search.search = "";
+            this.props.search.sort = "";
             this.list();
         },
         list: function (page = 1) {

@@ -15,6 +15,7 @@ use App\Http\Requests\PaginateRequest;
 use App\Http\Requests\ChangeImageRequest;
 use App\Http\Requests\UserChangePasswordRequest;
 use App\Libraries\QueryExceptionLibrary;
+use App\Support\CustomerPhoto;
 
 
 class EmployeeService
@@ -238,9 +239,9 @@ class EmployeeService
     {
         try {
             if (!in_array(optional($employee->roles[0])->id, $this->blockRoles)) {
+                // As CustomerService::changeImage.
                 if ($request->image) {
-                    $employee->clearMediaCollection('profile');
-                    $employee->addMediaFromRequest('image')->toMediaCollection('profile');
+                    CustomerPhoto::replace($employee, $request->file('image'), 'profile');
                 }
                 return $employee;
             } else {

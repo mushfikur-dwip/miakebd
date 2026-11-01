@@ -148,10 +148,14 @@
                                     class="lab-fill-circle-plus w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-full text-xl leading-none text-primary transition-all duration-300 hover:text-primary-dark"></button>
                             </div>
                             <div v-if="!initialVariations.length || selectedVariation != null" class="ms-3">
-                                <p v-if="temp.stock > 0" class="capitalize">
+                                <p v-if="stockShown.kind === 'count'" class="capitalize">
                                     {{ $t('label.available') }}:
-                                    <b>({{ temp.stock }}) </b>
+                                    <b>({{ stockShown.count }}) </b>
                                     {{ product.unit }}
+                                </p>
+                                <!-- Sold beyond stock: it sells with nothing on the shelf. -->
+                                <p v-else-if="stockShown.kind === 'order'" class="capitalize text-primary">
+                                    {{ $t('label.available_to_order') }}
                                 </p>
                                 <p v-else class="capitalize text-danger">
                                     {{ $t('label.stock_out') }}
@@ -301,6 +305,12 @@
                         </div>
 
                         <div id="tab_reviews" class="tab-div p-4 sm:p-8 sm:pt-6 border-t border-line">
+                            <div v-if="product.can_review || product.my_review" class="rounded-2xl shadow-card bg-white p-4 sm:p-6 mb-6">
+                                <h4 v-if="product.can_review" class="text-xl font-bold capitalize mb-4">{{ $t('label.you_bought_this_rate_it') }}</h4>
+                                <RateProductComponent :key="product.id" compact
+                                    :product="{ id: product.id, name: product.name, image: product.image, slug: product.slug }"
+                                    :review="product.my_review" :save="saveReview" :can-manage-photos="true" @saved="reloadProduct" />
+                            </div>
                             <h3 class="capitalize text-2xl sm:text-3xl font-bold mb-4">
                                 {{ $t('label.product_reviews') }}
                             </h3>
@@ -410,7 +420,9 @@ import InnerImageZoom from 'vue-inner-image-zoom';
 import ProductImage from "../components/ProductImage";
 import ProductSeoBlocks from "./ProductSeoBlocks";
 import OrderHelpComponent from "../components/OrderHelpComponent.vue";
+import RateProductComponent from "../components/RateProductComponent.vue";
 import { normalizeQuantity, quantityAtLimit } from "../components/quantityControl";
+import { stockLine } from "../../../services/storefrontStockLine";
 
 export default {
     name: "ProductDetailsComponent",
@@ -423,6 +435,7 @@ export default {
         OrderHelpComponent,
         ProductImage,
         ProductSeoBlocks,
+        RateProductComponent,
         'inner-image-zoom': InnerImageZoom
     },
     setup() {
@@ -457,6 +470,7 @@ export default {
                 variationId: null,
                 sku: null,
                 stock: 0,
+                shelfStock: null,
                 quantity: 1,
                 discount: 0,
                 price: 0,
@@ -472,6 +486,7 @@ export default {
                 productId: 0,
                 sku: null,
                 stock: 0,
+                shelfStock: null,
                 taxes: {},
                 shipping: {},
                 quantity: 1,
@@ -485,6 +500,10 @@ export default {
         }
     },
     computed: {
+        // The line under the quantity box: the shelf, not the cart's cap.
+        stockShown: function () {
+            return stockLine(this.temp.stock, this.temp.shelfStock);
+        },
         setting: function () {
             return this.$store.getters['frontendSetting/lists'];
         },
@@ -695,6 +714,15 @@ export default {
         hidePreviewImage: function () {
              appService.modalHide('#imagePreviewModal');
         },
+        saveReview: function (form, review) {
+            return this.$store.dispatch('frontendProductReview/saveFor', { form, reviewId: review ? review.id : null });
+        },
+        // Re-dispatches the same load the page already uses, with the same
+        // search payload, so the reviews list and the can_review/my_review
+        // flags refresh after a rating is saved.
+        reloadProduct: function () {
+            this.$store.dispatch("frontendProduct/show", this.props.search).catch(() => {});
+        },
         show: function () {
             if (typeof this.$route.params.slug !== "undefined") {
                 this.enableAddToCardButton = true;
@@ -714,6 +742,7 @@ export default {
                         variationId: null,
                         sku: res.data.data.sku,
                         stock: res.data.data.stock,
+                        shelfStock: res.data.data.shelf_stock ?? null,
                         quantity: 1,
                         discount: 0,
                         price: res.data.data.price,
@@ -729,6 +758,7 @@ export default {
                         productId: res.data.data.id,
                         sku: res.data.data.sku,
                         stock: res.data.data.stock,
+                        shelfStock: res.data.data.shelf_stock ?? null,
                         taxes: res.data.data.taxes,
                         shipping: res.data.data.shipping,
                         quantity: 1,
@@ -848,6 +878,7 @@ export default {
             this.temp.variationId = this.initProduct.variationId;
             this.temp.sku = this.initProduct.sku;
             this.temp.stock = this.initProduct.stock;
+            this.temp.shelfStock = this.initProduct.shelfStock;
             this.temp.quantity = this.initProduct.quantity;
             this.temp.discount = this.initProduct.discount;
             this.temp.price = this.initProduct.price;
@@ -863,6 +894,7 @@ export default {
                 this.temp.variationId = variation.id;
                 this.temp.sku = variation.sku;
                 this.temp.stock = variation.stock;
+                this.temp.shelfStock = variation.shelf_stock ?? null;
                 this.temp.quantity = 1;
                 this.temp.discount = 0;
                 this.temp.price = variation.price;

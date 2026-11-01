@@ -174,6 +174,21 @@ class CodConfirmationStockTest extends TestCase
         $this->assertSame(-1, $this->onShelf());
     }
 
+    public function test_with_the_switch_off_the_order_past_the_shelf_is_marked(): void
+    {
+        Settings::group(StockPolicy::GROUP)->set([StockPolicy::KEY => Ask::NO]);
+        app(StockPolicy::class)->forget();
+
+        $first  = $this->draft($this->customer());
+        $second = $this->draft($this->customer());
+        $this->confirm($first);
+        $this->confirm($second);
+
+        $beyond = fn(Order $order) => (int) Stock::where(['model_type' => Order::class, 'model_id' => $order->id])->sum('beyond_stock');
+        $this->assertSame(0, $beyond($first), 'the last unit covered the first order');
+        $this->assertSame(1, $beyond($second), 'the second was sold beyond stock');
+    }
+
     public function test_a_product_taken_off_sale_after_checkout_cannot_be_confirmed(): void
     {
         $order = $this->draft($this->customer());

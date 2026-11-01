@@ -42,6 +42,11 @@
                                 :maxlength="form.method === METHOD.CARD ? 4 : 100" />
                             <small class="db-field-alert" v-if="errors.pos_payment_note">{{ errors.pos_payment_note }}</small>
                         </div>
+                        <!-- Paid by several methods: the parts, adding up to the sale's total. -->
+                        <div v-else-if="form.method === METHOD.SPLIT" class="pos-split-change rounded-md border border-gray-100 p-3">
+                            <PosSplitEditorComponent :amount="splitAmount" :with-received="false" @update="onSplitUpdate" @confirm="submit" />
+                            <small class="db-field-alert" v-if="errors.pos_payments">{{ errors.pos_payments }}</small>
+                        </div>
                     </template>
 
                     <div>
@@ -78,11 +83,13 @@
 <script>
 import alertService from "../../../services/alertService";
 import posPaymentMethodEnum from "../../../enums/modules/posPaymentMethodEnum";
+import PosSplitEditorComponent from "../pos/PosSplitEditorComponent";
 import { save, failure } from "../cashCalculation/cashHttp";
 import { tr } from "./posSaleText";
 
 export default {
     name: "PosSaleActionModalComponent",
+    components: { PosSplitEditorComponent },
     props: {
         // "reverse" or "method"
         action: { type: String, required: true },
@@ -96,6 +103,8 @@ export default {
             message: "",
             errors: {},
             form: { method: null, note: "", reason: "", pin: "" },
+            // The split editor's verdict and payload, while Split is picked.
+            splitState: { valid: false, payload: null },
         };
     },
     created() {
@@ -106,14 +115,21 @@ export default {
         isReverse: function () {
             return this.action === "reverse";
         },
-        // Every method but the one the sale already shows.
+        // Every method but the one the sale already shows. Split stays on
+        // offer for a split sale: its parts may need re-cutting.
         methodOptions: function () {
+            const current = Number(this.order.pos_payment_method);
             return [
                 { value: posPaymentMethodEnum.CASH, label: this.$t("label.cash") },
                 { value: posPaymentMethodEnum.CARD, label: this.$t("label.card") },
                 { value: posPaymentMethodEnum.MOBILE_BANKING, label: this.$t("label.mfs") },
                 { value: posPaymentMethodEnum.OTHER, label: this.$t("label.other") },
-            ].filter((option) => option.value !== Number(this.order.pos_payment_method));
+                { value: posPaymentMethodEnum.SPLIT, label: this.$t("label.split") },
+            ].filter((option) => option.value === posPaymentMethodEnum.SPLIT || option.value !== current);
+        },
+        // The sale's total, which the parts of a split must add up to.
+        splitAmount: function () {
+            return Number(this.order.total_amount_price) || 0;
         },
         // What the POS asks for with each method: card digits, a TrxID, a note.
         noteLabel: function () {
@@ -131,15 +147,36 @@ export default {
             if (this.form.method !== method) {
                 this.form.method = method;
                 this.form.note = "";
+                this.splitState = { valid: false, payload: null };
             }
         },
+        onSplitUpdate: function (state) {
+            this.splitState = state;
+        },
+        // What goes to the API: the reversal, the new single method, or the
+        // split editor's payload (its parts as a split, or one part as that
+        // single method with its reference).
+        payment: function () {
+            if (this.form.method !== posPaymentMethodEnum.SPLIT) {
+                return { pos_payment_method: this.form.method, pos_payment_note: this.noteLabel ? this.form.note : null, pos_payments: null };
+            }
+            const payload = this.splitState.payload;
+            return {
+                pos_payment_method: payload.pos_payment_method,
+                pos_payment_note: payload.pos_payments ? null : payload.pos_payment_note,
+                pos_payments: payload.pos_payments,
+            };
+        },
         submit: function () {
+            if (!this.isReverse && this.form.method === posPaymentMethodEnum.SPLIT && (!this.splitState.valid || !this.splitState.payload)) {
+                this.message = tr("split_incomplete");
+                return;
+            }
             const id = this.order.id;
             const [url, data] = this.isReverse
                 ? ["admin/pos-order/reverse/" + id, { reason: this.form.reason, pin: this.form.pin }]
                 : ["admin/pos-order/change-method/" + id, {
-                    pos_payment_method: this.form.method,
-                    pos_payment_note: this.noteLabel ? this.form.note : null,
+                    ...this.payment(),
                     reason: this.form.reason,
                     pin: this.form.pin,
                 }];

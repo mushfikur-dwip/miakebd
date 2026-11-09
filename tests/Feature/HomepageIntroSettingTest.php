@@ -127,6 +127,38 @@ class HomepageIntroSettingTest extends TestCase
         $this->assertPublishedIntro(self::DEFAULTS);
     }
 
+    public function test_bootstrap_and_settings_api_supply_the_schema_faq_for_spa_navigation(): void
+    {
+        $html = $this->get('/')->assertOk()->getContent();
+        preg_match('/window\.__BOOT_SETTING__ = (.*?);<\/script>/s', $html, $bootMatch);
+        $boot = json_decode($bootMatch[1], true, 512, JSON_THROW_ON_ERROR);
+        preg_match_all('/<script type="application\/ld\+json">(.*?)<\/script>/s', $html, $scripts);
+        $faqNode = null;
+        foreach ($scripts[1] as $json) {
+            foreach (json_decode($json, true, 512, JSON_THROW_ON_ERROR)['@graph'] ?? [] as $node) {
+                if (($node['@type'] ?? null) === 'FAQPage') {
+                    $faqNode = $node;
+                }
+            }
+        }
+
+        $this->assertNotNull($faqNode);
+        $answers = array_map(fn (array $question) => [
+            'question' => $question['name'],
+            'answer' => $question['acceptedAnswer']['text'],
+        ], $faqNode['mainEntity']);
+        $this->assertNotEmpty($answers);
+        $this->assertSame($answers, $boot['homepage_faqs']);
+        $this->getJson('/api/frontend/setting')->assertOk()->assertJsonPath('data.homepage_faqs', $answers);
+
+        // Arrival on a different route must still supply the answers when the
+        // shopper navigates home without a full page load.
+        $storeHtml = $this->get('/stores')->assertOk()->getContent();
+        preg_match('/window\.__BOOT_SETTING__ = (.*?);<\/script>/s', $storeHtml, $storeBootMatch);
+        $storeBoot = json_decode($storeBootMatch[1], true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame($answers, $storeBoot['homepage_faqs']);
+    }
+
     public function test_admin_can_save_all_three_lines_for_the_storefront_and_boot_payload(): void
     {
         $this->staff();

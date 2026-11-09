@@ -83,7 +83,8 @@ class SocialMediaTikTokTest extends TestCase
     private function payload(array $overrides = []): array
     {
         return $overrides + [
-            'social_media_facebook' => 'https://www.facebook.com/share/1Ng2pYXPBw/',
+            // The page's own address: a share link is refused now (SocialProfilesTest).
+            'social_media_facebook' => 'https://www.facebook.com/suglow01',
             'social_media_youtube' => 'https://www.youtube.com/@suglow01',
             'social_media_instagram' => '',
             'social_media_twitter' => '',

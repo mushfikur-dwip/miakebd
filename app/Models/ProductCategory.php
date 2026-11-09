@@ -7,6 +7,7 @@ use App\Enums\Status;
 use App\Models\Concerns\ResolvesMediaUrls;
 use Spatie\MediaLibrary\HasMedia;
 use Illuminate\Database\Eloquent\Model;
+use Spatie\Image\Enums\Fit;
 use Spatie\MediaLibrary\InteractsWithMedia;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 use Staudenmeir\LaravelAdjacencyList\Eloquent\HasRecursiveRelationships;
@@ -52,10 +53,17 @@ class ProductCategory extends Model implements HasMedia
         );
     }
 
+    /**
+     * Both are square because everything that shows a category picture is:
+     * the homepage tile (aspect-square, ~94px on phones, ~180px on desktop)
+     * and the mega-menu box, which object-covers a square. The old
+     * ->width(252)->height(183) let the height win, so every tile was 183px
+     * tall and blurry on phones, and the cover was upscaled to 1440px.
+     */
     public function registerMediaConversions(?Media $media = null): void
     {
-        $this->addMediaConversion('thumb')->width(252)->height(183)->keepOriginalImageFormat()->sharpen(10);
-        $this->addMediaConversion('cover')->width(960)->height(1440)->keepOriginalImageFormat()->sharpen(10);
+        $this->addMediaConversion('thumb')->fit(Fit::Crop, 400, 400)->keepOriginalImageFormat()->sharpen(10);
+        $this->addMediaConversion('cover')->fit(Fit::Crop, 720, 720)->keepOriginalImageFormat()->sharpen(10);
     }
 
     public function products(): \Illuminate\Database\Eloquent\Relations\HasMany

@@ -29,29 +29,15 @@ class SiteSchema
     /**
      * The shop's social profiles, from Admin -> Settings -> Social Media.
      * sameAs is how Google's Knowledge Graph and AI answer engines tie the
-     * Facebook page, YouTube channel and TikTok to the same business as the website.
-     * Only absolute http(s) URLs; one get() per key (a reused group handle
-     * reads null for the second key).
+     * Facebook page, YouTube channel and TikTok to the same business as the
+     * website - so only addresses a crawler can fetch belong here. A share
+     * link is left out; see SocialProfiles.
      *
      * @return list<string>
      */
     public static function sameAs(): array
     {
-        $urls = [];
-
-        foreach (['social_media_facebook', 'social_media_instagram', 'social_media_twitter', 'social_media_youtube', 'social_media_tiktok'] as $key) {
-            try {
-                $value = trim((string) Settings::group('social_media')->get($key));
-            } catch (\Throwable $e) {
-                $value = '';
-            }
-
-            if (preg_match('#^https?://\S+$#i', $value)) {
-                $urls[] = $value;
-            }
-        }
-
-        return $urls;
+        return SocialProfiles::all();
     }
 
     /**

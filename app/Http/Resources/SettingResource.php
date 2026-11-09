@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 
 use App\Models\ThemeSetting;
 use App\Support\HomepageIntro;
+use App\Support\SiteSchema;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 class SettingResource extends JsonResource
@@ -41,6 +42,9 @@ class SettingResource extends JsonResource
             'site_cash_on_delivery'                 => $this->info['site_cash_on_delivery'],
             'site_offer_banner_text'                => $this->info['site_offer_banner_text'] ?? null,
             ...HomepageIntro::settings($this->info),
+            // The same answers as the homepage HTML and FAQPage schema. Include
+            // them in boot/API settings so SPA visits also keep them visible.
+            'homepage_faqs'                         => SiteSchema::homepageFaqs(),
             // Same reason as site_receipt_footer above: absent until Settings >
             // Site is saved once, and every page reads this resource.
             'site_community_link'                   => $this->info['site_community_link'] ?? null,

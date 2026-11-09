@@ -53,6 +53,8 @@
     <LazyRenderComponent>
         <BenefitComponent />
     </LazyRenderComponent>
+
+    <HomepageFaqComponent :faqs="setting.homepage_faqs" />
 </template>
 
 <script>
@@ -67,6 +69,7 @@ import FlashSaleComponent from "./FlashSaleComponent.vue";
 import ProductBrandComponent from "./ProductBrandComponent.vue";
 import MostPopularComponent from "./MostPopularComponent.vue";
 import LazyRenderComponent from "../components/LazyRenderComponent.vue";
+import HomepageFaqComponent from "./HomepageFaqComponent.vue";
 
 export default {
     name: "HomeComponent",
@@ -82,6 +85,7 @@ export default {
         ProductSectionComponent,
         ProductBrandComponent,
         LazyRenderComponent,
+        HomepageFaqComponent,
     },
     computed: {
         setting() {

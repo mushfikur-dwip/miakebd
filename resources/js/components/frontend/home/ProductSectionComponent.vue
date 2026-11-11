@@ -77,6 +77,10 @@ export default {
         ProductListComponent,
         LoadingComponent
     },
+    // Said once, when the sections and the banners between them are both in
+    // (or the shop did not answer): the home page keeps this block and
+    // everything under it back until then (HomeComponent, held()).
+    emits: ['settled'],
     data() {
         return {
             loading: {
@@ -92,13 +96,13 @@ export default {
     },
     mounted() {
         this.loading.isActive = true;
-        this.$store.dispatch("frontendProductSection/lists").then(res => {
+        const sections = this.$store.dispatch("frontendProductSection/lists").then(res => {
             this.loading.isActive = false;
         }).catch((err) => {
             this.loading.isActive = false;
         });
 
-        this.$store.dispatch("frontendPromotion/lists", {
+        const promotions = this.$store.dispatch("frontendPromotion/lists", {
             paginate: 0,
             order_column: "id",
             order_type: "asc",
@@ -108,6 +112,12 @@ export default {
         }).then(res => {
             this.promotions = res.data.data;
         }).catch((err) => { });
+
+        // The banners sit between the sections, so the block has its final
+        // height only when both answers are in.
+        Promise.all([sections, promotions]).then(() => {
+            this.$emit('settled');
+        });
     }
 }
 </script>

@@ -13,8 +13,10 @@ use App\Http\Requests\StockItemUpdateRequest;
 use App\Http\Requests\StockSetupRequest;
 use App\Services\StockAdjustmentService;
 use App\Services\StockSetupService;
+use App\Enums\Status;
 use App\Support\CashException;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Routing\Controllers\Middleware;
 use Illuminate\Routing\Controllers\HasMiddleware;
 
@@ -47,7 +49,21 @@ class StockController extends AdminController implements HasMiddleware
             // not have. Reading it is part of the page; changing it needs the
             // branch PIN as well (see StockSetupService).
             new Middleware('permission:stock', only: ['setup', 'updateSetup']),
+            // Which branch packs the website's delivery orders (OnlinePacking).
+            new Middleware('permission:stock', only: ['onlinePacking']),
         ];
+    }
+
+    /** Chooses the branch the website's delivery orders take their stock from; null = the whole-shop pool. */
+    public function onlinePacking(Request $request)
+    {
+        $request->validate([
+            'outlet_id' => ['nullable', 'integer', Rule::exists('outlets', 'id')->where('status', Status::ACTIVE)],
+        ]);
+
+        return response(['status' => true, 'data' => $this->stockSetup->onlinePacking(
+            $request->filled('outlet_id') ? (int) $request->input('outlet_id') : null
+        )]);
     }
 
     /** Is the shop allowed to sell past its stock? */

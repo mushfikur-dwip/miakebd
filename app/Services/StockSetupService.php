@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\Ask;
 use App\Http\Requests\StockSetupRequest;
 use App\Support\CashException;
+use App\Support\OnlinePacking;
 use App\Support\StockPolicy;
 use Dipokhalder\Settings\Facades\Settings;
 
@@ -19,14 +20,32 @@ class StockSetupService
 {
     public function __construct(
         private readonly CashPinService $pins,
-        private readonly StockPolicy $policy
+        private readonly StockPolicy $policy,
+        private readonly OnlinePacking $packing
     ) {
     }
 
-    /** @return array{stock_cannot_be_zero: bool} */
+    /** @return array{stock_cannot_be_zero: bool, online_packing_outlet_id: int|null} */
     public function list(): array
     {
-        return ['stock_cannot_be_zero' => $this->policy->cannotBeZero()];
+        return [
+            'stock_cannot_be_zero'     => $this->policy->cannotBeZero(),
+            // Which branch packs the website's delivery orders (null: the
+            // whole-shop pool, as before). See OnlinePacking.
+            'online_packing_outlet_id' => $this->packing->branchId(),
+        ];
+    }
+
+    /**
+     * Chooses the branch that packs the website's delivery orders. No PIN: it
+     * decides which branch's count a website order lowers, it cannot let the
+     * shop sell anything it could not sell before.
+     */
+    public function onlinePacking(?int $outletId): array
+    {
+        $this->packing->set($outletId);
+
+        return $this->list();
     }
 
     /**

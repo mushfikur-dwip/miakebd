@@ -1,6 +1,7 @@
 const OnlineOrderComponent = () => import("../../components/admin/onlineOrders/OnlineOrderComponent");
 const OnlineOrderListComponent = () => import("../../components/admin/onlineOrders/OnlineOrderListComponent");
 const OnlineOrderShowComponent = () => import("../../components/admin/onlineOrders/OnlineOrderShowComponent");
+const OnlineOrderCreateComponent = () => import("../../components/admin/onlineOrders/OnlineOrderCreateComponent");
 
 export default [
     {
@@ -24,6 +25,18 @@ export default [
                     auth: true,
                     permissionUrl: 'online-orders',
                     breadcrumb: ''
+                },
+            },
+            {
+                // Add Order: an order taken on Facebook, Messenger, WhatsApp...
+                path: "create",
+                component: OnlineOrderCreateComponent,
+                name: "admin.order.create",
+                meta: {
+                    isFrontend: false,
+                    auth: true,
+                    permissionUrl: "online-orders",
+                    breadcrumb: "create",
                 },
             },
             {

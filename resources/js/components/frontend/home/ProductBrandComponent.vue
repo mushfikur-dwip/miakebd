@@ -66,6 +66,11 @@ export default {
     components: {
         LoadingComponent
     },
+    // Said once, when the first load is over - the brands are in or the shop
+    // did not answer: the home page keeps this block and everything under it
+    // back until then (HomeComponent, held()). Nobody listens on /brands,
+    // where this is the whole page.
+    emits: ['settled'],
     props: {
         showAll: {
             type: Boolean,
@@ -129,7 +134,11 @@ export default {
         },
     },
     mounted() {
-        this.loadBrands();
+        // loadBrands() does not reject - a failure ends up in `failed` - so
+        // the page hears "settled" either way.
+        this.loadBrands().then(() => {
+            this.$emit('settled');
+        });
     }
 }
 </script>

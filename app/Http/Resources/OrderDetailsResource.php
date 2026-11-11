@@ -4,9 +4,11 @@ namespace App\Http\Resources;
 
 
 use App\Enums\OrderStatus;
+use App\Enums\OrderType;
 use App\Enums\Status;
 use App\Libraries\AppLibrary;
 use App\Models\Order;
+use App\Models\Outlet;
 use App\Models\PosSaleChange;
 use App\Support\PaymentLink;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -45,11 +47,23 @@ class OrderDetailsResource extends JsonResource
             'status'                         => $this->status,
             'reason'                         => $this->reason,
             'source'                         => $this->source,
+            // Typed in by staff from Facebook, Messenger, WhatsApp... (Add Order):
+            // the channel's name, who entered it and their note. Blank for a
+            // website or till order. The note and the name are the shop's own
+            // business - the customer's order page never gets them.
+            'is_manual'                      => $isManual = $this->resource instanceof Order && $this->resource->isManual(),
+            'channel_name'                   => $isManual ? trans('source.' . $this->source) : '',
+            'staff_note'                     => $this->when($request->is('api/admin/*'), fn() => $isManual ? (string) $this->staff_note : ''),
+            'created_by_name'                => $this->when($request->is('api/admin/*'), fn() => $isManual ? ($this->createdBy?->name ?? '') : ''),
             'active'                         => (int) $this->active,
             'return_and_refund'              => !$this->returnAndRefund,
             'user'                           => new UserResource($this->user),
-            'branch'                         => new OutletResource($this->outlet),
-            'branch_name'                    => $this?->outlet?->name ?? '',
+            // Which branch sold or packs it is the shop's own business: the
+            // customer's order page never gets it (owner, 2026-11-10). A
+            // pick-up order's branch reaches the customer as outlet_address.
+            'branch'                         => $this->when($request->is('api/admin/*'), fn() => new OutletResource($this->outlet)),
+            'branch_name'                    => $this->when($request->is('api/admin/*'), fn() => $this?->outlet?->name ?? ''),
+            'packed_at_name'                 => $this->when($request->is('api/admin/*'), fn() => $this->packedAt()),
             'sales_by_id'                    => $this->sales_by_id,
             'sales_by_name'                  => $this->salesBy?->name ?? '',
             'order_address'                  => AddressResource::collection($this->address),
@@ -85,6 +99,29 @@ class OrderDetailsResource extends JsonResource
                 ? PosSaleChangeResource::collection(PosSaleChange::with('creator:id,name')->where('order_id', $this->id)->orderBy('id')->get())
                 : [],
         ];
+    }
+
+    /**
+     * The branch the parcel comes from: the one staff chose for an order they
+     * typed in, or for a website delivery order the branch its lines came off
+     * (OnlinePacking). Blank for a till sale, a website pick-up (its address
+     * says where) and an order that still sits on the whole-shop pool.
+     */
+    private function packedAt(): string
+    {
+        if (!$this->resource instanceof Order || $this->resource->isTillOrder()) {
+            return '';
+        }
+        if ($this->resource->isManual()) {
+            return (string) ($this->outlet?->name ?? '');
+        }
+        if ((int) $this->order_type !== OrderType::DELIVERY) {
+            return '';
+        }
+
+        $branches = $this->orderProducts->pluck('outlet_id')->filter()->unique()->values();
+
+        return $branches->isEmpty() ? '' : Outlet::whereIn('id', $branches)->orderBy('id')->pluck('name')->implode(', ');
     }
 
     private function isTillSale(): bool

@@ -41,7 +41,9 @@ class Order extends Model
         'pos_received_amount',
         'active',
         'delivered_at',
-        'review_reminder_sent_at'
+        'review_reminder_sent_at',
+        'created_by_id',
+        'staff_note'
     ];
 
     protected $casts = [
@@ -68,7 +70,9 @@ class Order extends Model
         'pos_received_amount'         => 'decimal:6',
         'active'                      => 'integer',
         'delivered_at'                => 'datetime',
-        'review_reminder_sent_at'     => 'datetime'
+        'review_reminder_sent_at'     => 'datetime',
+        'created_by_id'               => 'integer',
+        'staff_note'                  => 'string'
     ];
 
     public function transaction(): \Illuminate\Database\Eloquent\Relations\HasOne
@@ -135,6 +139,22 @@ class Order extends Model
     public function isTillOrder(): bool
     {
         return (int) $this->source === Source::POS || (int) $this->order_type === OrderType::POS;
+    }
+
+    /**
+     * Typed in by staff from a chat or a call (Facebook, Messenger, WhatsApp,
+     * ...) rather than placed on the website. Never reported to the ad
+     * platforms: the browser that made it is the admin's own.
+     */
+    public function isManual(): bool
+    {
+        return in_array((int) $this->source, Source::MANUAL, true);
+    }
+
+    /** The staff member who typed a manual order in. */
+    public function createdBy(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by_id', 'id')->withTrashed();
     }
 
     /** The parts of a till sale paid by more than one method; empty unless isSplit(). */

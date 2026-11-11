@@ -204,6 +204,9 @@ return [
         'cash_mfs_not_empty'               => 'bKash / Nagad / Recharge still hold money. Withdraw or transfer it before turning the service off.',
         'cash_kind_not_allowed'            => 'That transaction is not available for this service.',
         'stock_not_enough'                 => 'Not enough stock of :name at :branch: only :left left. Add the stock on the Stock page first.',
+        'manual_order_total_changed'       => 'A price has changed since the products were added. Check the order total and place it again.',
+        'manual_order_discount_too_big'    => 'The discount cannot be more than the subtotal.',
+        'manual_order_choose_variation'    => 'Choose which :name the customer wants (size, colour...).',
         'stock_add_only'                   => 'Stock can only be added, or moved between branches. It goes down only through sales.',
         'stock_adjustment_cannot_lower'    => 'Deleting this would take stock away by hand, which is not allowed. Stock goes down only through sales.',
         'stock_add_whole_number'           => 'Type how many units to add: a whole number, 0 or more.',
@@ -248,6 +251,8 @@ return [
         "the_price_field_is_required"      => "The price field is required",
         'product_attribute_required'       => 'This product attribute id provide required.',
         'database_error_message'           => 'A database error occurred.',
-        'transaction_failed'               => 'Transaction Failed'
+        'transaction_failed'               => 'Transaction Failed',
+        'cookies_popup_needs_page'         => 'Choose the cookies details page before turning the pop-up on.',
+        'cookies_popup_needs_summary'      => 'Write the cookies summary before turning the pop-up on.'
     ]
 ];

@@ -7,6 +7,7 @@ use App\Enums\Ask;
 use App\Enums\OrderType;
 use App\Libraries\AppLibrary;
 use App\Models\Order;
+use App\Models\Outlet;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -33,7 +34,7 @@ class OnlineOrderTelegramNotificationService
                 return;
             }
 
-            $order = Order::with(['user', 'address', 'outlet', 'outletAddress', 'paymentMethod', 'orderProducts.product'])->find($orderId);
+            $order = Order::with(['user', 'address', 'outlet', 'outletAddress', 'paymentMethod', 'orderProducts.product', 'createdBy'])->find($orderId);
             if (!$order || (int) $order->order_type === OrderType::POS) {
                 return;
             }
@@ -64,10 +65,34 @@ class OnlineOrderTelegramNotificationService
         $lines = [
             '<b>New Online Order</b>',
             'Order No: ' . $e($order->order_serial_no),
-            'Customer: ' . $e($this->customer($order)),
-            $this->destination($order),
-            'Items:',
         ];
+
+        // Typed in by staff from a chat or a call (Online Orders -> Add
+        // Order): where it came from, who entered it, their note.
+        if ($order->isManual()) {
+            $lines[] = 'Channel: ' . $e(trans('source.' . $order->source));
+        }
+
+        // Which branch packs the parcel: the one staff chose, or the one a
+        // website delivery order's lines came off (OnlinePacking). The shop's
+        // chat only - the customer is never told.
+        $packedAt = $this->packedAt($order);
+        if ($packedAt !== '') {
+            $lines[] = 'Packed at: ' . $e($packedAt);
+        }
+
+        if ($order->isManual()) {
+            if ($order->createdBy) {
+                $lines[] = 'Entered by: ' . $e($order->createdBy->name);
+            }
+            if (filled($order->staff_note)) {
+                $lines[] = 'Note: ' . $e($order->staff_note);
+            }
+        }
+
+        $lines[] = 'Customer: ' . $e($this->customer($order));
+        $lines[] = $this->destination($order);
+        $lines[] = 'Items:';
 
         $items = $order->orderProducts->values();
         foreach ($items->take(self::ITEM_LIMIT) as $item) {
@@ -121,6 +146,20 @@ class OnlineOrderTelegramNotificationService
         $parts    = array_filter([$shipping?->address, $shipping?->city, $shipping?->state], fn ($part) => filled($part));
 
         return 'Delivery: ' . TelegramNotifier::escape($parts ? implode(', ', $parts) : 'N/A');
+    }
+
+    private function packedAt(Order $order): string
+    {
+        if ($order->isManual()) {
+            return (string) ($order->outlet?->name ?? '');
+        }
+        if ((int) $order->order_type !== OrderType::DELIVERY) {
+            return '';
+        }
+
+        $branches = $order->orderProducts->pluck('outlet_id')->filter()->unique()->values();
+
+        return $branches->isEmpty() ? '' : Outlet::whereIn('id', $branches)->orderBy('id')->pluck('name')->implode(', ');
     }
 
     private function shipping(Order $order)

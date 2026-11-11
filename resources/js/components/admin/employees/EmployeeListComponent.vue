@@ -5,6 +5,14 @@
             <div class="db-card-header border-none">
                 <h3 class="db-card-title">{{ $t("menu.employees") }}</h3>
                 <div class="db-card-filter">
+                    <!-- The attendance board. Labelled from i18n and reached by
+                         its path, so this page imports nothing from the
+                         attendance folder and keeps it out of its own chunk. -->
+                    <router-link v-if="permissionChecker('attendance')" to="/admin/attendance"
+                        class="db-btn py-2 text-white bg-primary">
+                        <i class="lab lab-line-calendar" aria-hidden="true"></i>
+                        <span>{{ $t('menu.attendance') }}</span>
+                    </router-link>
                     <MonthFilterComponent :search="props.search" :method="list" />
                     <TableLimitComponent :method="list" :search="props.search" :page="paginationPage" />
                     <FilterComponent @click.prevent="handleSlide('employee-filter')" />

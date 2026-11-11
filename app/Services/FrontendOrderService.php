@@ -24,6 +24,7 @@ use App\Models\ProductVariation;
 use App\Models\OrderOutletAddress;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Support\OnlinePacking;
 use App\Support\OrderPriceGuard;
 use App\Support\OrderTotals;
 use App\Support\StorefrontOrderGuard;
@@ -418,6 +419,8 @@ class FrontendOrderService
                     $this->order->active         = Ask::YES;
                     $this->order->save();
 
+                    // Delivery lines come off the packing branch (Stock page), if one is chosen.
+                    app(OnlinePacking::class)->assign($this->order);
                     $placed = Stock::where(['model_id' => $this->order->id, 'model_type' => Order::class, 'status' => Status::INACTIVE])->get();
                     // Queue behind any confirmation of the same products (the
                     // COD confirmation locks them too), then take the stock.
@@ -425,8 +428,9 @@ class FrontendOrderService
                     Stock::where(['model_id' => $this->order->id, 'model_type' => Order::class, 'status' => Status::INACTIVE])->update(['status' => Status::ACTIVE]);
                     // Re-checked now that the rows count: refused if they took
                     // the shelf below zero with the switch on, and one down to
-                    // its last is announced.
-                    app(StockGuard::class)->settle(app(StockGuard::class)->changesOf($placed, 1, false), true);
+                    // its last is announced. Judged on the whole shop: a short
+                    // packing branch still sells, billed beyond stock.
+                    app(StockGuard::class)->settle(app(StockGuard::class)->changesOf($placed, 1, false), true, true);
                 }
             });
             return $this->order;

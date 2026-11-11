@@ -34,13 +34,34 @@ const CHANGED = [
 ];
 
 // Every screen the audit went through, the cash page's included: it needed no
-// change, but a blank icon there would be just as invisible.
+// change, but a blank icon there would be just as invisible. The Attendance
+// screens (2026-11-10) are held to the same rules from the start.
 const AUDITED = [
     ...CHANGED,
     'resources/js/components/admin/customerFollowUp/FollowUpNoteModal.vue',
     'resources/js/components/admin/cashCalculation/CashCalculationComponent.vue',
     'resources/js/components/admin/cashCalculation/CashActionModalComponent.vue',
     'resources/js/components/admin/cashCalculation/CashMfsQuickComponent.vue',
+    'resources/js/components/admin/attendance/AttendanceComponent.vue',
+    'resources/js/components/admin/attendance/AttendancePinPadComponent.vue',
+    'resources/js/components/admin/attendance/AttendanceAdminComponent.vue',
+    'resources/js/components/admin/attendance/AttendanceMonthTab.vue',
+    'resources/js/components/admin/attendance/AttendancePinsTab.vue',
+    'resources/js/components/admin/attendance/AttendanceSettingsTab.vue',
+    'resources/js/components/admin/attendance/AttendanceHistoryTab.vue',
+];
+
+// The d-block check below runs over CHANGED only, but these screens are new
+// and must never pick the class up either.
+const NO_D_BLOCK = [
+    ...CHANGED,
+    'resources/js/components/admin/attendance/AttendanceComponent.vue',
+    'resources/js/components/admin/attendance/AttendancePinPadComponent.vue',
+    'resources/js/components/admin/attendance/AttendanceAdminComponent.vue',
+    'resources/js/components/admin/attendance/AttendanceMonthTab.vue',
+    'resources/js/components/admin/attendance/AttendancePinsTab.vue',
+    'resources/js/components/admin/attendance/AttendanceSettingsTab.vue',
+    'resources/js/components/admin/attendance/AttendanceHistoryTab.vue',
 ];
 
 async function loadScript(file) {
@@ -113,7 +134,7 @@ test('no changed screen puts the undefined d-block class on an inline element', 
     // channel under a follow-up note and "No Data Found" all ran on.
     const css = (await read('resources/css/app.css')) + (await read('public/themes/default/css/custom.css'));
     assert.doesNotMatch(css, /\.d-block\b/, 'if d-block ever gets defined, this test can go');
-    for (const file of CHANGED) {
+    for (const file of NO_D_BLOCK) {
         const source = await read(file);
         assert.doesNotMatch(source, /<(span|small)\b[^>]*class="[^"]*\bd-block\b/, file);
     }

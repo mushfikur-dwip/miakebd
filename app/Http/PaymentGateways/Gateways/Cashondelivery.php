@@ -13,6 +13,7 @@ use App\Models\PaymentGateway;
 use App\Services\PaymentService;
 use App\Services\PaymentAbstract;
 use App\Services\StockGuard;
+use App\Support\OnlinePacking;
 use App\Support\StorefrontOrderGuard;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -92,6 +93,9 @@ class Cashondelivery extends PaymentAbstract
                 // customers confirming the last unit together queue here, so
                 // the second sees what the first took.
                 Order::whereKey($order->id)->lockForUpdate()->first();
+                // A delivery order's lines come off the branch that packs the
+                // website's orders (Stock page), when one is chosen.
+                app(OnlinePacking::class)->assign($order);
                 $placed     = Stock::where(['model_id' => $order->id, 'model_type' => Order::class, 'status' => Status::INACTIVE])->get();
                 $productIds = $placed->pluck('product_id')->unique()->values()->all();
                 Product::withTrashed()->whereIn('id', $productIds)->lockForUpdate()->get();
@@ -107,8 +111,9 @@ class Cashondelivery extends PaymentAbstract
                 // confirmed, taking the shelf to -1 with the "stock cannot be
                 // zero" switch on. StockGuard refuses the one that would end
                 // below zero (this transaction rolls back, the order stays a
-                // draft) and announces an item down to its last.
-                app(StockGuard::class)->settle(app(StockGuard::class)->changesOf($placed, 1, false), true);
+                // draft) and announces an item down to its last. Judged on the
+                // whole shop: a short packing branch still sells, billed beyond.
+                app(StockGuard::class)->settle(app(StockGuard::class)->changesOf($placed, 1, false), true, true);
 
                 $order->active = Ask::YES;
                 $order->save();

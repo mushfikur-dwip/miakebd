@@ -42,6 +42,21 @@
                                 {{ orderTypeEnumArray[order.order_type] }}
                             </span>
                         </li>
+                        <!-- Typed in by staff from a chat or a call (Add Order). -->
+                        <li class="text-xs" v-if="order.is_manual">
+                            {{ $t('manual_order.channel') }}:
+                            <span class="text-heading font-medium">{{ order.channel_name }}</span>
+                        </li>
+                        <!-- The branch the parcel comes from: chosen by staff, or the
+                             branch a website order's stock came off. Admin only. -->
+                        <li class="text-xs" v-if="order.packed_at_name">
+                            {{ $t('manual_order.packed_at') }}:
+                            <span class="text-heading">{{ order.packed_at_name }}</span>
+                        </li>
+                        <li class="text-xs" v-if="order.is_manual && order.created_by_name">
+                            {{ $t('manual_order.entered_by') }}:
+                            <span class="text-heading">{{ order.created_by_name }}</span>
+                        </li>
                     </ul>
                 </div>
 
@@ -143,6 +158,16 @@
                     </div>
                     <div class="db-card-body">
                         <p>{{ order.reason }}</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12" v-if="order.is_manual && order.staff_note">
+                <div class="db-card">
+                    <div class="db-card-header">
+                        <h3 class="db-card-title">{{ $t('manual_order.staff_note') }}</h3>
+                    </div>
+                    <div class="db-card-body">
+                        <p class="text-sm whitespace-pre-line break-words">{{ order.staff_note }}</p>
                     </div>
                 </div>
             </div>

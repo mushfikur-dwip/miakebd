@@ -41,9 +41,13 @@ class StockGuard
     /**
      * @param iterable<array> $changes
      * @param bool $refuse false for a movement that has already happened (a paid online order): announce only
+     * @param bool $shopWide a website order: refused only when the whole shop is short. The website sells what
+     *                       the shop holds in total, so a packing branch short of an item the other branch has
+     *                       still sells it - below zero, billed beyond stock - until a transfer is recorded
+     *                       (OnlinePacking). Marking and the down-to-last alert stay per branch.
      * @throws Exception 422 naming the item, the branch and what it holds
      */
-    public function settle(iterable $changes, bool $refuse = true): void
+    public function settle(iterable $changes, bool $refuse = true, bool $shopWide = false): void
     {
         $changes = collect($changes)->filter(fn($change) => (float) $change['quantity'] != 0);
         if ($changes->isEmpty()) {
@@ -66,6 +70,10 @@ class StockGuard
             $outletId = $first['outlet_id'] ?: null;
             $moved    = (int) $lines->sum('quantity');
             $left     = $this->held($first['item_type'], (int) $first['item_id'], $outletId);
+            // What a refusal is judged on: the branch, or for a website order
+            // on a packing branch the whole shop (the pool already is).
+            $judgedOnShop = $shopWide && $outletId !== null;
+            $judged       = $judgedOnShop ? $this->held($first['item_type'], (int) $first['item_id'], null) : $left;
 
             // Only a movement that took stock away can be refused for it: a
             // purchase into a branch already short still has to go through.
@@ -75,11 +83,13 @@ class StockGuard
             //
             // Stock that covers the sale is never affected either way - this
             // only ever fires when the movement would end below zero.
-            if ($counted && $refuse && $this->policy->cannotBeZero() && $moved < 0 && $left < 0) {
+            if ($counted && $refuse && $this->policy->cannotBeZero() && $moved < 0 && $judged < 0) {
                 throw new Exception(trans('all.message.stock_not_enough', [
                     'name'   => $this->itemName($product, $first),
-                    'branch' => $outletId ? (Outlet::find($outletId)?->name ?? '') : trans('all.label.unassigned'),
-                    'left'   => max(0, $left - $moved),
+                    // A customer can read this one: never the packing branch.
+                    'branch' => $judgedOnShop ? trans('all.label.online')
+                        : ($outletId ? (Outlet::find($outletId)?->name ?? '') : trans('all.label.unassigned')),
+                    'left'   => max(0, $judged - $moved),
                 ]), 422);
             }
 

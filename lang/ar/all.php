@@ -180,6 +180,8 @@ return [
         "the_price_field_is_required"      => "حقل السعر مطلوب",
         'product_attribute_required'       => 'يجب توفير معرف سمة المنتج هذا',
         'database_error_message'           => 'حدث خطأ في قاعدة البيانات.',
-        'transaction_failed'               => 'فشلت المعاملة'
+        'transaction_failed'               => 'فشلت المعاملة',
+        'cookies_popup_needs_page'         => 'اختر صفحة تفاصيل ملفات تعريف الارتباط قبل تشغيل النافذة المنبثقة.',
+        'cookies_popup_needs_summary'      => 'اكتب ملخص ملفات تعريف الارتباط قبل تشغيل النافذة المنبثقة.'
     ]
 ];

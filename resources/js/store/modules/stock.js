@@ -17,6 +17,8 @@ export const stock = {
         // the page never briefly offers the looser rule while it loads.
         setup: {
             stock_cannot_be_zero: true,
+            // The branch website delivery orders take stock from; null = the whole shop.
+            online_packing_outlet_id: null,
         },
 },
     getters: {
@@ -113,6 +115,14 @@ export const stock = {
                 }).catch((err) => {
                     reject(err);
                 });
+            });
+        },
+        // Which branch the website's delivery orders take their stock from
+        // ({outlet_id: null} = the whole shop). No PIN.
+        onlinePacking: function (context, payload) {
+            return axios.post('admin/stock/online-packing', payload).then((res) => {
+                context.commit('setup', res.data.data);
+                return res;
             });
         },
         export: function (context, payload) {

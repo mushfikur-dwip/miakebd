@@ -16,6 +16,7 @@ use App\Models\OrderCoupon;
 use App\Models\Product;
 use App\Models\Stock;
 use App\Models\User;
+use App\Support\OrderTotals;
 use Dipokhalder\Settings\Facades\Settings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
@@ -287,5 +288,25 @@ class OrderTotalsTest extends TestCase
         $this->product->update(['maximum_purchase_quantity' => 2]);
 
         $this->order()->assertCreated();
+    }
+
+    /**
+     * The same rule without a saved address (2026-11-10): an order staff type
+     * in carries only the district, and its suggested delivery charge must be
+     * the one the checkout would charge for that district.
+     */
+    public function test_delivery_charge_follows_the_district_without_a_saved_address(): void
+    {
+        $this->assertSame(95.0, OrderTotals::deliveryCharge(OrderType::DELIVERY, 'Bangladesh', 'Dhaka', []));
+        $this->assertSame(120.0, OrderTotals::deliveryCharge(OrderType::DELIVERY, 'Bangladesh', 'Sylhet', []));
+        $this->assertSame(120.0, OrderTotals::deliveryCharge(OrderType::DELIVERY, 'Bangladesh', null, []));
+        $this->assertSame(0.0, OrderTotals::deliveryCharge(OrderType::PICK_UP, 'Bangladesh', 'Dhaka', []));
+    }
+
+    public function test_a_flat_rate_ignores_the_district(): void
+    {
+        Settings::group('shipping_setup')->set(['shipping_setup_method' => ShippingMethod::FLAT_WISE]);
+
+        $this->assertSame(130.0, OrderTotals::deliveryCharge(OrderType::DELIVERY, 'Bangladesh', 'Sylhet', []));
     }
 }

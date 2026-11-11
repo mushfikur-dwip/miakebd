@@ -15,6 +15,7 @@ import store, { registerAdminModules } from "../store";
 import pixelService from "../services/pixelService";
 import orderBridge from "../services/orderBridge";
 import administratorRoutes from "./modules/administratorRoutes";
+import attendanceRoutes from "./modules/attendanceRoutes";
 import authRoutes from "./modules/authRoutes";
 import blogRoutes from "./modules/blogRoutes";
 import couponRoutes from "./modules/couponRoutes";
@@ -90,6 +91,7 @@ const routes = baseRoutes.concat(
     customerFollowUpRoutes,
     searchLogRoutes,
     employeeRoutes,
+    attendanceRoutes,
     transactionRoutes,
     salesReportRoutes,
     storeSalesReportRoutes,

@@ -88,11 +88,14 @@ class OrderObserver
      *
      * An online payment is stored but held until the money arrives - see
      * updated(). Till orders are excluded: nobody clicked an ad to reach the
-     * counter, and reporting them would flatter every campaign.
+     * counter, and reporting them would flatter every campaign. So are orders
+     * staff type in from a chat or a call: the request is the admin's own, so
+     * the IP, browser and _fbp/_fbc cookies Meta and TikTok match on would be
+     * the staff member's - crediting the shop's own staff with the sale.
      */
     private function reportPurchase(Order $order): void
     {
-        if ($this->isTillOrder($order)) {
+        if ($this->isTillOrder($order) || $order->isManual()) {
             return;
         }
 
@@ -178,7 +181,7 @@ class OrderObserver
         // The online payment went through: the Purchase stored when the order
         // was placed can go to Meta and TikTok now. A no-op for anything
         // already sent.
-        if ($order->isDirty('payment_status') && (int) $order->payment_status === PaymentStatus::PAID && !$this->isTillOrder($order)) {
+        if ($order->isDirty('payment_status') && (int) $order->payment_status === PaymentStatus::PAID && !$this->isTillOrder($order) && !$order->isManual()) {
             try {
                 app(MetaConversionsService::class)->release('order-' . $order->id);
                 app(TikTokEventsService::class)->release('order-' . $order->id);

@@ -64,6 +64,24 @@
                 </div>
             </div>
 
+            <!-- Which branch the website's delivery orders take their stock
+                 from (2026-11-10). Back office only: customers never see it. -->
+            <div id="online-packing"
+                class="mx-4 sm:mx-5 mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[#EFF0F6] bg-[#F7F7FC] px-4 py-2.5">
+                <i class="fa-solid fa-truck text-gray-500" aria-hidden="true"></i>
+                <label for="onlinePackingBranch" class="text-sm font-medium text-heading">{{ $t('online_packing.label') }}</label>
+                <div class="db-field-down-arrow">
+                    <select id="onlinePackingBranch" :value="packingBranch" @change="setPacking($event)"
+                        class="db-card-filter-select min-w-[11rem]">
+                        <option value="">{{ $t('online_packing.whole_shop') }}</option>
+                        <option v-for="outlet in outlets" :key="outlet.id" :value="outlet.id">{{ outlet.name }}</option>
+                    </select>
+                </div>
+                <span class="text-xs text-gray-500 basis-full lg:basis-auto lg:flex-1">
+                    {{ packingBranch ? $t('online_packing.hint_branch', { branch: packingBranchName }) : $t('online_packing.hint_none') }}
+                </span>
+            </div>
+
             <div class="table-filter-div" id="stock-filter">
                 <form class="p-4 sm:p-5 mb-5 w-full d-block" @submit.prevent="search">
                     <div class="row">
@@ -399,6 +417,14 @@ export default {
         cannotBeZero: function () {
             return this.$store.getters['stock/setup'].stock_cannot_be_zero !== false;
         },
+        // The branch website delivery orders take stock from; '' = the whole shop.
+        packingBranch: function () {
+            return this.$store.getters['stock/setup'].online_packing_outlet_id || '';
+        },
+        packingBranchName: function () {
+            const outlet = (this.outlets || []).find((candidate) => candidate.id === this.packingBranch);
+            return outlet ? outlet.name : '';
+        },
     },
     mounted() {
         this.list();
@@ -434,6 +460,22 @@ export default {
         },
         search: function () {
             this.list();
+        },
+        /** Saves the branch website delivery orders take their stock from ('' = the whole shop). */
+        setPacking: function (event) {
+            const chosen = event.target.value ? Number(event.target.value) : null;
+            this.loading.isActive = true;
+            this.$store.dispatch('stock/onlinePacking', { outlet_id: chosen }).then(() => {
+                this.loading.isActive = false;
+                alertService.success(chosen
+                    ? this.$t('online_packing.saved', { branch: this.packingBranchName })
+                    : this.$t('online_packing.saved_none'));
+            }).catch((err) => {
+                this.loading.isActive = false;
+                // Back to what is really saved.
+                event.target.value = this.packingBranch;
+                alertService.error(this.requestFailed(err));
+            });
         },
         /** Opens the dialog on the opposite position to the current one. */
         askSwitch: function () {

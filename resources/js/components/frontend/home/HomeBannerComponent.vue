@@ -40,6 +40,9 @@ export default {
     components: {
         BannerLinkComponent
     },
+    // Said once, when both rows are in: the home page keeps this block and
+    // everything under it back until then (HomeComponent, held()).
+    emits: ['settled'],
     data() {
         return {
             grid: [],
@@ -47,8 +50,14 @@ export default {
         }
     },
     mounted() {
-        this.fetch(sliderPositionEnum.GRID).then(rows => this.grid = rows);
-        this.fetch(sliderPositionEnum.WIDE).then(rows => this.wide = rows);
+        // The two rows are asked for together and shown together. Shown one
+        // by one, the block would open with its tiles and grow by the wide
+        // strip a moment later - pushing down what the page had put under it.
+        Promise.all([this.fetch(sliderPositionEnum.GRID), this.fetch(sliderPositionEnum.WIDE)]).then(([grid, wide]) => {
+            this.grid = grid;
+            this.wide = wide;
+            this.$emit('settled');
+        });
     },
     methods: {
         /**

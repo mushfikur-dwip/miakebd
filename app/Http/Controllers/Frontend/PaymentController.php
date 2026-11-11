@@ -23,6 +23,8 @@ use App\Models\PaymentGateway;
 use App\Models\Stock;
 use App\Models\ThemeSetting;
 use App\Services\PaymentManagerService;
+use App\Services\StockGuard;
+use App\Support\OnlinePacking;
 use App\Support\PaymentLink;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
@@ -195,12 +197,22 @@ class PaymentController extends Controller
                         $order->save();
 
                         // Same commit the gateways perform: until this runs the
-                        // stock is still provisional and is not deducted.
+                        // stock is still provisional and is not deducted. The
+                        // lines come off the packing branch, if one is chosen.
+                        app(OnlinePacking::class)->assign($order);
+                        $placed = Stock::where([
+                            'model_id'   => $order->id,
+                            'model_type' => Order::class,
+                            'status'     => Status::INACTIVE,
+                        ])->get();
                         Stock::where([
                             'model_id'   => $order->id,
                             'model_type' => Order::class,
                             'status'     => Status::INACTIVE,
                         ])->update(['status' => Status::ACTIVE]);
+                        // Paid already, so never refused here: marked beyond
+                        // stock where it went past a shelf, last unit announced.
+                        app(StockGuard::class)->settle(app(StockGuard::class)->changesOf($placed, 1, false), false, true);
                     });
                 }
 

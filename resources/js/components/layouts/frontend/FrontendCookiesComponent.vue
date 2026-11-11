@@ -24,6 +24,7 @@
 </template>
 <script>
 import axios from "axios";
+import { cookiePopupOn, showCookiePopup } from "../../../services/cookiePopup";
 
 export default {
     name: "FrontendCookiesComponent",
@@ -37,11 +38,17 @@ export default {
     },
     mounted() {
         window.setTimeout(() => {
+            // Switched off in Admin → Settings → Cookies (or never switched
+            // on): no pop-up, and no need to ask whether the visitor answered.
+            if (!cookiePopupOn(this.$store.getters['frontendSetting/lists'])) {
+                return;
+            }
             axios.get('frontend/cookies').then((res) => {
-                if (res.data.data.cookies_notification === null) {
+                const setting = this.$store.getters['frontendSetting/lists'];
+                if (showCookiePopup(setting, res.data.data.cookies_notification)) {
                     this.status = true;
                     this.activeClass = 'active';
-                    this.setting = this.$store.getters['frontendSetting/lists'];
+                    this.setting = setting;
                     if (this.setting.cookies_details_page_id > 0) {
                         this.$store.dispatch('frontendPage/pageInfo', this.setting.cookies_details_page_id).then(res => {
                             this.slug = res.data.data.slug;

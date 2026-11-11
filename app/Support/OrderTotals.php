@@ -174,7 +174,7 @@ class OrderTotals
      * arithmetic (percentage of the unit price, times quantity), fed with the
      * database's rates rather than the ones the browser carried.
      */
-    private static function lineTax(?Product $product, float $price, int $quantity): array
+    public static function lineTax(?Product $product, float $price, int $quantity): array
     {
         $perUnit = 0.0;
         $taxes   = [];
@@ -205,7 +205,22 @@ class OrderTotals
      */
     private static function shipping(array $attributes, array $lines): float
     {
-        if ((int) ($attributes['order_type'] ?? 0) !== OrderType::DELIVERY) {
+        $address = Address::find($attributes['shipping_id'] ?? 0);
+
+        return self::deliveryCharge((int) ($attributes['order_type'] ?? 0), $address?->country, $address?->state, $lines);
+    }
+
+    /**
+     * The checkout's delivery charge for a country and district, without a
+     * saved address - what an order staff type in (Online Orders -> Add
+     * Order) is quoted. No district (or no matching area) pays the area-wise
+     * default, exactly like an address outside the listed areas.
+     *
+     * @param  array<int, array{product: ?Product, quantity: int}>  $lines
+     */
+    public static function deliveryCharge(int $orderType, ?string $country, ?string $state, array $lines): float
+    {
+        if ($orderType !== OrderType::DELIVERY) {
             return 0.0;
         }
 
@@ -234,14 +249,13 @@ class OrderTotals
         }
 
         if ($method === ShippingMethod::AREA_WISE) {
-            $address = Address::find($attributes['shipping_id'] ?? 0);
-            $cost    = (float) $setting('shipping_setup_area_wise_default_cost');
+            $cost = (float) $setting('shipping_setup_area_wise_default_cost');
 
-            if ($address) {
+            if ($country !== null || $state !== null) {
                 // Same order the storefront lists them in, and the same rule:
                 // the last matching area wins.
                 foreach (OrderArea::orderBy('id', 'desc')->get() as $area) {
-                    if ($area->country === $address->country && $area->state === $address->state) {
+                    if ($area->country === $country && $area->state === $state) {
                         $cost = (float) $area->shipping_cost;
                     }
                 }

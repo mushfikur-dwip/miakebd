@@ -294,6 +294,13 @@ export default {
                         name: this.$t("label.pos"),
                         value: sourceEnum.POS,
                     },
+                    // Orders staff typed in (Online Orders -> Add Order).
+                    { name: this.$t("manual_order.facebook"), value: sourceEnum.FACEBOOK },
+                    { name: this.$t("manual_order.messenger"), value: sourceEnum.MESSENGER },
+                    { name: this.$t("manual_order.whatsapp"), value: sourceEnum.WHATSAPP },
+                    { name: this.$t("manual_order.instagram"), value: sourceEnum.INSTAGRAM },
+                    { name: this.$t("manual_order.phone_call"), value: sourceEnum.PHONE },
+                    { name: this.$t("manual_order.other"), value: sourceEnum.OTHER },
                 ],
             },
             printLoading: true,

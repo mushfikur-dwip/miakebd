@@ -8,6 +8,7 @@ use App\Enums\AddressType;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\PaymentStatus;
+use App\Enums\Source;
 use App\Enums\Status;
 use App\Events\SendOrderGotMail;
 use App\Events\SendOrderGotPush;
@@ -283,5 +284,60 @@ class OnlineOrderTelegramTest extends TestCase
         $this->assertSame('-100123', $sent[0]['chat_id']);
         $this->assertStringContainsString('<b>New POS Order</b>', $sent[0]['text']);
         $this->assertStringContainsString('Order No: 071026' . $sale->id, $sent[0]['text']);
+    }
+
+    /**
+     * An order staff typed in from a chat (Online Orders -> Add Order): the
+     * chat is told where it came from, which branch packs it, who entered it
+     * and their note.
+     */
+    public function test_a_manual_order_names_its_channel_branch_and_staff(): void
+    {
+        $outlet = \App\Models\Outlet::create(['name' => 'RAMC Outlet', 'email' => 'ramc@example.com', 'phone' => '01700000000', 'country_code' => '+880', 'city' => 'Rangpur', 'state' => 'Rangpur', 'zip_code' => '5400', 'address' => 'RAMC', 'status' => Status::ACTIVE]);
+        $staff  = User::create(['name' => 'Nusrat', 'username' => 'nusrat', 'email' => 'nusrat@example.com', 'password' => bcrypt('x'), 'status' => Status::ACTIVE]);
+        $order  = $this->order([
+            'source' => Source::MESSENGER, 'outlet_id' => $outlet->id, 'status' => OrderStatus::CONFIRMED,
+            'created_by_id' => $staff->id, 'staff_note' => 'Gift wrap <please>',
+        ]);
+        $this->shipTo($order);
+        $this->item($order, 'CeraVe Moisturising Cream', 1);
+
+        app(OnlineOrderTelegramNotificationService::class)->send($order->id);
+
+        $text = $this->messages()[0]['text'];
+        $this->assertStringContainsString('<b>New Online Order</b>', $text);
+        $this->assertStringContainsString('Channel: Messenger', $text);
+        $this->assertStringContainsString('Packed at: RAMC Outlet', $text);
+        $this->assertStringContainsString('Entered by: Nusrat', $text);
+        $this->assertStringContainsString('Note: Gift wrap &lt;please&gt;', $text);
+        $this->assertStringContainsString('Delivery: House 12, Road 3, Rangpur Sadar, Rangpur', $text);
+    }
+
+    /** A website order whose lines came off the packing branch (OnlinePacking): the packer is told where. */
+    public function test_a_website_order_names_the_branch_that_packs_it(): void
+    {
+        $outlet = \App\Models\Outlet::create(['name' => 'RAMC Outlet', 'email' => 'ramc@example.com', 'phone' => '01700000000', 'country_code' => '+880', 'city' => 'Rangpur', 'state' => 'Rangpur', 'zip_code' => '5400', 'address' => 'RAMC', 'status' => Status::ACTIVE]);
+        $order  = $this->order();
+        $this->shipTo($order);
+        $this->item($order, 'CeraVe Moisturising Cream', 1);
+        Stock::where('model_type', Order::class)->where('model_id', $order->id)->update(['outlet_id' => $outlet->id]);
+
+        app(OnlineOrderTelegramNotificationService::class)->send($order->id);
+
+        $text = $this->messages()[0]['text'];
+        $this->assertStringContainsString('Packed at: RAMC Outlet', $text);
+        $this->assertStringNotContainsString('Channel:', $text, 'a website order has no channel line');
+    }
+
+    public function test_a_website_order_names_no_channel(): void
+    {
+        $order = $this->order();
+        $this->shipTo($order);
+
+        app(OnlineOrderTelegramNotificationService::class)->send($order->id);
+
+        $text = $this->messages()[0]['text'];
+        $this->assertStringNotContainsString('Channel:', $text);
+        $this->assertStringNotContainsString('Entered by:', $text);
     }
 }

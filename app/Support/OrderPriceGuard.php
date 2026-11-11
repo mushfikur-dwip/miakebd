@@ -152,9 +152,12 @@ class OrderPriceGuard
      * variation_price if it has variations at all and selling_price if not —
      * then the offer discount, but only inside the offer window.
      *
+     * Public for orders staff type in (ManualOrderService), which are priced
+     * from here and never from the browser.
+     *
      * @throws Exception
      */
-    private static function cataloguePrice(Product $product, int $variationId): float
+    public static function cataloguePrice(Product $product, int $variationId): float
     {
         if ($variationId > 0) {
             $variation = ProductVariation::where('id', $variationId)

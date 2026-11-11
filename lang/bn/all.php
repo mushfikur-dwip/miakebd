@@ -120,6 +120,9 @@ return [
         'otp_send_daily_limit'             => 'আজ এই নম্বরে অনেকবার কোড পাঠানো হয়েছে। :hours ঘণ্টা পরে আবার চেষ্টা করুন।',
         'login_too_many_attempts'          => 'এই অ্যাকাউন্টে অনেকবার ভুল পাসওয়ার্ড দেওয়া হয়েছে। :minutes মিনিট পরে আবার চেষ্টা করুন, অথবা পাসওয়ার্ড রিসেট করুন।',
         'branch_not_allowed'               => 'এই ব্রাঞ্চে আপনার প্রবেশাধিকার নেই।',
+        'manual_order_total_changed'       => 'পণ্য যোগ করার পর একটি দাম বদলেছে। মোট টাকা দেখে আবার অর্ডার দিন।',
+        'manual_order_discount_too_big'    => 'ডিসকাউন্ট সাবটোটালের চেয়ে বেশি হতে পারে না।',
+        'manual_order_choose_variation'    => 'গ্রাহক :name-এর কোনটি চান (সাইজ, রং...) তা বেছে নিন।',
         'login_not_allowed'                => 'এই অ্যাকাউন্টটি শুধু বিক্রয় হিসাবের জন্য; এটি দিয়ে লগইন করা যায় না।',
         'sales_by_not_in_branch'           => 'নির্বাচিত বিক্রয়কারী এই ব্রাঞ্চে কাজ করেন না।',
         'coupon_not_exist'                 => 'কুপনটি বিদ্যমান নেই',
@@ -181,6 +184,8 @@ return [
         "the_price_field_is_required"      => "মূল্য ক্ষেত্র প্রয়োজন",
         'product_attribute_required'       => 'এই পণ্য বৈশিষ্ট্য আইডি প্রদান প্রয়োজন',
         'database_error_message'           => 'একটি ডাটাবেস ত্রুটি ঘটেছে।',
-        'transaction_failed'               => 'লেনদেন ব্যর্থ হয়েছে'
+        'transaction_failed'               => 'লেনদেন ব্যর্থ হয়েছে',
+        'cookies_popup_needs_page'         => 'পপ-আপ চালু করার আগে কুকিজ ডিটেইলস পেজ বেছে নিন।',
+        'cookies_popup_needs_summary'      => 'পপ-আপ চালু করার আগে কুকিজ সামারি লিখুন।'
     ]
 ];

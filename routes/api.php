@@ -26,6 +26,7 @@ use App\Http\Controllers\Admin\DamageController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\EmployeeAddressController;
 use App\Http\Controllers\Admin\EmployeeController;
+use App\Http\Controllers\Admin\AttendanceController;
 use App\Http\Controllers\Admin\LanguageController;
 use App\Http\Controllers\Admin\LicenseController;
 use App\Http\Controllers\Admin\MailController;
@@ -689,6 +690,31 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'branch',
         Route::delete('/{searchLog}', [SearchLogController::class, 'destroy']);
     });
 
+    // The Attendance page, opened from the Employees screen. Everything is a
+    // POST except the board, because the PIN has to travel in the body; the
+    // sign-in bucket is roomy because on a shared till the whole shop signs in
+    // under one account within a few minutes. The lock, not the throttle, is
+    // what stops guessing.
+    Route::prefix('attendance')->name('admin.attendance.')->group(function () {
+        Route::get('/board', [AttendanceController::class, 'board']);
+        Route::post('/sign-in', [AttendanceController::class, 'signIn'])->middleware('throttle:120,1,attendance-sign-in');
+
+        Route::prefix('admin')->middleware('throttle:120,1,attendance-admin')->group(function () {
+            Route::post('/open', [AttendanceController::class, 'open']);
+            Route::post('/month', [AttendanceController::class, 'month']);
+            Route::post('/mark', [AttendanceController::class, 'mark']);
+            Route::post('/unlock', [AttendanceController::class, 'unlock']);
+            Route::post('/employee-pin', [AttendanceController::class, 'employeePin']);
+            Route::post('/settings', [AttendanceController::class, 'settings']);
+            Route::post('/day', [AttendanceController::class, 'day']);
+            Route::post('/device', [AttendanceController::class, 'device']);
+            Route::post('/device/remove', [AttendanceController::class, 'deviceRemove']);
+            Route::post('/pin', [AttendanceController::class, 'pin']);
+            Route::post('/history', [AttendanceController::class, 'history']);
+            Route::post('/export', [AttendanceController::class, 'export']);
+        });
+    });
+
     Route::prefix('employee')->group(function () {
         Route::get('/', [EmployeeController::class, 'index']);
         Route::post('/', [EmployeeController::class, 'store']);
@@ -846,6 +872,9 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'branch',
         // The "stock cannot be zero" switch. Changing it needs the branch PIN.
         Route::get('/setup', [StockController::class, 'setup']);
         Route::match(['put', 'patch'], '/setup', [StockController::class, 'updateSetup']);
+        // Which branch packs the website's delivery orders (no PIN: it cannot
+        // let the shop sell more, only decide whose count goes down).
+        Route::post('/online-packing', [StockController::class, 'onlinePacking']);
         // Sold beyond stock (2026-10-31): what was sold past recorded stock.
         Route::get('/sold-beyond-stock', [SoldBeyondStockController::class, 'index']);
         Route::get('/sold-beyond-stock/orders', [SoldBeyondStockController::class, 'orders']);
@@ -911,6 +940,13 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'branch',
 
     Route::prefix('online-order')->group(function () {
         Route::get('/', [OnlineOrderController::class, 'index']);
+        // Add Order: an order staff type in from Facebook, Messenger,
+        // WhatsApp... Idempotent: a copy resent after a lost answer is not
+        // booked - and its stock taken - twice.
+        Route::post('/', [OnlineOrderController::class, 'store'])->middleware('idempotent');
+        Route::get('/items', [OnlineOrderController::class, 'items']);
+        Route::get('/customer', [OnlineOrderController::class, 'customer']);
+        Route::post('/quote', [OnlineOrderController::class, 'quote']);
         Route::get('/show/{order}', [OnlineOrderController::class, 'show']);
         // No DELETE: OnlineOrderController has no destroy(), so the route only
         // ever produced a 500.

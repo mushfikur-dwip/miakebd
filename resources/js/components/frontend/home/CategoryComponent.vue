@@ -8,7 +8,10 @@
                 <SwiperSlide v-for="category in categories" :key="category.id" class="mobile:!w-28">
                     <router-link :to="{name: 'frontend.productCategory', params: { slug: category.slug }}"
                                  class="storefront-category-card w-full rounded-2xl group">
-                        <img class="w-full aspect-square object-cover block rounded-xl" :src="category.thumb" :alt="category.name" loading="lazy" decoding="async">
+                        <!-- alt="": the name is printed right under the picture,
+                             in the same link. With the name as alt text too a
+                             screen reader said it twice. -->
+                        <img class="w-full aspect-square object-cover block rounded-xl" :src="category.thumb" alt="" loading="lazy" decoding="async">
                         <span class="text-sm sm:text-base font-semibold capitalize text-center pt-3 pb-1 px-1 overflow-hidden whitespace-nowrap text-ellipsis block group-hover:text-primary">
                             {{ category.name }}
                         </span>

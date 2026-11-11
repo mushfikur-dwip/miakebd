@@ -8,7 +8,7 @@
                     {{ $t(showAll ? 'label.all_brands' : 'label.shop_by_brand') }}
                 </component>
                 <router-link v-if="!showAll && brands.length > visibleLimit" :to="{ name: 'frontend.brands' }"
-                    class="py-2 px-4 text-sm sm:py-3 sm:px-6 rounded-3xl capitalize sm:text-base font-semibold whitespace-nowrap bg-primary-slate text-primary transition-all duration-300 hover:bg-primary hover:text-white">
+                    class="py-2 px-4 text-sm sm:py-3 sm:px-6 rounded-3xl capitalize sm:text-base font-semibold whitespace-nowrap bg-primary-slate text-primary-dark transition-all duration-300 hover:bg-primary hover:text-white">
                     {{ $t('label.show_more') }}
                 </router-link>
             </div>
@@ -41,10 +41,12 @@
                         <!-- A brand without a logo gets the server's grey "No Image
                              Available"; its initials read far better. -->
                         <span v-if="!hasLogo(brand)" aria-hidden="true"
-                            class="w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center text-lg sm:text-xl font-bold uppercase tracking-wide bg-primary-slate text-primary transition-all duration-300 group-hover:bg-primary group-hover:text-white">
+                            class="w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center text-lg sm:text-xl font-bold uppercase tracking-wide bg-primary-slate text-primary-dark transition-all duration-300 group-hover:bg-primary group-hover:text-white">
                             {{ initials(brand.name) }}
                         </span>
-                        <img v-else :src="brand.cover" :alt="brand.name" loading="lazy" decoding="async"
+                        <!-- alt="": the brand's name is printed under its logo,
+                             in the same link, and names it once. -->
+                        <img v-else :src="brand.cover" alt="" loading="lazy" decoding="async"
                             class="max-h-full max-w-full object-contain">
                     </figure>
                     <span :title="brand.name" :class="showAll ? 'break-words' : 'truncate'"

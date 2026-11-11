@@ -50,15 +50,25 @@ class TikTokPixelTest extends TestCase
         $this->assertSame(1, substr_count($html, 'ttq.page()'));
     }
 
-    /** The script waits for the page, so it never slows the first paint. */
-    public function test_the_pixel_script_is_fetched_after_the_page_has_loaded(): void
+    /**
+     * The script waits for the page and then for the visitor: the snippet
+     * hands the function that inserts it to the shared helper
+     * (PixelStartTest) and starts nothing by itself. ttq.load() still
+     * registers the pixel at once and ttq.page() is still queued at once.
+     */
+    public function test_the_pixel_script_is_fetched_when_the_helper_says_so(): void
     {
         config(['services.tiktok_pixel.id' => self::PIXEL_ID]);
 
         $html = $this->get('/')->assertOk()->getContent();
-        $block = substr($html, strpos($html, 'TiktokAnalyticsObject'));
+        $snippet = substr($html, strpos($html, 'TiktokAnalyticsObject'));
+        $snippet = substr($snippet, 0, strpos($snippet, '</script>'));
 
-        $this->assertStringContainsString("addEventListener('load',l)", $block);
+        $this->assertStringContainsString('__pixelStart', $snippet, 'hands its loader over');
+        $this->assertStringNotContainsString("addEventListener('load'", $snippet, 'no longer starts with the load by itself');
+        $this->assertStringNotContainsString('setTimeout', $snippet);
+        $this->assertStringContainsString('ttq.load("' . self::PIXEL_ID . '")', $snippet);
+        $this->assertStringContainsString('ttq.page()', $snippet);
     }
 
     public function test_the_base_code_is_not_printed_twice_when_analytics_already_has_it(): void

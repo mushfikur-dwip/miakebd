@@ -36,9 +36,16 @@
  * Every entry point is guarded: with no pixel configured, or with fbevents.js
  * blocked (common), each call is a no-op. Tracking must never be able to break
  * a page.
+ *
+ * Nor slow one: the two events a shopper sets off by tapping a product -
+ * AddToCart and AddToWishlist - are reported once the tap has been painted
+ * (afterTap below), not inside it. The pixel scripts themselves are fetched
+ * when the visitor is there (views/partials/pixel-start.blade.php); until
+ * then `fbq` and `ttq` queue what is sent here.
  */
 
 import axios from "axios";
+import afterPaint from "./afterPaint";
 
 /** Purchases already reported, so a refreshed receipt is not counted twice. */
 const PURCHASE_KEY = "pixel-purchased-orders";
@@ -149,16 +156,48 @@ function contentId(product) {
  * reads them from the database - and a failure here is ignored, because
  * tracking must never surface an error to a customer.
  */
-function mirrorToServer(event, eventId, body) {
+function mirrorToServer(event, eventId, body, sourceUrl = window.location.href) {
     if (!config()?.id && !tiktokReady()) {
         return;
     }
 
     try {
-        axios.post("frontend/track", { event, event_id: eventId, source_url: window.location.href, ...body })
+        axios.post("frontend/track", { event, event_id: eventId, source_url: sourceUrl, ...body })
             .catch(() => {});
     } catch (e) {
         // ignore
+    }
+}
+
+/**
+ * Reports a tap once the tap itself has shown on screen.
+ *
+ * fbq('track') and ttq.track() build and send their events as they are
+ * called. Inside the tap on "Add to Cart" that was about 60 ms on a
+ * phone-speed CPU before the basket could show its new count - a third of
+ * what Google allows a tap altogether. One frame later costs the shopper
+ * nothing and the platforms nothing: the event, its id and its server copy
+ * are the same.
+ *
+ * A tab that draws no frame (put away that instant) reports after 300 ms
+ * instead, and a browser with neither frames nor timers reports at once.
+ * Only for taps that stay in the shop: something sent as the page leaves for
+ * a payment gateway must go out there and then.
+ */
+function afterTap(report) {
+    let reported = false;
+    const once = () => {
+        if (!reported) {
+            reported = true;
+            report();
+        }
+    };
+
+    try {
+        afterPaint(once);
+        globalThis.setTimeout(once, 300);
+    } catch (e) {
+        once();
     }
 }
 
@@ -231,16 +270,21 @@ export default {
 
         const price = money(product.flat_discounted_price ?? product.flat_price ?? product.price);
         const eventId = newEventId();
-
-        this.track("AddToCart", {
+        const params = {
             content_ids: [id],
             content_type: "product",
             contents: [{ id, quantity, item_price: price }],
             value: money(price * quantity),
             currency: currency(),
-        }, eventId);
+        };
+        // The page that was tapped: "Buy now" is on the checkout by the time
+        // this is sent.
+        const tappedOn = window.location.href;
 
-        mirrorToServer("AddToCart", eventId, { product_id: product.id, quantity });
+        afterTap(() => {
+            this.track("AddToCart", params, eventId);
+            mirrorToServer("AddToCart", eventId, { product_id: product.id, quantity }, tappedOn);
+        });
     },
 
     /** Hearted from a card or a product page - a "wants it later" audience. */
@@ -251,15 +295,18 @@ export default {
         }
 
         const eventId = newEventId();
-
-        this.track("AddToWishlist", {
+        const params = {
             content_ids: [id],
             content_type: "product",
             value: money(product.flat_discounted_price ?? product.flat_price ?? product.price),
             currency: currency(),
-        }, eventId);
+        };
+        const tappedOn = window.location.href;
 
-        mirrorToServer("AddToWishlist", eventId, { product_id: product.id });
+        afterTap(() => {
+            this.track("AddToWishlist", params, eventId);
+            mirrorToServer("AddToWishlist", eventId, { product_id: product.id }, tappedOn);
+        });
     },
 
     /**

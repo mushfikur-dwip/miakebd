@@ -75,15 +75,57 @@ class MetaPixelTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/<noscript>\s*<img/i', $head);
     }
 
-    /** The script waits for the page, so it never slows the first paint. */
-    public function test_the_pixel_script_is_fetched_after_the_page_has_loaded(): void
+    /**
+     * The script waits for the page and then for the visitor, so it slows
+     * neither the first paint nor the page's start-up: the snippet only hands
+     * the function that inserts it to the shared helper (PixelStartTest), and
+     * starts nothing by itself.
+     */
+    public function test_the_pixel_script_is_fetched_when_the_helper_says_so(): void
+    {
+        config(['services.meta_pixel.id' => self::PIXEL_ID]);
+
+        $html = $this->get('/')->assertOk()->getContent();
+        $snippet = substr($html, strpos($html, '!function(f,b,e,v,n,t,s)'));
+        $snippet = substr($snippet, 0, strpos($snippet, '</script>'));
+
+        $this->assertStringContainsString('__pixelStart', $snippet, 'hands its loader over');
+        $this->assertStringNotContainsString("addEventListener('load'", $snippet, 'no longer starts with the load by itself');
+        $this->assertStringNotContainsString('setTimeout', $snippet);
+        $this->assertStringContainsString("fbq('track', 'PageView')", $snippet, 'queued straight away, sent when the script arrives');
+    }
+
+    /**
+     * Left to itself the pixel listens to every tap on the page, to report
+     * button clicks and page metadata nobody asked it for
+     * (SubscribedButtonClick, Microdata). Measured on a phone-speed CPU that
+     * listener was 20-80 ms of every tap, and an Add to Cart tap took 336 ms
+     * with it against 224 ms without. Meta's own switch, which it only obeys
+     * when it comes before the pixel is initialised.
+     */
+    public function test_meta_is_told_not_to_listen_to_every_tap(): void
     {
         config(['services.meta_pixel.id' => self::PIXEL_ID]);
 
         $html = $this->get('/')->assertOk()->getContent();
 
-        $this->assertStringContainsString("addEventListener('load',l)", $html);
-        $this->assertStringContainsString("fbq('track', 'PageView')", $html, 'queued straight away, sent when the script arrives');
+        $off  = strpos($html, "fbq('set', 'autoConfig', false, \"" . self::PIXEL_ID . "\");");
+        $init = strpos($html, "fbq('init'");
+
+        $this->assertNotFalse($off, 'the switch is printed');
+        $this->assertLessThan($init, $off, 'ahead of the init');
+        $this->assertSame(1, substr_count($html, 'autoConfig'));
+    }
+
+    /** META_PIXEL_AUTO_EVENTS=true in .env, for a shop that uses those events. */
+    public function test_metas_automatic_events_can_be_left_on(): void
+    {
+        config(['services.meta_pixel.id' => self::PIXEL_ID, 'services.meta_pixel.auto_events' => true]);
+
+        $html = $this->get('/')->assertOk()->getContent();
+
+        $this->assertStringNotContainsString('autoConfig', $html);
+        $this->assertSame(1, substr_count($html, "fbq('init'"));
     }
 
     private function cookie($response, string $name): ?\Symfony\Component\HttpFoundation\Cookie

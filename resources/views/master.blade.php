@@ -334,15 +334,34 @@
         <script>window.__BOOT_API__ = {!! json_encode(['locale' => 'en', 'responses' => $bootApi], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!};</script>
     @endif
 
+    {{-- ==================== PIXEL START ====================
+         When the two pixel scripts below are fetched: on the visitor's first
+         touch, key or mouse movement, or ten seconds after the page has
+         loaded - never while it is loading. A visitor from an ad
+         (?fbclid= / ?ttclid= in the address) gets them straight after the
+         load, as everyone used to: the pixel reads the click id from the
+         address of the page it starts on. PIXELS_WAIT_FOR_VISITOR=false puts
+         everyone back on that timing. The rule and the reasons are in
+         partials/pixel-start.blade.php (run as it stands by
+         tests/js/pixelStart.test.js); each snippet hands window.__pixelStart
+         the function that inserts its script. Printed only when at least one
+         of the two base codes is, and never on /rate/* (see below). --}}
+    @if ((($metaPixel['render_base'] ?? false) || ($tiktokPixel['render_base'] ?? false)) && !request()->is('rate/*'))
+        <script>window.__pixelStart = (@include('partials.pixel-start'))(window, document, {{ config('services.pixels.wait_for_visitor', true) ? 'true' : 'false' }});</script>
+    @endif
+    {{-- ==================== END PIXEL START ==================== --}}
+
     {{-- ==================== META PIXEL ====================
-         Meta's base code, with one change: fbevents.js is fetched once the
-         page has finished loading (or after 3.5s, whichever is first), not
-         while it is still drawing. `fbq` exists from this line on and queues
+         Meta's base code, with one change: fbevents.js is not fetched here
+         but when window.__pixelStart (above) says so - once the page has
+         loaded and the visitor is there - not while the page is still
+         drawing or starting up. `fbq` exists from this line on and queues
          every call - the init and PageView below included - so nothing is
          lost; the script replays the queue when it arrives. What this buys is
          that a 100 KB third-party script never competes with the product
-         photos and the app for the first paint, which is what Google's
-         real-user speed measurements (and so rankings) are taken from.
+         photos and the app for the first paint, nor with the visitor's first
+         taps, which is what Google's real-user speed measurements (and so
+         rankings) are taken from.
 
          Initialised exactly once. Customer matching is done by the
          Conversions API on the server (hashed there), not by calling
@@ -381,9 +400,15 @@
                 t=b.createElement(e);t.async=!0;
                 t.src=v;s=b.getElementsByTagName(e)[0];
                 s.parentNode.insertBefore(t,s)};
-                if(b.readyState==='complete'){l()}else{f.addEventListener('load',l);setTimeout(l,3500)}
+                (f.__pixelStart||function(g){g()})(l)
                 }(window, document,'script',
                 'https://connect.facebook.net/en_US/fbevents.js');
+                @if (!config('services.meta_pixel.auto_events'))
+                {{-- Meta's own switch for the taps it would otherwise listen
+                     to by itself (config/services.php, auto_events). It is
+                     obeyed only when it comes ahead of the init. --}}
+                fbq('set', 'autoConfig', false, "{{ $metaPixel['id'] }}");
+                @endif
                 fbq('init', "{{ $metaPixel['id'] }}");
                 @if (!blank($landingEvents['page_view'] ?? null))
                 {{-- The server reports this PageView too, for visitors who leave
@@ -406,8 +431,10 @@
 
     {{-- ==================== TIKTOK PIXEL ====================
          TikTok's base code with the same one change as Meta's above: events.js
-         is fetched once the page has loaded (or after 3.5s), not while it is
-         still drawing. `ttq` queues every call until the script arrives.
+         is fetched when window.__pixelStart says so - once the page has
+         loaded and the visitor is there - not while it is still drawing.
+         ttq.load() registers the pixel at once and `ttq` queues every call
+         until the script arrives.
 
          ttq.page() counts the landing screen only. TikTok's pixel counts the
          later screens of a single-page app by itself (it watches the URL), so
@@ -422,7 +449,7 @@
               w.TiktokAnalyticsObject=t;var ttq=w[t]=w[t]||[];ttq.methods=["page","track","identify","instances","debug","on","off","once","ready","alias","group","enableCookie","disableCookie","holdConsent","revokeConsent","grantConsent"],ttq.setAndDefer=function(t,e){t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}};for(var i=0;i<ttq.methods.length;i++)ttq.setAndDefer(ttq,ttq.methods[i]);ttq.instance=function(t){for(
               var e=ttq._i[t]||[],n=0;n<ttq.methods.length;n++)ttq.setAndDefer(e,ttq.methods[n]);return e},ttq.load=function(e,n){var r="https://analytics.tiktok.com/i18n/pixel/events.js",o=n&&n.partner;ttq._i=ttq._i||{},ttq._i[e]=[],ttq._i[e]._u=r,ttq._t=ttq._t||{},ttq._t[e]=+new Date,ttq._o=ttq._o||{},ttq._o[e]=n||{};
               var u=r+"?sdkid="+e+"&lib="+t,f=0,l=function(){if(f)return;f=1;var s=d.createElement("script");s.type="text/javascript",s.async=!0,s.src=u;var x=d.getElementsByTagName("script")[0];x.parentNode.insertBefore(s,x)};
-              if(d.readyState==='complete'){l()}else{w.addEventListener('load',l);setTimeout(l,3500)}};
+              (w.__pixelStart||function(g){g()})(l)};
               ttq.load("{{ $tiktokPixel['id'] }}");
               ttq.page();
             }(window, document, 'ttq');

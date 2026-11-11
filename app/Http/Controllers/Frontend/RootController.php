@@ -51,7 +51,12 @@ class RootController extends Controller
             // (SliderComponent::initHero): largest paint 2.60s -> 2.42s, first
             // paint +0.04s. With Swiper starting inside the render it was a
             // wash, which is why it was not done before.
-            'bootApi' => $this->heroBootApi(),
+            //
+            // And, for the sections under it, whatever the API is holding a
+            // copy of right now - read back, never built a second time (see
+            // App\Support\HomeBootApi). The first screen is then drawn in one
+            // go instead of a section per round trip.
+            'bootApi' => $this->heroBootApi() + app(\App\Support\HomeBootApi::class)->answers(),
         ]);
     }
 

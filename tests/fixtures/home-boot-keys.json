@@ -1,0 +1,13 @@
+[
+    "frontend/slider?paginate=0&order_column=id&order_type=asc&status=5&position=10&vuex=false",
+    "frontend/slider?paginate=0&order_column=id&order_type=asc&status=5&position=15&vuex=false",
+    "frontend/mobile-section",
+    "frontend/product-category?paginate=0&order_column=id&order_type=asc&status=5",
+    "frontend/promotion?paginate=0&order_column=id&order_type=asc&type=5&status=5",
+    "frontend/product-section",
+    "frontend/promotion?paginate=0&order_column=id&order_type=asc&type=10&status=5&vuex=false",
+    "frontend/product/popular-products?paginate=1&per_page=8",
+    "frontend/product/flash-sale-products?paginate=0&rand=8",
+    "frontend/product-brand?paginate=0&order_column=id&order_type=asc&status=5",
+    "frontend/benefit?paginate=0&order_column=id&order_type=asc&status=5"
+]

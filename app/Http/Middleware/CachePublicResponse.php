@@ -89,6 +89,56 @@ class CachePublicResponse
         }
     }
 
+    /**
+     * The copies held right now for anonymous GETs of these request URIs
+     * ("/api/frontend/slider?..."): [uri => the body, exactly as it was sent].
+     *
+     * For the home page, which hands the answers for its sections over with
+     * the HTML (App\Support\HomeBootApi) and must say what the API is saying
+     * at that moment - so it reads the API's own copies instead of building
+     * answers of its own, which could differ and would cost the page the
+     * queries this cache exists to save. Two reads however many URIs: the
+     * version, then every slot in one go.
+     *
+     * A browser that has not chosen a language sends no x-localization and one
+     * that has sends it, so the same answer can be filed under either: the
+     * first of $localizations with a copy wins. Never throws - a cache that is
+     * down holds nothing.
+     *
+     * @param  string[] $uris
+     * @param  string[] $localizations
+     * @return array<string, string>
+     */
+    public static function held(array $uris, array $localizations = ['']): array
+    {
+        $slots = [];
+
+        try {
+            $version = (int) Cache::get(self::VERSION_KEY, 1);
+
+            foreach ($uris as $uri) {
+                foreach ($localizations as $localization) {
+                    $slots[self::slot($version, 'GET', $uri, '', $localization)] = $uri;
+                }
+            }
+
+            $stored = $slots === [] ? [] : Cache::many(array_keys($slots));
+        } catch (\Throwable $e) {
+            return [];
+        }
+
+        $held = [];
+        foreach ($slots as $slot => $uri) {
+            $hit = $stored[$slot] ?? null;
+
+            if (!isset($held[$uri]) && is_array($hit) && is_string($hit['body'] ?? null)) {
+                $held[$uri] = $hit['body'];
+            }
+        }
+
+        return $held;
+    }
+
     private function cacheable(Request $request, bool $sameForEveryone): bool
     {
         // POST only for the listing endpoints that read with it
@@ -102,13 +152,26 @@ class CachePublicResponse
 
     private function key(Request $request): string
     {
-        $version = (int) Cache::get(self::VERSION_KEY, 1);
-
-        return 'public-api:' . $version . ':' . sha1(implode('|', [
+        return self::slot(
+            (int) Cache::get(self::VERSION_KEY, 1),
             $request->method(),
             $request->getRequestUri(),
-            $request->getContent(),
+            (string) $request->getContent(),
             (string) $request->header('x-localization', ''),
+        );
+    }
+
+    /**
+     * The one recipe for a copy's name. handle() files under it and held()
+     * looks under it, so the two can never come to disagree.
+     */
+    private static function slot(int $version, string $method, string $uri, string $content, string $localization): string
+    {
+        return 'public-api:' . $version . ':' . sha1(implode('|', [
+            $method,
+            $uri,
+            $content,
+            $localization,
             app()->getLocale(),
         ]));
     }

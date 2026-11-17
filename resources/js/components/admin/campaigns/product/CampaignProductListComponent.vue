@@ -3,7 +3,15 @@
     <div class="db-card-header border-none">
         <h3 class="db-card-title">{{ $t('menu.products') }}</h3>
         <div class="db-card-filter">
-            <CampaignProductCreateComponent :props="campaignProps" />
+            <!-- Every product with one special price box for this campaign,
+                 instead of adding them here one at a time (2026-11-16). -->
+            <router-link v-if="permissionChecker('campaigns_edit') && permissionChecker('price-sheet')"
+                :to="{ name: 'admin.priceSheet', query: { campaign: campaign } }"
+                class="db-btn h-[37px] border border-primary text-primary bg-white">
+                <i class="fa-solid fa-table-list" aria-hidden="true"></i>
+                <span>{{ $t('price_sheet.open_sheet') }}</span>
+            </router-link>
+            <CampaignProductCreateComponent :props="campaignProps" v-if="permissionChecker('campaigns_edit')" />
             <TableLimitComponent :method="list" :search="campaignProps.search" :page="paginationPage" />
         </div>
     </div>
@@ -45,8 +53,8 @@
                     </td>
                     <td class="db-table-body-td">
                         <div class="flex justify-start items-center gap-1.5">
-                            <SmIconModalEditComponent @click="edit(campaignProduct)" />
-                            <SmIconDeleteComponent @click="destroy(campaignProduct.id)" />
+                            <SmIconModalEditComponent @click="edit(campaignProduct)" v-if="permissionChecker('campaigns_edit')" />
+                            <SmIconDeleteComponent @click="destroy(campaignProduct.id)" v-if="permissionChecker('campaigns_edit')" />
                         </div>
                     </td>
                 </tr>
@@ -142,6 +150,9 @@ export default {
         },
     },
     methods: {
+        permissionChecker: function (e) {
+            return appService.permissionChecker(e);
+        },
         statusClass: function (status) {
             return appService.statusClass(status);
         },

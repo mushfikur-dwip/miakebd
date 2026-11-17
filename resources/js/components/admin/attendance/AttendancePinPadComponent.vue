@@ -9,12 +9,14 @@
             </div>
 
             <div class="p-4">
-                <!-- Read-only on purpose: the numbers come from the keys below,
-                     so the phone's own keyboard never covers them. type=password
-                     keeps the digits off the screen of a shared till. -->
-                <input :value="pin" type="password" inputmode="numeric" readonly autocomplete="off"
-                    class="db-field-control text-center text-2xl tracking-[0.5em] tabular-nums"
-                    :aria-label="tr('pin_entered', { n: pin.length })" />
+                <!-- Dots in a plain box, not an input: the numbers come from
+                     the keys below (or a till's own keyboard), so the phone's
+                     keyboard never covers them, and with no password field on
+                     the page the browser never offers to remember a PIN. -->
+                <div class="attendance-pin-dots db-field-control flex items-center justify-center text-2xl tracking-[0.5em] select-none"
+                    role="status" :aria-label="tr('pin_entered', { n: pin.length })">
+                    {{ masked }}
+                </div>
                 <p class="mt-2 text-center text-xs text-gray-500">{{ tr('pin_digits') }}</p>
 
                 <p v-if="message" class="mt-3 rounded-md bg-red-50 text-red-700 p-2 text-sm text-center" role="alert">{{ message }}</p>
@@ -38,8 +40,6 @@
                     </button>
                 </div>
 
-                <p v-if="triesNote" class="mt-3 text-center text-sm text-amber-700">{{ triesNote }}</p>
-
                 <div class="mt-4 grid grid-cols-2 gap-2">
                     <button type="button" class="db-btn py-3 justify-center bg-gray-100" :disabled="busy" @click="$emit('close')">
                         {{ tr('cancel') }}
@@ -56,11 +56,12 @@
 
 <script>
 import { tr } from "./attendanceText";
+import { digitsOnly, PIN_MIN, PIN_MAX } from "./attendancePin";
 
 // The server takes 4 to 8 digits. A ninth is dropped here rather than sent and
 // refused, which would cost the employee a try.
-const MIN = 4;
-const MAX = 8;
+const MIN = PIN_MIN;
+const MAX = PIN_MAX;
 
 /**
  * The PIN pad for one employee: big touch keys, the digits masked.
@@ -68,6 +69,9 @@ const MAX = 8;
  * The PIN only lives in this component's `pin` while it is being typed, and
  * the component is thrown away as soon as the pad closes. It is handed up to
  * the board with `submit`, which posts it in the request body.
+ *
+ * A till has a real keyboard, so the number keys, Backspace, Enter and Escape
+ * work as well as the buttons do.
  */
 export default {
     name: "AttendancePinPadComponent",
@@ -75,8 +79,8 @@ export default {
         employee: { type: Object, required: true },
         maxTries: { type: Number, default: 2 },
         busy: { type: Boolean, default: false },
+        // What the last try came back with ("Wrong PIN. 1 try left.").
         message: { type: String, default: "" },
-        triesLeft: { type: Number, default: null },
     },
     emits: ["submit", "close"],
     data() {
@@ -91,16 +95,42 @@ export default {
         ready: function () {
             return this.pin.length >= MIN;
         },
-        triesNote: function () {
-            if (this.triesLeft === null || this.triesLeft === undefined) {
-                return "";
-            }
-
-            return Number(this.triesLeft) === 1 ? tr("tries_left_one") : tr("tries_left", { n: this.triesLeft });
-        },
+    },
+    mounted() {
+        window.addEventListener("keydown", this.key);
+    },
+    beforeUnmount() {
+        window.removeEventListener("keydown", this.key);
+        this.pin = "";
     },
     methods: {
         tr: tr,
+        /** One key of a real keyboard, doing what the button for it does. */
+        key: function (event) {
+            if (!event || this.busy || event.ctrlKey || event.metaKey || event.altKey) {
+                return;
+            }
+
+            const name = String(event.key || "");
+            const digit = name.length === 1 ? digitsOnly(name, 1) : "";
+
+            if (digit) {
+                this.press(digit);
+            } else if (name === "Backspace") {
+                this.back();
+            } else if (name === "Enter") {
+                this.submit();
+            } else if (name === "Escape") {
+                this.$emit("close");
+            } else {
+                return;
+            }
+
+            // Enter on a focused pad button would otherwise press that button too.
+            if (typeof event.preventDefault === "function") {
+                event.preventDefault();
+            }
+        },
         press: function (digit) {
             if (this.pin.length < MAX) {
                 this.pin = this.pin + digit;
@@ -126,6 +156,11 @@ export default {
 </script>
 
 <style scoped>
+.attendance-pin-dots {
+    /* Keeps its height while empty, so the keys below never jump. */
+    min-height: 3rem;
+}
+
 .pad-key {
     /* Big enough for a thumb on a phone and a finger on a till. */
     min-height: 56px;

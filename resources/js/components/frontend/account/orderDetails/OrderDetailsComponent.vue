@@ -268,6 +268,14 @@
             {{ $t('button.return_request') }}</router-link>
     </div>
 
+    <!-- Reaching the shop from the order page: a question about an order that
+         has already been placed had no route from here at all, so it went to
+         the Facebook page. The same panel as the product page and every
+         checkout step. -->
+    <div class="mt-8 mobile:mb-20">
+        <OrderHelpComponent />
+    </div>
+
     <OrderSuccessComponent :open="justOrdered && successReady" :order="successOrder" :name="customerName"
         @close="reset" />
 </template>
@@ -286,6 +294,7 @@ import OrderReceiptComponent from "./OrderReceiptComponent";
 import GuestClaimComponent from "./GuestClaimComponent.vue";
 import OrderSuccessComponent from "./OrderSuccessComponent.vue";
 import RateProductComponent from "../../components/RateProductComponent.vue";
+import OrderHelpComponent from "../../components/OrderHelpComponent.vue";
 import orderBridge from "../../../../services/orderBridge";
 import orderTypeEnum from "../../../../enums/modules/orderTypeEnum";
 import askEnum from "../../../../enums/modules/askEnum";
@@ -293,7 +302,7 @@ import phoneService from "../../../../services/phoneService";
 
 export default {
     name: "OrderDetailsComponent",
-    components: { LoadingComponent, OrderReceiptComponent, GuestClaimComponent, OrderSuccessComponent, RateProductComponent },
+    components: { LoadingComponent, OrderReceiptComponent, GuestClaimComponent, OrderSuccessComponent, RateProductComponent, OrderHelpComponent },
     setup() {
         const route = useRoute();
         return { route: route };

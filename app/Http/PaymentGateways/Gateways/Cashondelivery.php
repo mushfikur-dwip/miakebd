@@ -13,10 +13,10 @@ use App\Models\PaymentGateway;
 use App\Services\PaymentService;
 use App\Services\PaymentAbstract;
 use App\Services\StockGuard;
+use App\Support\PaymentErrorMessage;
 use App\Support\OnlinePacking;
 use App\Support\StorefrontOrderGuard;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use Dipokhalder\Settings\Facades\Settings;
 use App\Models\CapturePaymentNotification;
 
@@ -55,10 +55,9 @@ class Cashondelivery extends PaymentAbstract
                 return redirect()->route('payment.index', ['order' => $order, 'paymentGateway' => 'cashondelivery'])->with('error', trans('all.message.something_wrong'));
             }
         } catch (Exception $e) {
-            Log::info($e->getMessage());
             return redirect()->route('payment.index', ['order' => $order, 'paymentGateway' => 'cashondelivery'])->with(
                 'error',
-                $e->getMessage()
+                PaymentErrorMessage::of($e, $order, 'cashondelivery')
             );
         }
     }
@@ -76,7 +75,11 @@ class Cashondelivery extends PaymentAbstract
     {
         try {
             DB::transaction(function () use ($order, $request) {
-                if (!$request->token) {
+                // Only a token this gateway issued: payment() stores a number.
+                // The table is shared with SSLCommerz, whose row holds the
+                // tran_id the customer can read in their own browser - an
+                // abandoned SSLCommerz payment must not confirm the order here.
+                if (!is_scalar($request->token) || !ctype_digit((string) $request->token)) {
                     return;
                 }
 
@@ -126,11 +129,13 @@ class Cashondelivery extends PaymentAbstract
             }
             return redirect()->route('payment.fail', ['order' => $order, 'paymentGateway' => 'cashondelivery'])->with('error', trans('all.message.something_wrong'));
         } catch (Exception $e) {
-            Log::info($e->getMessage());
             // No DB::rollBack() here: the transaction above has already rolled
             // itself back, and a second rollBack reaches past it to whatever
             // transaction wraps this request.
-            return redirect()->route('payment.fail', ['order' => $order, 'paymentGateway' => 'cashondelivery'])->with('error', $e->getMessage());
+            return redirect()->route('payment.fail', ['order' => $order, 'paymentGateway' => 'cashondelivery'])->with(
+                'error',
+                PaymentErrorMessage::of($e, $order, 'cashondelivery')
+            );
         }
     }
 

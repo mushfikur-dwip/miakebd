@@ -3,6 +3,7 @@ const CompanyComponent = () =>  import("../../components/admin/settings/Company/
 const SiteComponent = () =>  import("../../components/admin/settings/Site/SiteComponent");
 const MailComponent = () =>  import("../../components/admin/settings/Mail/MailComponent");
 const TelegramComponent = () =>  import("../../components/admin/settings/Telegram/TelegramComponent");
+const SteadfastComponent = () =>  import("../../components/admin/settings/Steadfast/SteadfastComponent");
 const OtpComponent = () =>  import("../../components/admin/settings/Otp/OtpComponent");
 const NotificationComponent = () =>  import("../../components/admin/settings/Notification/NotificationComponent");
 const SocialMediaComponent = () =>  import("../../components/admin/settings/SocialMedia/SocialMediaComponent");
@@ -119,6 +120,17 @@ export default [
                     auth: true,
                     permissionUrl: "settings",
                     breadcrumb: "telegram",
+                },
+            },
+            {
+                path: "steadfast",
+                component: SteadfastComponent,
+                name: "admin.settings.steadfast",
+                meta: {
+                    isFrontend: false,
+                    auth: true,
+                    permissionUrl: "settings",
+                    breadcrumb: "steadfast",
                 },
             },
             {

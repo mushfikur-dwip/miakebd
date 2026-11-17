@@ -2,7 +2,11 @@
     <!-- Shop notice, written and toggled from Settings → Site. Rendered above
          everything so it is read before any payment decision. -->
     <div v-if="checkoutNotice" class="checkout-notice col-12">
-        <i class="lab lab-line-info flex-shrink-0" aria-hidden="true"></i>
+        <!-- Inline, because lab-line-info has no glyph in iconly.css: the shop's
+             policy statement opened with an empty box right before payment. -->
+        <svg class="flex-shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 15h-2v-6h2v6Zm0-8h-2V7h2v2Z" />
+        </svg>
         <p>{{ checkoutNotice }}</p>
     </div>
 
@@ -99,7 +103,10 @@
             <div class="co-sticky">
                 <SummeryComponent>
                     <template #promo>
-                        <ExtraComponent v-if="!guestMode" />
+                        <!-- Also while the guest form is on screen: the panel
+                             holds the code and says it applies once the
+                             account exists. -->
+                        <ExtraComponent />
                     </template>
 
                     <template #action>
@@ -141,6 +148,7 @@ import appService from "../../../../services/appService";
 import statusEnum from "../../../../enums/modules/statusEnum";
 import activityEnum from "../../../../enums/modules/activityEnum";
 import pixelService from "../../../../services/pixelService";
+import { thanasOf } from "../../../../data/bdThanas";
 
 
 export default {
@@ -325,6 +333,24 @@ export default {
                     }
                     return;
                 }
+
+                // The courier sorts parcels by thana. An address saved before
+                // the thana box existed has none: its form is opened to add it.
+                const shipping = this.getShippingAddress;
+                const thanas = thanasOf(shipping.state);
+                if (thanas.length > 0 && !thanas.includes(shipping.city)) {
+                    alertService.error(this.$t("message.thana_missing"));
+
+                    const card = document.querySelector('.co-address');
+                    if (card) {
+                        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        const edit = card.querySelector('.address-action');
+                        if (edit) {
+                            edit.click();
+                        }
+                    }
+                    return;
+                }
             } else if (Object.keys(this.modelOutlet || {}).length === 0) {
                 // Pick-up without an outlet reaches the order endpoint as
                 // outlet_id 0, which it rejects — catch it here instead.
@@ -354,9 +380,8 @@ export default {
     color: #1B5E43;
 }
 
-.checkout-notice i {
-    font-size: 16px;
-    line-height: 1.5;
+.checkout-notice svg {
+    margin-top: 2px;
 }
 
 .checkout-notice p {

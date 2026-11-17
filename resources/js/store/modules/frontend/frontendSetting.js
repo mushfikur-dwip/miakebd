@@ -8,8 +8,21 @@ import appService from "../../../services/appService";
  */
 let inFlight = null;
 
-/** The server-rendered settings are good for the first dispatch only. */
-let bootUsed = false;
+/**
+ * The server-rendered settings answer every plain dispatch made while the
+ * page is starting: the layout asks for the settings four or five times as it
+ * mounts (DefaultComponent, the nav bar, the mobile account menu...), and
+ * when only the first was answered from the page the others went to the
+ * network - on PageSpeed at 2.8 s - with the language requests waiting on
+ * them. A plain dispatch long after the start (the admin saving the site
+ * settings) fetches again. Counted from the first use, on performance.now().
+ */
+const BOOT_WINDOW_MS = 10000;
+let bootFirstUsedAt = null;
+
+function now() {
+    return typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
+}
 
 export const frontendSetting = {
     namespaced: true,
@@ -38,13 +51,16 @@ export const frontendSetting = {
 
             // The page carries the settings (see master.blade.php), so the
             // first visit does not wait for a round trip before the header,
-            // logo and prices can be drawn. Used once, for the plain dispatch:
-            // an explicit one (language switch, admin save) still refetches.
-            if (!payload && !bootUsed) {
-                bootUsed = true;
+            // logo and prices can be drawn. Used for every plain dispatch while
+            // the page starts (BOOT_WINDOW_MS); an explicit one (language
+            // switch) or a much later one (admin save) still refetches.
+            if (!payload && (bootFirstUsedAt === null || now() - bootFirstUsedAt < BOOT_WINDOW_MS)) {
                 const boot = typeof window !== "undefined" ? window.__BOOT_SETTING__ : null;
 
                 if (boot && Object.keys(boot).length > 0) {
+                    if (bootFirstUsedAt === null) {
+                        bootFirstUsedAt = now();
+                    }
                     context.commit("lists", boot);
 
                     // Same shape the callers read (res.data.data).

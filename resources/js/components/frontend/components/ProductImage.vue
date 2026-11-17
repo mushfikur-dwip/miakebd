@@ -87,11 +87,26 @@ export default {
 
 <style scoped>
 /* A soft sweep while the photo is on its way, then the photo fades in over it.
-   Opacity and a background-position animation only: no layout, and the box
-   already has its final size from aspect-ratio, so nothing shifts. */
+   The sweep is a pseudo-element the compositor can move: it used to animate
+   `background-position`, which the browser has to paint again every frame, on
+   each of the dozen or so cards a listing shows at once (2026-11-12). The box
+   already has its final size from aspect-ratio, so nothing shifts, and
+   `overflow: hidden` on it clips the sweep.
+   Wider than the box and travelling less than its own width, so the box is
+   covered edge to edge the whole time. ::before is the box's first child, so
+   the photo - a later child - fades in on top of it. */
 .pi-waiting {
+    background-color: rgb(var(--cream-deep));
+}
+
+.pi-waiting::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -100%;
+    width: 300%;
     background: linear-gradient(100deg, rgb(var(--cream-deep)) 30%, rgb(var(--cream)) 50%, rgb(var(--cream-deep)) 70%);
-    background-size: 220% 100%;
     animation: pi-shimmer 1.3s ease-in-out infinite;
 }
 
@@ -105,12 +120,12 @@ export default {
 }
 
 @keyframes pi-shimmer {
-    from { background-position: 120% 0; }
-    to { background-position: -120% 0; }
+    from { transform: translateX(33%); }
+    to { transform: translateX(-33%); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .pi-waiting {
+    .pi-waiting::before {
         animation: none;
     }
 

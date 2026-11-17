@@ -4,12 +4,29 @@
             <ul v-if="carts.length > 0" class="p-4 mb-11 rounded-2xl shadow-card">
                 <li v-for="(cart, index) in carts"
                     class="flex items-start gap-3 pb-4 mb-4 border-b last:mb-0 last:pb-0 last:border-none border-gray-100">
-                    <img :src="cart.image" alt="products" class="w-28 rounded-lg flex-shrink-0" />
+                    <!-- Back to the product to re-check a shade or the
+                         ingredients. Lines persisted before the slug was kept
+                         carry none and stay plain. -->
+                    <router-link v-if="cart.slug" :to="{ name: 'frontend.product.details', params: { slug: cart.slug } }"
+                                 class="flex-shrink-0">
+                        <img :src="cart.image" alt="products" class="w-28 rounded-lg" />
+                    </router-link>
+                    <img v-else :src="cart.image" alt="products" class="w-28 rounded-lg flex-shrink-0" />
 
                     <div class="relative w-full overflow-hidden">
                         <h4 class="font-semibold capitalize whitespace-nowrap overflow-hidden text-ellipsis mb-1">
-                            {{ cart.name }}
+                            <router-link v-if="cart.slug" :to="{ name: 'frontend.product.details', params: { slug: cart.slug } }">
+                                {{ cart.name }}
+                            </router-link>
+                            <template v-else>{{ cart.name }}</template>
                         </h4>
+                        <!-- Re-read from the shop when this step opened
+                             (frontendCart/sync): this line cannot be bought
+                             now, and the order would be refused with it in. -->
+                        <span v-if="cart.unavailable"
+                              class="inline-block mb-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FFF4F4] text-[#E93C3C]">
+                            {{ $t('label.stock_out') }}
+                        </span>
                         <!-- The same product can legitimately appear twice at
                              two prices: once from a campaign page, once from
                              the normal listing. Without this the two rows look
@@ -31,16 +48,21 @@
                         </div>
 
                         <div class="flex items-start justify-between gap-3">
-                            <div class="flex items-center gap-1 w-28 p-1 rounded-full bg-cream">
+                            <!-- The box pops once when the number really
+                                 changes and the buttons press under the thumb:
+                                 a hover colour was the only feedback here,
+                                 which is none at all on a phone. -->
+                            <div class="flex items-center gap-1 w-28 p-1 rounded-full bg-cream"
+                                 :class="bumped === index ? 'qty-pop' : ''">
                                 <button @click.prevent="quantityDecrement(index, cart)" type="button"
                                         :class="cart.quantity === 1 ? 'cursor-not-allowed': ''"
-                                        aria-label="-" class="lab-fill-circle-minus w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-full text-lg leading-none transition-all duration-300 hover:text-primary"></button>
+                                        aria-label="-" class="lab-fill-circle-minus w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-full text-lg leading-none transition-transform duration-press ease-out-soft hover:text-primary active:scale-90"></button>
                                 <input v-on:keypress="onlyNumber($event)" v-on:keyup="quantityUp(index, cart, $event)" v-on:blur="quantityUp(index, cart, $event)"
                                        type="number" min="1" step="1" :value="cart.quantity" :aria-label="$t('label.quantity')"
                                        class="text-center w-full min-w-0 h-8 text-sm font-medium bg-transparent">
                                 <button :class="quantityAtLimit(cart) ? 'cursor-not-allowed': ''"
                                         @click.prevent="quantityIncrement(index, cart)" type="button"
-                                        aria-label="+" class="lab-fill-circle-plus w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-full text-lg leading-none transition-all duration-300 hover:text-primary"></button>
+                                        aria-label="+" class="lab-fill-circle-plus w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-full text-lg leading-none transition-transform duration-press ease-out-soft hover:text-primary active:scale-90"></button>
                             </div>
                             <button @click.prevent="removeProduct(index)"
                                     class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FFF4F4] text-[#E93C3C] transition-all duration-300 hover:bg-[#E93C3C] hover:text-white">
@@ -52,7 +74,10 @@
                 </li>
             </ul>
 
-            <div class="text-right">
+            <!-- No way into checkout while the cart is empty: it used to mint a
+                 guest account and an address and end at Confirm Order with an
+                 untranslated developer message. -->
+            <div v-if="carts.length > 0" class="text-right">
                 <router-link :to="{name : 'frontend.checkout.checkout'}" class="max-lg:hidden field-button w-fit font-semibold tracking-wide normal-case">{{ $t('button.process_to_checkout') }}</router-link>
             </div>
         </div>
@@ -63,11 +88,15 @@
                      step, so the summary shows totals only. -->
                 <SummeryComponent :items="false">
                     <template #promo>
-                        <ExtraComponent v-if="authStatus" />
+                        <!-- Everyone, session or not: the ads promise a code
+                             and there was nowhere to type it before payment.
+                             The panel itself holds a visitor's code and says
+                             it applies after the one-click account. -->
+                        <ExtraComponent />
                     </template>
 
                     <template #action>
-                        <router-link :to="{ name : 'frontend.checkout.checkout' }"
+                        <router-link v-if="carts.length > 0" :to="{ name : 'frontend.checkout.checkout' }"
                                      class="co-place max-lg:hidden mt-4">
                             {{ $t('button.process_to_checkout') }}
                         </router-link>
@@ -77,7 +106,7 @@
         </div>
     </div>
 
-    <div class="co-bar">
+    <div v-if="carts.length > 0" class="co-bar">
         <div class="co-bar-total">
             <span>{{ $t('label.total') }}</span>
             <b>{{ money(total) }}</b>
@@ -98,6 +127,13 @@ import { normalizeQuantity, quantityAtLimit } from "../../components/quantityCon
 export default {
     name: "CartListComponent",
     components: {SummeryComponent, ExtraComponent},
+    data() {
+        return {
+            // Which row's stepper is popping, by index.
+            bumped: null,
+            bumpTimer: null,
+        }
+    },
     computed: {
         setting: function () {
             return this.$store.getters['frontendSetting/lists'];
@@ -111,6 +147,15 @@ export default {
         total: function () {
             return this.$store.getters['frontendCart/total'];
         }
+    },
+    // The cart is kept in localStorage, so these lines can be days old. Read
+    // them back from the shop before the shopper walks into checkout with a
+    // price the server will refuse.
+    mounted() {
+        this.$store.dispatch('frontendCart/sync').then().catch();
+    },
+    beforeUnmount() {
+        clearTimeout(this.bumpTimer);
     },
     methods: {
         quantityAtLimit,
@@ -146,12 +191,28 @@ export default {
             if (Number(product.maximum_purchase_quantity) > 0 && Number(product.quantity) >= Number(product.maximum_purchase_quantity)) {
                 alertService.error(this.$t('message.purchase_limit_exceeded'));
             }
-            const quantity = normalizeQuantity(normalizeQuantity(product.quantity) + 1, product);
-            this.$store.dispatch('frontendCart/quantity', {id: id, status: quantity}).then().catch();
+            this.stepQuantity(id, product, normalizeQuantity(normalizeQuantity(product.quantity) + 1, product));
         },
         quantityDecrement: function (id, product) {
-            const quantity = normalizeQuantity(normalizeQuantity(product.quantity) - 1, product);
+            this.stepQuantity(id, product, normalizeQuantity(normalizeQuantity(product.quantity) - 1, product));
+        },
+        /**
+         * Saves the row's new quantity and pops its stepper once if the number
+         * really moved - at the shelf's limit it stays put, so nothing pops.
+         */
+        stepQuantity: function (id, product, quantity) {
+            const moved = quantity !== Number(product.quantity);
             this.$store.dispatch('frontendCart/quantity', {id: id, status: quantity}).then().catch();
+            if (moved) {
+                this.popQuantity(id);
+            }
+        },
+        popQuantity: function (id) {
+            clearTimeout(this.bumpTimer);
+            this.bumped = id;
+            this.bumpTimer = setTimeout(() => {
+                this.bumped = null;
+            }, 220);
         },
         removeProduct: function (id) {
             this.$store.dispatch('frontendCart/remove', {id: id}).then().catch();

@@ -19,7 +19,9 @@ use Illuminate\Support\Facades\Event;
 use App\Libraries\AppLibrary;
 use App\Models\NotificationAlert;
 use App\Models\Order;
+use App\Models\PosReceiptLink;
 use App\Models\User;
+use Dipokhalder\Settings\Facades\Settings;
 use App\Services\PosOrderSmsNotificationBuilder;
 use App\Services\SmsManagerService;
 use App\Services\SmsService;
@@ -84,6 +86,8 @@ class PosOrderSmsTest extends TestCase
         $this->mock(SmsManagerService::class, function (MockInterface $mock) use ($expectations) {
             $mock->shouldReceive('gateway')->with('bulksmsbd')->andReturnSelf();
             $mock->shouldReceive('status')->andReturn(true);
+            // The SMS company took the message, unless a test says it did not.
+            $mock->shouldReceive('lastRefusal')->andReturn(null)->byDefault();
             $expectations($mock);
         });
     }
@@ -105,11 +109,263 @@ class PosOrderSmsTest extends TestCase
             $mock->shouldReceive('send')->once()->with(
                 '+880',
                 '1712345678',
-                'Dear Rahim, order #' . $order->order_serial_no . ', total Tk ' . AppLibrary::flatAmountFormat(1250) . '.'
+                'Dear Rahim, order #' . $order->order_serial_no . ', total Tk 1250.'
             );
         });
 
         app(PosOrderSmsNotificationBuilder::class)->send($order->id);
+    }
+
+    // ---- the receipt message: "Thanks for shopping at ... Details: <link>" ----
+
+    private const RECEIPT_MESSAGE = 'Thanks for shopping at {shop} at {time} on {date}. Invoice: {order}, TK.{total}, Details: {link}';
+
+    /** Switches the message on with the wording it ships with, untouched. */
+    private function switchOnAsShipped(): void
+    {
+        NotificationAlert::where('language', PosOrderSmsNotificationBuilder::ALERT)->update(['sms' => SwitchBox::ON]);
+    }
+
+    private function branch(string $name): Outlet
+    {
+        return Outlet::create([
+            'name' => $name, 'email' => 'branch' . ++$this->sequence . '@example.test', 'phone' => '01700000000',
+            'city' => 'Rangpur', 'state' => 'Rangpur', 'zip_code' => '5400', 'address' => 'Rangpur', 'status' => Status::ACTIVE,
+        ]);
+    }
+
+    /** A till sale rung up at a branch at a known minute. */
+    private function tillSale(User $customer, ?Outlet $outlet, float $total, string $at = '2026-09-19 19:47:00'): Order
+    {
+        return Order::forceCreate([
+            'order_serial_no' => '190926' . (63757 + ++$this->sequence),
+            'user_id'         => $customer->id,
+            'outlet_id'       => $outlet?->id,
+            'subtotal'        => $total,
+            'total'           => $total,
+            'order_type'      => OrderType::POS,
+            'source'          => Source::POS,
+            'order_datetime'  => $at,
+            'status'          => OrderStatus::CONFIRMED,
+            'active'          => Ask::YES,
+        ]);
+    }
+
+    /** Sends the sale's SMS through a stand-in gateway and hands back its text. */
+    private function sentText(Order $order): string
+    {
+        $text = null;
+        $this->gateway(function (MockInterface $mock) use (&$text) {
+            $mock->shouldReceive('send')->once()->with('+880', '1712345678', \Mockery::capture($text));
+        });
+
+        app(PosOrderSmsNotificationBuilder::class)->send($order->id);
+
+        return (string) $text;
+    }
+
+    public function test_the_message_ships_worded_like_a_shop_receipt_ending_in_the_link(): void
+    {
+        $alert = NotificationAlert::where('language', PosOrderSmsNotificationBuilder::ALERT)->first();
+
+        $this->assertSame(self::RECEIPT_MESSAGE, $alert->sms_message);
+    }
+
+    public function test_the_customer_is_thanked_by_shop_and_branch_with_the_invoice_the_amount_and_a_private_link(): void
+    {
+        Settings::group('company')->set(['company_name' => 'Suglow']);
+        $this->switchOnAsShipped();
+        $order = $this->tillSale($this->customer(), $this->branch('RAMC'), 773);
+
+        $text = $this->sentText($order);
+
+        $this->assertMatchesRegularExpression(
+            '#^Thanks for shopping at Suglow RAMC at 07:47PM on 19-09-2026[.] Invoice: ' . $order->order_serial_no
+                . ', TK[.]773, Details: https://suglow[.]com/r/[2-9A-Za-z]{16}$#',
+            $text
+        );
+    }
+
+    public function test_the_link_in_the_message_opens_that_sales_receipt(): void
+    {
+        $this->switchOnAsShipped();
+        $order = $this->tillSale($this->customer(), $this->branch('RAMC'), 773);
+
+        $text = $this->sentText($order);
+        $path = (string) parse_url(substr($text, strpos($text, 'https://')), PHP_URL_PATH);
+
+        $this->get($path)->assertOk()->assertSee('#' . $order->order_serial_no);
+    }
+
+    public function test_the_message_fits_in_a_single_plain_sms(): void
+    {
+        Settings::group('company')->set(['company_name' => 'Suglow']);
+        $this->switchOnAsShipped();
+        // A long branch name, a five-figure total and a twelve-digit invoice.
+        $order = $this->tillSale($this->customer(), $this->branch('Prime Medical Gate'), 12450);
+        $order->forceFill(['order_serial_no' => '190926123456'])->save();
+
+        $text = $this->sentText($order);
+
+        $this->assertLessThanOrEqual(160, strlen($text), $text);
+        // Plain GSM letters only: one character outside them makes the whole
+        // SMS Unicode, 70 characters a part, and three times the cost.
+        $this->assertMatchesRegularExpression('/^[\x20-\x7E]+$/', $text);
+    }
+
+    public function test_a_branch_name_too_long_for_one_sms_is_left_out_rather_than_paying_for_two(): void
+    {
+        Settings::group('company')->set(['company_name' => 'Suglow']);
+        $this->switchOnAsShipped();
+
+        $long = $this->tillSale($this->customer(), $this->branch('Prime Medical College Gate, Badarganj Road'), 12450);
+        $long->forceFill(['order_serial_no' => '190926123456'])->save();
+        $text = $this->sentText($long);
+
+        $this->assertLessThanOrEqual(160, strlen($text), $text);
+        $this->assertStringStartsWith('Thanks for shopping at Suglow at 07:47PM on 19-09-2026. Invoice: 190926123456, TK.12450, Details: https://', $text);
+
+        // A name that does fit is said in full.
+        $fits = $this->sentText($this->tillSale($this->customer(), $this->branch('Prime Medical College Gate'), 773));
+        $this->assertStringStartsWith('Thanks for shopping at Suglow Prime Medical College Gate at 07:47PM', $fits);
+        $this->assertLessThanOrEqual(160, strlen($fits), $fits);
+    }
+
+    public function test_a_whole_amount_drops_its_decimals_and_any_other_keeps_them(): void
+    {
+        $this->switchAlert(SwitchBox::ON);
+
+        $whole = $this->sentText($this->tillSale($this->customer(), null, 773));
+        $this->assertStringContainsString('total Tk 773.', $whole);
+        $this->assertStringNotContainsString('773.00', $whole);
+
+        $paisa = $this->sentText($this->tillSale($this->customer(), null, 773.5));
+        $this->assertStringContainsString('total Tk 773.50.', $paisa);
+    }
+
+    public function test_a_branch_named_after_the_shop_is_not_said_twice_and_no_branch_is_just_the_shop(): void
+    {
+        Settings::group('company')->set(['company_name' => 'Suglow']);
+        $this->switchOnAsShipped();
+
+        $named = $this->sentText($this->tillSale($this->customer(), $this->branch('Suglow RAMC'), 500));
+        $this->assertStringStartsWith('Thanks for shopping at Suglow RAMC at 07:47PM', $named);
+
+        $none = $this->sentText($this->tillSale($this->customer(), null, 500));
+        $this->assertStringStartsWith('Thanks for shopping at Suglow at 07:47PM', $none);
+    }
+
+    public function test_the_history_records_when_the_link_went_and_to_which_number(): void
+    {
+        $this->travelTo('2026-09-19 19:47:05');
+        $this->switchOnAsShipped();
+        $order = $this->tillSale($this->customer(), $this->branch('RAMC'), 773);
+
+        $this->sentText($order);
+
+        $link = PosReceiptLink::where('order_id', $order->id)->firstOrFail();
+        $this->assertSame('2026-09-19 19:47:05', $link->sent_at->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-09-22 19:47:05', $link->expires_at->format('Y-m-d H:i:s'));
+        $this->assertSame('+8801712345678', $link->phone);
+        $this->assertSame(PosReceiptLink::OPEN, $link->state());
+        $this->assertSame(1, PosReceiptLink::count(), 'one sale, one message, one link');
+    }
+
+    public function test_a_message_that_does_not_use_the_link_makes_none(): void
+    {
+        $this->switchAlert(SwitchBox::ON);
+
+        $this->sentText($this->tillSale($this->customer(), $this->branch('RAMC'), 773));
+
+        $this->assertSame(0, PosReceiptLink::count());
+    }
+
+    public function test_a_link_whose_sms_could_not_be_sent_is_destroyed_at_once(): void
+    {
+        $this->switchOnAsShipped();
+        $order = $this->tillSale($this->customer(), $this->branch('RAMC'), 773);
+
+        $text = null;
+        $this->gateway(function (MockInterface $mock) use (&$text) {
+            $mock->shouldReceive('send')->once()->andReturnUsing(function ($code, $phone, $message) use (&$text) {
+                $text = $message;
+                throw new \RuntimeException('The SMS gateway did not answer.');
+            });
+        });
+
+        try {
+            app(PosOrderSmsNotificationBuilder::class)->send($order->id);
+            $this->fail('The gateway failure was swallowed: the listener is what logs it.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('The SMS gateway did not answer.', $exception->getMessage());
+        }
+
+        // Nobody received this address, so it must not stay open for three days.
+        $link = PosReceiptLink::where('order_id', $order->id)->firstOrFail();
+        $this->assertNull($link->token_hash);
+        $this->assertNull($link->sent_at);
+        $this->assertNotNull($link->destroyed_at);
+        $this->assertSame(PosReceiptLink::FAILED, $link->state());
+
+        $path = (string) parse_url(substr((string) $text, strpos((string) $text, 'https://')), PHP_URL_PATH);
+        $this->get($path)->assertNotFound();
+    }
+
+    public function test_an_sms_the_sms_company_refused_is_flagged_with_its_answer_and_the_link_destroyed(): void
+    {
+        $this->switchOnAsShipped();
+        $order = $this->tillSale($this->customer(), $this->branch('RAMC'), 773);
+
+        // The request went through, and the answer was no: the account is out
+        // of balance. Nothing throws - the SMS company answers HTTP 200.
+        $text = null;
+        $this->gateway(function (MockInterface $mock) use (&$text) {
+            $mock->shouldReceive('send')->once()->with('+880', '1712345678', \Mockery::capture($text));
+            $mock->shouldReceive('lastRefusal')->andReturn('1007: Balance Insufficient');
+        });
+
+        app(PosOrderSmsNotificationBuilder::class)->send($order->id);
+
+        $link = PosReceiptLink::where('order_id', $order->id)->firstOrFail();
+        $this->assertSame(PosReceiptLink::FAILED, $link->state());
+        $this->assertSame('1007: Balance Insufficient', $link->failure);
+        $this->assertNull($link->sent_at, 'it must not read as sent');
+        $this->assertNull($link->token_hash, 'nobody received this address');
+        $this->assertNotNull($link->destroyed_at);
+
+        $path = (string) parse_url(substr((string) $text, strpos((string) $text, 'https://')), PHP_URL_PATH);
+        $this->get($path)->assertNotFound();
+    }
+
+    public function test_an_sms_that_was_taken_carries_no_failure(): void
+    {
+        $this->switchOnAsShipped();
+        $order = $this->tillSale($this->customer(), $this->branch('RAMC'), 773);
+
+        $this->sentText($order);
+
+        $link = PosReceiptLink::where('order_id', $order->id)->firstOrFail();
+        $this->assertNull($link->failure);
+        $this->assertSame(PosReceiptLink::OPEN, $link->state());
+    }
+
+    public function test_the_update_replaces_the_old_wording_once_and_leaves_the_switch_alone(): void
+    {
+        $migration = require database_path('migrations/2026_11_14_000002_use_receipt_link_in_pos_order_message.php');
+        $alert     = fn () => NotificationAlert::where('language', PosOrderSmsNotificationBuilder::ALERT)->first();
+
+        // A shop that had switched it on with the wording of the first release.
+        $alert()->update(['sms' => SwitchBox::ON, 'sms_message' => 'Dear {name}, thank you for shopping with us. Order #{order}, total Tk {total}.']);
+        $migration->up();
+
+        $this->assertSame(self::RECEIPT_MESSAGE, $alert()->sms_message);
+        $this->assertSame((int) SwitchBox::ON, (int) $alert()->sms, 'whether it is sent stays the shop\'s own choice');
+
+        // Wording the shop has since written around the link is theirs.
+        $alert()->update(['sms_message' => 'Thank you! Your receipt: {link}']);
+        $migration->up();
+
+        $this->assertSame('Thank you! Your receipt: {link}', $alert()->sms_message);
     }
 
     public function test_nothing_is_sent_while_the_shop_has_it_switched_off(): void

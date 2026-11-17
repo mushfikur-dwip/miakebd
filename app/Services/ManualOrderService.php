@@ -221,7 +221,8 @@ class ManualOrderService
                     (int) ($input['order_type'] ?? OrderType::DELIVERY),
                     self::COUNTRY,
                     blank($input['state'] ?? null) ? null : (string) $input['state'],
-                    $priced['lines']
+                    $priced['lines'],
+                    blank($input['thana'] ?? null) ? null : (string) $input['thana']
                 ), $this->decimals()),
             ];
         } catch (Exception $exception) {
@@ -519,16 +520,18 @@ class ManualOrderService
     private function recentAddresses(Collection $userIds): array
     {
         $fromOrders = OrderAddress::whereIn('user_id', $userIds)->where('address_type', AddressType::SHIPPING)
-            ->orderByDesc('id')->limit(30)->get(['full_name', 'state', 'address']);
-        $saved      = Address::whereIn('user_id', $userIds)->orderByDesc('id')->limit(10)->get(['full_name', 'state', 'address']);
+            ->orderByDesc('id')->limit(30)->get(['full_name', 'state', 'city', 'address']);
+        $saved      = Address::whereIn('user_id', $userIds)->orderByDesc('id')->limit(10)->get(['full_name', 'state', 'city', 'address']);
 
         return $fromOrders->concat($saved)
             ->filter(fn($address) => filled($address->address))
-            ->unique(fn($address) => mb_strtolower(trim($address->full_name . '|' . $address->state . '|' . $address->address)))
+            ->unique(fn($address) => mb_strtolower(trim($address->full_name . '|' . $address->state . '|' . $address->city . '|' . $address->address)))
             ->take(self::ADDRESS_LIMIT)
             ->map(fn($address) => [
                 'full_name' => (string) $address->full_name,
                 'state'     => (string) $address->state,
+                // The thana; blank on an address saved before it was asked for.
+                'thana'     => (string) $address->city,
                 'address'   => (string) $address->address,
             ])
             ->values()
@@ -568,6 +571,8 @@ class ManualOrderService
                 'phone'        => $data['phone'],
                 'country'      => self::COUNTRY,
                 'state'        => $data['state'],
+                // The thana lives in the city column.
+                'city'         => $data['thana'] ?? null,
                 'address'      => $data['address'],
             ]);
         }

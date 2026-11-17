@@ -26,7 +26,12 @@ class CustomerAddressController extends AdminController implements HasMiddleware
     public static function middleware(): array
     {
         return [
-            new Middleware('permission:customers_show', only: ['index', 'store', 'update', 'destroy', 'show']),
+            new Middleware('permission:customers_show', only: ['index', 'show']),
+            // Writes: a shopper's delivery address is not something a
+            // read-only customers role may rewrite or remove.
+            new Middleware('permission:customers_edit', only: ['store']),
+            new Middleware('permission:customers_edit', only: ['update']),
+            new Middleware('permission:customers_delete', only: ['destroy']),
         ];
     }
 

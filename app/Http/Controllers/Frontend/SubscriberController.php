@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Frontend;
 
+use App\Support\PublicErrorMessage;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\SubscriberRequest;
 use App\Http\Resources\SubscriberResource;
@@ -24,7 +25,7 @@ class SubscriberController extends Controller
         try {
             return new SubscriberResource($this->subscriberService->store($request));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 }

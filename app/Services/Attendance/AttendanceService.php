@@ -5,6 +5,7 @@ namespace App\Services\Attendance;
 use App\Enums\Status;
 use App\Models\Attendance;
 use App\Models\AttendanceDay;
+use App\Models\AttendanceDevice;
 use App\Models\AttendancePin;
 use App\Models\User;
 use App\Support\AttendanceClock;
@@ -13,6 +14,7 @@ use App\Support\AttendanceRules;
 use App\Support\BranchAccess;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Cookie;
 
 /**
  * The shop floor: the board staff look at and the sign-in they tap.
@@ -45,6 +47,7 @@ class AttendanceService
             ->whereIn('user_id', $employees->pluck('id')->all())
             ->get()
             ->keyBy('user_id');
+        $ownTimes  = AttendancePin::whereIn('user_id', $employees->pluck('id')->all())->pluck('last_time', 'user_id');
 
         return [
             'now'       => $now->format('Y-m-d H:i:s'),
@@ -65,7 +68,8 @@ class AttendanceService
             'employees' => $employees->map(fn(User $employee) => $this->employeeRow(
                 $employee,
                 $records->get($employee->id),
-                $this->pins->lockState(AttendancePinService::SCOPE_EMPLOYEE, (int) $employee->id, $now)
+                $this->pins->lockState(AttendancePinService::SCOPE_EMPLOYEE, (int) $employee->id, $now),
+                $this->timeOf($ownTimes->get($employee->id), $rules, $now)
             ))->values()->all(),
         ];
     }
@@ -84,7 +88,6 @@ class AttendanceService
 
         $today  = $now->format('Y-m-d');
         $device = $this->devices->current($request);
-        $cookie = $device ? $this->devices->used($device, $request, $now) : null;
 
         // 2. Approved devices only, and this browser is not one.
         if ($rules->devicesOnly && $device === null) {
@@ -98,6 +101,7 @@ class AttendanceService
         // 3. Not tracked, or not this account's to see.
         $employee = $this->trackedEmployee($employeeId);
         $record   = Attendance::where('user_id', $employee->id)->where('date', $today)->first();
+        $time     = $this->timeOf(AttendancePin::where('user_id', $employee->id)->value('last_time'), $rules, $now);
 
         // 4. Already Present: the record is read back without looking at the
         //    PIN or the clock, so a retry after a lost connection never reads
@@ -105,13 +109,13 @@ class AttendanceService
         if ($record && (int) $record->status === Attendance::PRESENT) {
             return [
                 'already'  => true,
-                'employee' => $this->employeeRow($employee, $record, $this->lockOf($employee, $now)),
-                'cookie'   => $cookie,
+                'employee' => $this->employeeRow($employee, $record, $this->lockOf($employee, $now), $time),
+                'cookie'   => $this->stampDevice($device, $request, $now),
             ];
         }
 
         // 5. Not a working day, or outside the window.
-        $this->requireOpenDay($today, $rules, $now);
+        $this->requireOpenDay($today, $rules, $now, $time['last_time']);
 
         // 6. The admin has already decided this day for them.
         if ($record && (int) $record->source === Attendance::SOURCE_ADMIN) {
@@ -130,16 +134,45 @@ class AttendanceService
         $record = $this->recordPresent($employee, $today, $account, $device?->id, $now);
 
         $this->events->record('sign_in', (int) $account->id, (int) $employee->id, ['time' => $now->format('H:i:s')], $device?->id);
+        $this->tellTheShop((int) $record->id, (int) $account->id, $device?->id, $rules);
 
         return [
             'already'  => false,
-            'employee' => $this->employeeRow($employee, $record, ['locked' => false, 'minutes_left' => 0]),
-            'cookie'   => $cookie,
+            'employee' => $this->employeeRow($employee, $record, ['locked' => false, 'minutes_left' => 0], $time),
+            'cookie'   => $this->stampDevice($device, $request, $now),
         ];
     }
 
+    /**
+     * Stamps the approved device as used and hands back its renewed cookie
+     * when one is due. Only on the two answers that carry a cookie back: a
+     * refusal sends none, so renewing there moved the row's date forward while
+     * the browser kept its old cookie - and a till that met one wrong PIN a
+     * month would never have been renewed at all.
+     */
+    private function stampDevice(?AttendanceDevice $device, Request $request, Carbon $now): ?Cookie
+    {
+        return $device ? $this->devices->used($device, $request, $now) : null;
+    }
+
+    /**
+     * The Telegram message to the shop chat (the owner's request of
+     * 2026-11-13), sent once the answer has gone back to the till - the way
+     * the POS alerts are sent - so a slow or broken Telegram never keeps the
+     * employee waiting. Only a sign-in that was accepted now: never a retry
+     * that reads an earlier one back, a refusal or an admin mark.
+     */
+    private function tellTheShop(int $recordId, int $accountId, ?int $deviceId, AttendanceRules $rules): void
+    {
+        if (!$rules->telegramSignIn) {
+            return;
+        }
+
+        app()->terminating(fn() => app(AttendanceTelegramNotificationService::class)->signedIn($recordId, $accountId, $deviceId));
+    }
+
     /** One board row. Never a PIN, a hash or anything but today's state. */
-    public function employeeRow(User $employee, ?Attendance $record, array $lock): array
+    public function employeeRow(User $employee, ?Attendance $record, array $lock, array $time): array
     {
         return [
             'id'           => (int) $employee->id,
@@ -149,6 +182,28 @@ class AttendanceService
             'by_admin'     => $record !== null && (int) $record->source === Attendance::SOURCE_ADMIN,
             'locked'       => (bool) $lock['locked'],
             'minutes_left' => (int) $lock['minutes_left'],
+            // The window as it applies to this one employee (see timeOf()).
+            'last_time'    => $time['last_time'],
+            'own_time'     => (bool) $time['own_time'],
+            'window'       => $time['window'],
+        ];
+    }
+
+    /**
+     * The sign-in window as it applies to one employee: the last time (their
+     * own when the admin gave them one beside their PIN, otherwise the shop's)
+     * and where "now" stands in it.
+     *
+     * @return array{last_time: string, own_time: bool, window: string}
+     */
+    private function timeOf(mixed $own, AttendanceRules $rules, Carbon $now): array
+    {
+        $last = $rules->lastTimeFor($own);
+
+        return [
+            'last_time' => $last,
+            'own_time'  => AttendanceRules::isTime($own),
+            'window'    => $rules->windowState($now, $last),
         ];
     }
 
@@ -157,7 +212,7 @@ class AttendanceService
     /**
      * @throws AttendanceException off_day, closed_day, not_open_yet, closed_for_today
      */
-    private function requireOpenDay(string $today, AttendanceRules $rules, Carbon $now): void
+    private function requireOpenDay(string $today, AttendanceRules $rules, Carbon $now, string $lastTime): void
     {
         $day = $this->days->liveKind($today, $rules);
 
@@ -171,14 +226,15 @@ class AttendanceService
             throw new AttendanceException('closed_day', 'The shop is closed today.', 409, ['note' => $day['note']]);
         }
 
-        $state = $rules->windowState($now);
+        // The last time is this employee's own when they have one.
+        $state = $rules->windowState($now, $lastTime);
 
         if ($state === AttendanceRules::BEFORE) {
             throw new AttendanceException('not_open_yet', 'Sign-in is not open yet.', 409, ['opens_at' => $rules->opensAt]);
         }
 
         if ($state === AttendanceRules::AFTER) {
-            throw new AttendanceException('closed_for_today', 'Sign-in has closed for today.', 409, ['last_time' => $rules->lastTime]);
+            throw new AttendanceException('closed_for_today', 'Sign-in has closed for today.', 409, ['last_time' => $lastTime]);
         }
     }
 

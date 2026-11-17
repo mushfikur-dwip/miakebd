@@ -84,6 +84,7 @@ import 'swiper/css/pagination';
 import Swiper from 'swiper';
 import {Navigation, Pagination, Autoplay} from 'swiper/modules';
 import afterPaint from "../../../services/afterPaint";
+import whenVisitorIsHere from "../../../services/visitorHere";
 import statusEnum from "../../../enums/modules/statusEnum";
 import sliderPositionEnum from "../../../enums/modules/sliderPositionEnum";
 import LoadingComponent from "../components/LoadingComponent";
@@ -155,11 +156,29 @@ export default {
                 pagination: many ? { el: heroPagination, clickable: true } : false,
                 autoplay: many ? { delay: 2500 } : false,
             });
+            // Still until the visitor is here (services/visitorHere): a
+            // banner that turned while the page was loading kept the screen
+            // changing for PageSpeed's whole recording, and that was most of
+            // the home page's Speed Index. The arrows and dots work at once.
+            if (many && !this.visitorHere) {
+                const swiper = this.heroSwiper;
+                swiper.autoplay.stop();
+                this.cancelVisitor = whenVisitorIsHere(() => {
+                    this.visitorHere = true;
+                    if (!swiper.destroyed) {
+                        swiper.autoplay.start();
+                    }
+                });
+            }
         },
         destroyHero: function () {
             if (this.cancelHero) {
                 this.cancelHero();
                 this.cancelHero = null;
+            }
+            if (this.cancelVisitor) {
+                this.cancelVisitor();
+                this.cancelVisitor = null;
             }
             if (this.heroSwiper && !this.heroSwiper.destroyed) {
                 this.heroSwiper.destroy(true, true);

@@ -247,4 +247,56 @@ class GuestCheckoutTest extends TestCase
             'order_datetime' => now(),
         ]);
     }
+
+    /** Thana (2026-11-15): kept in the address's city column, checked against the district. */
+    public function test_an_address_keeps_its_thana_and_refuses_one_of_another_district(): void
+    {
+        Sanctum::actingAs($this->makeGuest());
+
+        $saved = $this->postJson('/api/frontend/address', $this->address(['city' => 'Rangpur Sadar']))->assertSuccessful()->json('data');
+        $this->assertSame('Rangpur Sadar', $saved['city']);
+        $this->assertSame('Rangpur Sadar', Address::find($saved['id'])->city);
+
+        // Mirpur is a thana of Dhaka, not of Rangpur.
+        $errors = $this->postJson('/api/frontend/address', $this->address(['city' => 'Mirpur']))->assertStatus(422)->json('errors');
+        $this->assertSame('Please select a thana of the chosen district.', $errors['city'][0]);
+
+        // A page left open from before the thana box existed still saves.
+        $this->postJson('/api/frontend/address', $this->address())->assertSuccessful();
+    }
+
+    public function test_the_district_charge_on_a_city_address_is_refused(): void
+    {
+        OrderArea::create(['country' => 'Bangladesh', 'state' => 'Rangpur', 'shipping_cost' => 70, 'status' => Status::ACTIVE]);
+        OrderArea::create(['country' => 'Bangladesh', 'state' => 'Rangpur', 'city' => 'Kotwali, Rangpur Sadar', 'shipping_cost' => 50, 'status' => Status::ACTIVE]);
+
+        $guest = $this->makeGuest();
+        Sanctum::actingAs($guest);
+        $city = Address::create(['user_id' => $guest->id] + $this->address(['phone' => '1712345678', 'city' => 'Rangpur Sadar']));
+
+        // What a page priced before this release would send.
+        $this->postJson('/api/frontend/order', $this->orderPayload($city->id, 70))->assertStatus(422);
+        $this->assertSame(0, Order::count());
+    }
+
+    public function test_rangpur_city_pays_the_city_charge_and_the_rest_of_the_district_its_own(): void
+    {
+        OrderArea::create(['country' => 'Bangladesh', 'state' => 'Rangpur', 'shipping_cost' => 70, 'status' => Status::ACTIVE]);
+        OrderArea::create(['country' => 'Bangladesh', 'state' => 'Rangpur', 'city' => 'Kotwali, Rangpur Sadar', 'shipping_cost' => 50, 'status' => Status::ACTIVE]);
+
+        $guest = $this->makeGuest();
+        Sanctum::actingAs($guest);
+        $city    = Address::create(['user_id' => $guest->id] + $this->address(['phone' => '1712345678', 'city' => 'Rangpur Sadar']));
+        $village = Address::create(['user_id' => $guest->id] + $this->address(['phone' => '1712345678', 'city' => 'Pirganj']));
+        $old     = Address::create(['user_id' => $guest->id] + $this->address(['phone' => '1712345678']));
+
+        $this->postJson('/api/frontend/order', $this->orderPayload($city->id, 50))->assertSuccessful();
+        $this->postJson('/api/frontend/order', $this->orderPayload($village->id, 70))->assertSuccessful();
+        // No thana on the address: the district charge, never the city one.
+        $this->postJson('/api/frontend/order', $this->orderPayload($old->id, 70))->assertSuccessful();
+
+        $this->assertSame(3, Order::count());
+        // The order carries the thana, for the order page and the courier.
+        $this->assertSame(['Rangpur Sadar', 'Pirganj', null], \App\Models\OrderAddress::where('address_type', \App\Enums\AddressType::SHIPPING)->orderBy('id')->pluck('city')->all());
+    }
 }

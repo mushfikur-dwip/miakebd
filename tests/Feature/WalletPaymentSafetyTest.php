@@ -196,8 +196,11 @@ class WalletPaymentSafetyTest extends TestCase
             'user_id' => $this->customer->id, 'order_type' => OrderType::DELIVERY, 'subtotal' => 300, 'total' => 300,
             'wallet_discount' => 300, 'discount' => 0, 'tax' => 0, 'shipping_charge' => 0, 'status' => OrderStatus::PENDING,
             'payment_status' => PaymentStatus::UNPAID, 'source' => 5, 'payment_method' => 3, 'active' => Ask::NO,
-            'order_datetime' => now(),
+            'order_datetime' => now()->subHours(2),
         ]);
+        // Genuinely old: a draft of the last few minutes is left alone now, in
+        // case its payment is still running (PaymentDraftRetentionTest).
+        $stale->forceFill(['created_at' => now()->subHours(2)])->save();
         Transaction::create([
             'order_id' => $stale->id, 'transaction_no' => 'TXN-old', 'amount' => 300, 'payment_method' => 'wallet',
             'type' => 'payment', 'sign' => '-', 'user_id' => $this->customer->id, 'balance_before' => 2000, 'balance_after' => 1700,

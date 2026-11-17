@@ -4,7 +4,7 @@
          it for an animation would only delay the page's largest paint. -->
     <article v-for="(product, index) in products" :key="product.id"
         v-reveal="index >= 4 ? (index % 4) * 70 : false"
-        class="storefront-product-card p-2 miron contain-layout rounded-2xl bg-white shadow-card transition-[transform,box-shadow] duration-300 sm:hover:shadow-hover sm:hover:-translate-y-1 group">
+        class="storefront-product-card card-lift p-2 miron contain-layout rounded-2xl bg-white shadow-card group">
         <div class="relative overflow-hidden rounded-xl isolate card-shine">
             <!-- Flash sale above the discount, bottom-left. At the top it sat
                  beside the heart, and in Bangla ("ফ্ল্যাশ বিক্রয়", about
@@ -37,7 +37,7 @@
                     :width="372"
                     :height="405"
                     :eager="index < 2"
-                    img-class="w-full h-full object-cover rounded-xl transition-transform duration-500 group-hover:scale-105"
+                    img-class="w-full h-full object-cover rounded-xl card-zoom"
                 />
             </router-link>
         </div>
@@ -87,7 +87,7 @@
             <!-- Out of stock: said on the card, not discovered at the last step
                  of checkout when the order is refused. -->
             <button v-if="isStockOut(product)" type="button" disabled
-                class="w-full h-10 rounded-full bg-cream-deep text-muted font-bold text-[13px] sm:text-sm cursor-not-allowed flex items-center justify-center gap-2">
+                class="w-full h-11 rounded-full bg-cream-deep text-muted font-bold text-[13px] sm:text-sm cursor-not-allowed flex items-center justify-center gap-2">
                 <span>{{ $t('label.stock_out') }}</span>
             </button>
 
@@ -95,12 +95,12 @@
                  page, where the picker sits next to its own two buttons. -->
             <div v-else-if="product.has_variations" class="grid gap-1.5">
                 <router-link :to="{ name: 'frontend.product.details', params: { slug: product.slug } }"
-                    class="cart-btn w-full h-10 px-1.5 rounded-full bg-primary-light text-primary-dark font-bold text-[13px] sm:text-sm leading-tight transition-all duration-300 hover:bg-primary hover:text-white active:scale-[0.98] flex items-center justify-center gap-1.5">
+                    class="cart-btn px-1.5 bg-primary-light text-primary-dark text-[13px] sm:text-sm hover:bg-primary hover:text-white">
                     <i class="lab-line-bag text-base max-sm:!hidden"></i>
                     <span class="text-center">{{ $t('button.add_to_cart') }}</span>
                 </router-link>
                 <router-link :to="{ name: 'frontend.product.details', params: { slug: product.slug } }"
-                    class="buy-btn w-full h-10 px-1.5 rounded-full bg-primary text-white font-bold text-[13px] sm:text-sm leading-tight transition-all duration-300 hover:bg-primary-dark hover:shadow-btn-primary active:scale-[0.98] flex items-center justify-center gap-1.5">
+                    class="buy-btn px-1.5 bg-primary text-white text-[13px] sm:text-sm hover:bg-primary-dark hover:shadow-btn-primary">
                     <span class="text-center">{{ $t('button.buy_now') }}</span>
                     <!-- Inline: the icon font has no right arrow. -->
                     <svg class="w-4 h-4 shrink-0 max-sm:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -118,7 +118,7 @@
                     :aria-label="added === product.id ? $t('label.added') : $t('button.add_to_cart')"
                     :title="$t('button.add_to_cart')"
                     :class="added === product.id ? 'bg-success text-white' : 'bg-primary-light text-primary-dark hover:bg-primary hover:text-white'"
-                    class="cart-btn w-full h-10 px-1.5 rounded-full font-bold text-[13px] sm:text-sm leading-tight transition-all duration-300 active:scale-[0.98] flex items-center justify-center gap-1.5 disabled:opacity-50">
+                    class="cart-btn px-1.5 text-[13px] sm:text-sm">
                     <template v-if="added === product.id">
                         <svg class="cart-btn-tick w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                              stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -134,7 +134,7 @@
 
                 <button @click.prevent="buyNow(product)" type="button" :disabled="buying === product.id"
                     :aria-busy="buying === product.id"
-                    class="buy-btn w-full h-10 px-1.5 rounded-full bg-primary text-white font-bold text-[13px] sm:text-sm leading-tight transition-all duration-300 hover:bg-primary-dark hover:shadow-btn-primary active:scale-[0.98] flex items-center justify-center gap-1.5 disabled:opacity-60">
+                    class="buy-btn px-1.5 bg-primary text-white text-[13px] sm:text-sm hover:bg-primary-dark hover:shadow-btn-primary">
                     <span class="text-center">{{ $t('button.buy_now') }}</span>
                 </button>
             </div>
@@ -226,14 +226,20 @@ export default {
 
             return {
                 name: product.name,
+                // Lets the cart row link back to the product and lets the cart
+                // re-read this line's price later (frontendCart/sync).
+                slug: product.slug || null,
                 product_id: product.id,
                 image: product.cover,
                 variation_names: '',
                 variation_id: 0,
                 sku: product.sku || '',
-                // A listing that did not load stock sends null; the server
-                // still checks stock when the order is placed.
-                stock: product.stock === null || product.stock === undefined ? 100 : Number(product.stock),
+                // A listing that did not load stock sends null, which the cart
+                // treats as untracked - it must not be invented as 100, or an
+                // out-of-stock product is accepted everywhere and refused only
+                // by the server at Confirm Order. Same for the purchase limit:
+                // 0 or missing means "no limit", never 999.
+                stock: product.stock === null || product.stock === undefined ? null : Number(product.stock),
                 taxes: product.taxes || [],
                 shipping: product.shipping || {},
                 quantity: 1,
@@ -241,7 +247,7 @@ export default {
                 price: finalPrice,
                 old_price: oldPrice,
                 total_price: finalPrice,
-                maximum_purchase_quantity: product.maximum_purchase_quantity || 999,
+                maximum_purchase_quantity: product.maximum_purchase_quantity || 0,
                 // Only campaign resources emit price_source; every other
                 // listing that renders this card falls through to "catalogue".
                 // It is what keeps a campaign-priced line and a normally
@@ -321,25 +327,8 @@ export default {
 </script>
 
 <style scoped>
-/* The heart swells and settles when a product is saved. */
-.heart-pop {
-    animation: heart-pop 0.45s cubic-bezier(0.2, 1.6, 0.4, 1);
-}
-
-@keyframes heart-pop {
-    0% { transform: scale(1); }
-    40% { transform: scale(1.35); }
-    100% { transform: scale(1); }
-}
-
-/* The tick draws itself on the "Added" state. */
-.cart-btn-tick path {
-    stroke-dasharray: 24;
-    stroke-dashoffset: 24;
-    animation: cart-tick 0.35s ease-out forwards;
-}
-
-@keyframes cart-tick {
-    to { stroke-dashoffset: 0; }
-}
+/* Two shared bits of feedback moved to resources/css/app.css, because the
+   product page shows the very same states and a scoped rule could not reach
+   it: the self-drawing tick of the "Added" state (.cart-btn-tick) and the
+   heart pop of a saved product (.heart-pop). The markup here is unchanged. */
 </style>

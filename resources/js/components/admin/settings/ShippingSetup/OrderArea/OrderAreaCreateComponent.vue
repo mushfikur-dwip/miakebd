@@ -26,6 +26,20 @@
                             </small>
                         </div>
 
+                        <!-- Only some thanas of the district (a city charge);
+                             left empty the charge is for the whole district. -->
+                        <div class="form-col-12">
+                            <label class="db-field-title" for="order-area-thanas">{{ $t('label.area_thanas') }}</label>
+                            <vue-select class="db-field-control f-b-custom-select !h-auto min-h-[40px]" id="order-area-thanas"
+                                :key="'thanas-' + (props.form.state || '')" :class="errors.city ? 'invalid' : ''"
+                                :modelValue="chosenThanas" :options="thanaOptions" label-by="label" value-by="name" multiple taggable :disabled="!props.form.state"
+                                :closeOnSelect="false" :searchable="true" :clearOnClose="true"
+                                :placeholder="$t('label.area_thanas_all')" search-placeholder="--"
+                                @update:modelValue="setThanas($event)" />
+                            <small class="block text-xs mt-1">{{ $t('label.area_thanas_help') }}</small>
+                            <small class="db-field-alert" v-if="errors.city">{{ errors.city[0] }}</small>
+                        </div>
+
                         <div class="form-col-12 sm:form-col-6">
                             <label class="db-field-title required" for="shipping_cost">{{
                                 $t('label.shipping_cost') }}
@@ -86,6 +100,8 @@ import LoadingComponent from "../../../components/LoadingComponent";
 import statusEnum from "../../../../../enums/modules/statusEnum";
 import SmModalCreateComponent from "../../../components/buttons/SmModalCreateComponent";
 import bdDistricts from "../../../../../data/bdDistricts";
+import { thanasOf, thanaOptions } from "../../../../../data/bdThanas";
+import { areaThanas } from "../../../../../services/deliveryArea";
 
 export default {
     name: "OrderAreaCreateComponent",
@@ -111,6 +127,16 @@ export default {
         addButton: function () {
             return { title: this.$t("button.add_order_area") }
         },
+        thanas: function () {
+            return thanasOf(this.props.form.state);
+        },
+        thanaOptions: function () {
+            return thanaOptions(this.props.form.state);
+        },
+        // The area's thanas of this district; another district's are dropped.
+        chosenThanas: function () {
+            return areaThanas(this.props.form.city).filter((thana) => this.thanas.includes(thana));
+        },
     },
     mounted() {
         this.props.states = bdDistricts;
@@ -118,6 +144,9 @@ export default {
     methods: {
         floatNumber(e) {
             return appService.floatNumber(e);
+        },
+        setThanas: function (value) {
+            this.props.form.city = (value || []).join(', ');
         },
 
         reset: function () {
@@ -137,7 +166,7 @@ export default {
         save: function () {
             try {
                 this.props.form.country = 'Bangladesh';
-                this.props.form.city = '';
+                this.props.form.city = this.chosenThanas.join(', ');
                 const tempId = this.$store.getters["orderArea/temp"].temp_id;
                 this.loading.isActive = true;
                 this.$store.dispatch("orderArea/save", this.props).then((res) => {

@@ -12,7 +12,7 @@
                        font-medium text-heading transition-colors hover:border-primary hover:bg-primary hover:text-white"
                 :class="activeSlug === tag.slug ? 'border-primary bg-primary text-white' : ''">
                 {{ tag.name }}
-                <span class="rounded-full bg-primary-slate px-2 py-0.5 text-xs font-semibold text-primary">
+                <span class="rounded-full bg-primary-slate px-2 py-0.5 text-xs font-semibold text-primary-dark">
                     {{ tag.published_posts_count }}
                 </span>
             </router-link>

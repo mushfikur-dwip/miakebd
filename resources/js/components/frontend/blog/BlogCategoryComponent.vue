@@ -22,7 +22,7 @@
                         <span class="mb-3 block h-1 w-10 rounded-full bg-primary"></span>
                         <p v-if="category.description" class="text-paragraph">{{ category.description }}</p>
                         <span
-                            class="mt-3 inline-block rounded-full bg-primary-slate px-3 py-1 text-xs font-semibold text-primary">
+                            class="mt-3 inline-block rounded-full bg-primary-slate px-3 py-1 text-xs font-semibold text-primary-dark">
                             {{ category.posts_count }} {{ $t("label.posts") }}
                         </span>
                     </header>

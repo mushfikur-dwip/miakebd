@@ -5,6 +5,7 @@ import shippingMethodEnum from "../../../enums/modules/shippingMethodEnum";
 import ShippingTypeEnum from "../../../enums/modules/shippingTypeEnum";
 import AskEnum from "../../../enums/modules/askEnum";
 import alertService from "../../../services/alertService";
+import { areaCost } from "../../../services/deliveryArea";
 import i18n from "../../../i18n";
 
 /**
@@ -13,6 +14,13 @@ import i18n from "../../../i18n";
  * campaign page and from the listing stays two lines at two prices.
  */
 const CATALOGUE_SOURCE = "catalogue";
+
+/**
+ * How many lines one re-pricing pass may look up. A real cart is a handful of
+ * lines; the cap stops a junk localStorage cart from firing dozens of requests
+ * at the checkout steps.
+ */
+const SYNC_LINE_LIMIT = 20;
 
 /**
  * A whole quantity between 1 and what the line may hold: its stock and its
@@ -66,6 +74,12 @@ export const frontendCart = {
         totalTax: 0,
         shippingCharge: 0,
         isList: false,
+        // The order this cart was last turned into. Persisted with the cart,
+        // so a payment step the browser restores from the back/forward cache
+        // cannot place the same basket twice. Cleared the moment the cart is
+        // reset or something new is added, or a shopper who abandoned an
+        // online gateway could never order from this browser again.
+        placedOrderId: null,
     },
     getters: {
         lists: function (state) {
@@ -115,6 +129,13 @@ export const frontendCart = {
         },
         isList: function (state) {
             return state.isList;
+        },
+        // Persisted to localStorage, so anything that is not a plain id is
+        // treated as "no order placed".
+        placedOrderId: function (state) {
+            const id = parseInt(state.placedOrderId, 10);
+
+            return Number.isFinite(id) && id > 0 ? id : null;
         }
     },
     actions: {
@@ -183,6 +204,11 @@ export const frontendCart = {
                     if (isNew) {
                         context.state.lists.push({
                             name: payload.name,
+                            // The product this line came from: what re-prices
+                            // the line later (`sync`) and what the cart rows
+                            // link back to. Lines saved before it existed
+                            // carry none and keep working without it.
+                            slug: payload.slug || null,
                             product_id: payload.product_id,
                             image: payload.image,
                             variation_names: payload.variation_names,
@@ -215,6 +241,9 @@ export const frontendCart = {
                 context.commit("subtotal");
                 context.dispatch('listChecker').then().catch();
                 if (changed) {
+                    // A new basket - the last order must not go on holding the
+                    // payment step locked.
+                    context.commit('placedOrderId', null);
                     context.dispatch('linesChanged').then().catch();
                 }
                 resolve({ data: context.state.lists, status: true });
@@ -313,6 +342,128 @@ export const frontendCart = {
             context.commit("taxCalculation");
             context.commit("subtotal");
         },
+        /**
+         * Re-reads the cart's lines from the catalogue, so a cart that sat in
+         * localStorage through a price, stock or purchase-limit change can
+         * still be checked out. Without it the server (OrderPriceGuard) kept
+         * refusing the order as "prices have changed" on every retry and the
+         * only escape was to guess that the line had to be removed and added
+         * again. The server stays the authority; this only brings the
+         * browser's copy back in line with it.
+         *
+         * Deliberately narrow - it must never raise what a shopper is charged
+         * behind their back:
+         * - campaign lines are left alone (the catalogue price is higher than
+         *   the campaign price they were offered),
+         * - so are variation lines: this endpoint answers the product's own
+         *   price, not the chosen shade's,
+         * - so are lines saved by an older build, which carry no slug,
+         * - a failed lookup changes nothing.
+         * A line that can no longer be bought is marked, never dropped, and
+         * every change is announced.
+         */
+        sync: function (context) {
+            const targets = [];
+            forEach(context.state.lists, (line) => {
+                if (targets.length >= SYNC_LINE_LIMIT || !line || !line.slug) {
+                    return;
+                }
+                if ((line.price_source || CATALOGUE_SOURCE) !== CATALOGUE_SOURCE) {
+                    return;
+                }
+                if (Number(line.variation_id) > 0) {
+                    return;
+                }
+                targets.push(line);
+            });
+
+            if (targets.length === 0) {
+                return Promise.resolve({ changed: false });
+            }
+
+            return Promise.all(targets.map((line) => axios
+                .get(`frontend/product/show/${line.slug}`)
+                .then((res) => ({ line, fresh: res && res.data ? res.data.data : null }))
+                .catch((err) => ({
+                    line,
+                    fresh: null,
+                    // A removed product: the shopper has to be told, a dropped
+                    // connection must change nothing.
+                    gone: !!(err && err.response && err.response.status === 404)
+                }))
+            )).then((answers) => {
+                let repriced = false;
+                let blocked = false;
+
+                forEach(answers, (answer) => {
+                    const line = answer.line;
+                    // The cart can be edited while the lookups are in flight.
+                    if (context.state.lists.indexOf(line) === -1) {
+                        return;
+                    }
+                    if (!answer.fresh) {
+                        if (answer.gone) {
+                            line.unavailable = true;
+                            blocked = true;
+                        }
+                        return;
+                    }
+
+                    const fresh = answer.fresh;
+                    const price = Number(fresh.price);
+                    if (Number.isFinite(price) && price !== Number(line.price)) {
+                        line.price = price;
+                        line.old_price = fresh.old_price;
+                        line.discount = fresh.discount || 0;
+                        repriced = true;
+                    } else if (fresh.old_price !== undefined && fresh.old_price !== line.old_price) {
+                        line.old_price = fresh.old_price;
+                    }
+
+                    if (fresh.stock !== undefined) {
+                        line.stock = fresh.stock === null ? null : Number(fresh.stock);
+                    }
+                    if (fresh.maximum_purchase_quantity !== undefined) {
+                        line.maximum_purchase_quantity = fresh.maximum_purchase_quantity;
+                    }
+
+                    const quantity = clampQuantity(line, line.quantity);
+                    if (quantity !== Number(line.quantity)) {
+                        line.quantity = quantity;
+                        repriced = true;
+                    }
+
+                    if (line.stock !== null && line.stock !== undefined && Number(line.stock) <= 0) {
+                        line.unavailable = true;
+                        blocked = true;
+                    } else if (line.unavailable) {
+                        line.unavailable = false;
+                    }
+                });
+
+                context.commit("taxCalculation");
+                context.commit("shippingCharge", {
+                    setting: context.rootState.frontendSetting.lists,
+                    area: context.rootState.frontendOrderArea.lists
+                });
+                context.commit("subtotal");
+
+                if (repriced) {
+                    alertService.warning(i18n.global.t('message.cart_updated_from_shop'));
+                }
+                if (blocked) {
+                    alertService.warning(i18n.global.t('message.cart_line_unavailable'));
+                }
+
+                // The coupon is worth a different amount on the new subtotal
+                // and a wallet payment no longer covers the total exactly.
+                if (repriced) {
+                    return context.dispatch('linesChanged').then(() => ({ changed: true }));
+                }
+
+                return { changed: blocked };
+            });
+        },
         destroyCoupon: function (context) {
             clearWallet(context);
             context.commit('coupon', {});
@@ -388,6 +539,9 @@ export const frontendCart = {
         },
         paymentMethod: function (context, payload) {
             context.commit('paymentMethod', payload);
+        },
+        placedOrderId: function (context, payload) {
+            context.commit('placedOrderId', payload);
         },
         resetCart: function (context) {
             context.commit('resetCart');
@@ -539,17 +693,9 @@ export const frontendCart = {
                 } else if (payload.setting.shipping_setup_method === shippingMethodEnum.AREA_WISE) {
                     state.shippingCharge = parseFloat(payload.setting.shipping_setup_area_wise_default_cost) || 0;
                     if (Object.keys(state.shippingAddress).length > 0) {
-                        let status = false;
-                        forEach(payload.area, (list, listKey) => {
-                            if (list.country === state.shippingAddress.country && list.state === state.shippingAddress.state) {
-                                status = true;
-                                state.shippingCharge = parseFloat(list.shipping_cost);
-                            }
-                        });
-
-                        if (!status) {
-                            state.shippingCharge = parseFloat(payload.setting.shipping_setup_area_wise_default_cost);
-                        }
+                        // Thana first, then district, then the default - the
+                        // server prices the order by the same rule.
+                        state.shippingCharge = areaCost(payload.area, state.shippingAddress, parseFloat(payload.setting.shipping_setup_area_wise_default_cost));
                     }
                 }
             } else {
@@ -559,8 +705,12 @@ export const frontendCart = {
         isList: function (state, payload) {
             state.isList = payload;
         },
+        placedOrderId: function (state, payload) {
+            state.placedOrderId = payload || null;
+        },
         resetCart: function (state) {
             ++couponQuote;
+            state.placedOrderId = null;
             state.isList = false;
             state.appliedWalletAmount = 0;
             state.lists = [];

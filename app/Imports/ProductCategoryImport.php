@@ -4,6 +4,7 @@ namespace App\Imports;
 
 use App\Enums\Status;
 use App\Libraries\AppEnum;
+use App\Support\HtmlSanitizer;
 use Illuminate\Support\Str;
 use App\Models\ProductCategory;
 use Illuminate\Validation\Rule;
@@ -24,7 +25,10 @@ class ProductCategoryImport implements ToModel, WithHeadingRow, WithValidation, 
         return new ProductCategory([
             'name'        => $this->sanitizeInput($row['name']),
             'slug'        => Str::slug($this->sanitizeInput($row['name'])) . rand(1, 1000),
-            'description' => $this->sanitizeInput($row['description'] ?? null),
+            // No storefront component prints this one with v-html today, so
+            // this is the same guard as the product description keeps rather
+            // than a hole: cleaned on the way in, whatever reads it later.
+            'description' => HtmlSanitizer::clean($this->sanitizeInput($row['description'] ?? null)),
             'status'      => AppEnum::status($row['status']),
             'parent_id'   => AppEnum::getCategoryId($this->sanitizeInput($row['parent_category'] ?? null)),
         ]);

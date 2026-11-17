@@ -27,7 +27,9 @@ class OrderAreaRequest extends FormRequest
         return [
             'country'       => ['required', 'string', 'max:900'],
             'state'         => ['required', 'string', 'max:900'],
-            'city'          => ['nullable', 'string', 'max:900'],
+            // The thanas this charge is limited to, comma-separated; empty =
+            // the whole district. The column is a plain string.
+            'city'          => ['nullable', 'string', 'max:250'],
             'shipping_cost' => ['required', 'string', 'max:900'],
             'status'        => ['required', 'numeric', 'max:24'],
         ];
@@ -36,7 +38,15 @@ class OrderAreaRequest extends FormRequest
     public function withValidator($validator): void
     {
         $validator->after(function ($validator) {
-            $exists = OrderArea::where('country', $this->country)->where('state', $this->state)->whereNot('id', $this->route('orderArea.id'))->first();
+            // One area for the whole district, and any number limited to
+            // some of its thanas - but no thana in two areas.
+            $mine   = \App\Support\OrderTotals::areaThanas($this->city);
+            $exists = OrderArea::where('country', $this->country)->where('state', $this->state)->whereNot('id', $this->route('orderArea.id'))->get()
+                ->first(function (OrderArea $area) use ($mine) {
+                    $theirs = \App\Support\OrderTotals::areaThanas($area->city);
+
+                    return $mine === [] ? $theirs === [] : array_intersect($mine, $theirs) !== [];
+                });
             if ($exists) {
                 $validator->getMessageBag()->add('state', trans('all.message.country_exist'));
             }

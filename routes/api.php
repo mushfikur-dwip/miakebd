@@ -66,6 +66,9 @@ use App\Http\Controllers\Admin\ReviewController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\SalesReportController;
 use App\Http\Controllers\Admin\SearchLogController;
+use App\Http\Controllers\Admin\PriceSheetController;
+use App\Http\Controllers\Admin\PriceChangeController;
+use App\Http\Controllers\Admin\WishlistBoxController;
 use App\Http\Controllers\Admin\ShippingSetupController;
 use App\Http\Controllers\Admin\SimpleUserController;
 use App\Http\Controllers\Admin\SiteController;
@@ -83,6 +86,7 @@ use App\Http\Controllers\Admin\SubscriberController;
 use App\Http\Controllers\Admin\SupplierController;
 use App\Http\Controllers\Admin\TaxController;
 use App\Http\Controllers\Admin\TelegramController;
+use App\Http\Controllers\Admin\SteadfastController;
 use App\Http\Controllers\Admin\ThemeController;
 use App\Http\Controllers\Admin\TimezoneController;
 use App\Http\Controllers\Admin\TransactionController;
@@ -107,6 +111,7 @@ use App\Http\Controllers\Frontend\OrderAreaController as FrontendOrderAreaContro
 use App\Http\Controllers\Frontend\OrderController as FrontendOrderController;
 use App\Http\Controllers\Frontend\OutletController as FrontendOutletController;
 use App\Http\Controllers\Frontend\StoresController as FrontendStoresController;
+use App\Http\Controllers\Frontend\FashionController as FrontendFashionController;
 use App\Http\Controllers\Frontend\OverviewController;
 use App\Http\Controllers\Frontend\PageController as FrontendPageController;
 use App\Http\Controllers\Frontend\PaymentGatewayController as FrontendPaymentGatewayController;
@@ -161,6 +166,10 @@ Route::match(['get', 'post'], '/login', function () {
 // a free oracle for guessing them.
 Route::match(['get', 'post'], '/refresh-token', [RefreshTokenController::class, 'refreshToken'])->middleware(['installed', 'throttle:10,1,refresh-token']);
 
+// Steadfast Courier tells the shop each parcel status change here (its
+// webhook); checked by the Bearer token shown on Settings -> Steadfast Courier.
+Route::post('/steadfast/webhook', \App\Http\Controllers\SteadfastWebhookController::class)->middleware(['installed', 'throttle:240,1,steadfast-webhook']);
+
 Route::prefix('auth')->middleware(['installed', 'apiKey', 'localization'])->namespace('Auth')->group(function () {
     // Throttled against password spraying — nothing in this group was rate
     // limited, and the app registers no global API limiter.
@@ -193,7 +202,11 @@ Route::prefix('auth')->middleware(['installed', 'apiKey', 'localization'])->name
         Route::post('/verify-email', [SignupController::class, 'verifyEmail'])->middleware('throttle:6,1,signup-verify-email');
         Route::post('/register', [SignupController::class, 'register']);
         Route::post('/login-verify', [SignupController::class, 'signupLoginVerify'])->middleware('throttle:6,1,signup-login-verify');
-        Route::post('/register-validation', [SignupController::class, 'validateRegister']);
+        // Its own bucket: the reply says whether a number already has an
+        // account, and the signup screen needs that wording. 30 a minute is far
+        // above a real registration (the form validates a field at a time) and
+        // low enough that nobody walks a range of numbers through it.
+        Route::post('/register-validation', [SignupController::class, 'validateRegister'])->middleware('throttle:30,1,signup-validate');
     });
 
     // Guest checkout. The rate limits are deliberate: send-otp costs a real
@@ -314,6 +327,14 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'branch',
         Route::prefix('telegram')->group(function () {
             Route::get('/', [TelegramController::class, 'index']);
             Route::match(['put', 'patch'], '/', [TelegramController::class, 'update']);
+        });
+
+        // Steadfast Courier: the switch and keys that book a confirmed
+        // online order's parcel. The keys go in, never come back out.
+        Route::prefix('steadfast')->group(function () {
+            Route::get('/', [SteadfastController::class, 'index']);
+            Route::match(['put', 'patch'], '/', [SteadfastController::class, 'update']);
+            Route::post('/check', [SteadfastController::class, 'check'])->middleware('throttle:20,1,steadfast-check');
         });
 
         Route::prefix('shipping-setup')->group(function () {
@@ -690,6 +711,34 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'branch',
         Route::delete('/{searchLog}', [SearchLogController::class, 'destroy']);
     });
 
+    // The Price Sheet: every product with one special price box, for the
+    // whole shop or for one campaign. A box is saved the moment it is left,
+    // so `special` takes rows and answers row by row.
+    Route::prefix('price-sheet')->group(function () {
+        Route::get('/', [PriceSheetController::class, 'index']);
+        Route::get('/options', [PriceSheetController::class, 'options']);
+        Route::post('/special', [PriceSheetController::class, 'special']);
+
+        // "Increase / decrease all prices". The preview is a GET: it writes
+        // nothing, and a POST here would empty the storefront's cache each
+        // time the dialog recalculated.
+        Route::get('/change', [PriceChangeController::class, 'index']);
+        Route::get('/change/preview', [PriceChangeController::class, 'preview']);
+        Route::post('/change', [PriceChangeController::class, 'store']);
+        Route::post('/change/{priceChange}/undo', [PriceChangeController::class, 'undo']);
+    });
+
+    // The Wishlist Box: what customers saved on the website, together with
+    // the wishes staff note down by hand. The two literal paths sit before
+    // the {manualWish} one so neither can be read as an id.
+    Route::prefix('wishlist-box')->group(function () {
+        Route::get('/', [WishlistBoxController::class, 'index']);
+        Route::get('/customers', [WishlistBoxController::class, 'customers']);
+        Route::get('/products', [WishlistBoxController::class, 'products']);
+        Route::post('/', [WishlistBoxController::class, 'store']);
+        Route::delete('/{manualWish}', [WishlistBoxController::class, 'destroy']);
+    });
+
     // The Attendance page, opened from the Employees screen. Everything is a
     // POST except the board, because the PIN has to travel in the body; the
     // sign-in bucket is roomy because on a shared till the whole shop signs in
@@ -906,6 +955,8 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'branch',
             Route::post('/mfs-toggle', [CashCalculationController::class, 'mfsToggle']);
             Route::post('/reset', [CashCalculationController::class, 'reset']);
         });
+        // The branch PIN opens the page's figures for a few minutes.
+        Route::post('/unlock', [CashCalculationController::class, 'unlock']);
         Route::post('/pin', [CashCalculationController::class, 'changePin']);
         Route::post('/method-pin', [CashCalculationController::class, 'methodPin']);
     });
@@ -953,6 +1004,16 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'branch',
         Route::get('/export', [OnlineOrderController::class, 'export']);
         Route::post('/change-status/{order}', [OnlineOrderController::class, 'changeStatus']);
         Route::post('/change-payment-status/{order}', [OnlineOrderController::class, 'changePaymentStatus']);
+        // Sends a confirmed order's parcel to Steadfast by hand: one that was
+        // refused, or one confirmed before Steadfast was switched on.
+        Route::post('/steadfast/{order}', [OnlineOrderController::class, 'steadfast'])->middleware('throttle:30,1,steadfast-send');
+        // The list's parcel status refresh and the customer's Steadfast
+        // record (fraud check). Steadfast rate-limits the check per merchant.
+        Route::post('/steadfast-status/{order}', [OnlineOrderController::class, 'steadfastStatus'])->middleware('throttle:60,1,steadfast-status');
+        // The rows on screen, brought up to date when the list opens and
+        // every few minutes while it stays open.
+        Route::post('/steadfast-statuses', [OnlineOrderController::class, 'steadfastStatuses'])->middleware('throttle:30,1,steadfast-statuses');
+        Route::get('/fraud-check/{order}', [OnlineOrderController::class, 'fraudCheck'])->middleware('throttle:60,1,steadfast-fraud');
     });
 
     Route::prefix('products-report')->group(function () {
@@ -1057,7 +1118,9 @@ Route::group(['prefix' => 'frontend'], function () {
 
     Route::prefix('product')->group(function () {
         Route::get('/', [FrontendProductController::class, 'index'])->middleware('cache.public:60');
-        Route::get('/show/{product:slug}', [FrontendProductController::class, 'show'])->middleware('cache.public:60');
+        Route::get('/show/{product:slug}', [FrontendProductController::class, 'show'])->middleware('cache.public:60')
+            // A slug a browser kept from before the product was renamed (a saved cart).
+            ->missing(fn ($request, $missing) => \App\Support\MovedProduct::api($request, $missing));
         Route::get('/popular-products', [FrontendProductController::class, 'mostPopularProducts'])->middleware('cache.public:60');
         Route::get('/flash-sale-products', [FrontendProductController::class, 'flashSaleProducts'])->middleware('cache.public:60');
         Route::post('/category-wise-products', [FrontendProductController::class, 'categoryWiseProducts'])->middleware('cache.public:60');
@@ -1117,7 +1180,7 @@ Route::group(['prefix' => 'frontend'], function () {
     // A brand or category page's intro, questions and related links - the
     // same words as its crawler fallback and FAQPage markup.
     Route::get('/collection-seo/{type}/{slug}', [FrontendCollectionSeoController::class, 'show'])
-        ->where(['type' => 'brand|category|type|concern|origin', 'slug' => '[A-Za-z0-9\-_.]{1,200}'])
+        ->where(['type' => 'brand|category|type|concern|origin|best', 'slug' => '[A-Za-z0-9\-_.]{1,200}'])
         ->middleware('cache.public:300,shared');
 
     // The published /product-type, /concern or origin (/korean-skincare) pages, for navigation.
@@ -1135,7 +1198,12 @@ Route::group(['prefix' => 'frontend'], function () {
     });
 
     Route::prefix('coupon')->group(function () {
-        Route::get('/', [FrontendCouponController::class, 'index']);
+        // Asked on every cart visit of a shopper with no session yet (the box
+        // is shown to them so they can see what is on offer) and the answer
+        // reads no user: today's coupons, the same for every anonymous
+        // visitor. Not ",shared": a signed-in customer's list may differ, so
+        // theirs goes to the database and is never stored.
+        Route::get('/', [FrontendCouponController::class, 'index'])->middleware('cache.public:60');
         // Throttled: coupon codes are short and guessable.
         Route::post('/coupon-checking', [FrontendCouponController::class, 'couponChecking'])->middleware('throttle:10,1,coupon-check');
     });
@@ -1225,4 +1293,11 @@ Route::group(['prefix' => 'frontend'], function () {
     // The Rangpur store page (App\Support\StoresPage) for the app's /stores
     // screen: the same words the server renders for crawlers.
     Route::get('/stores', [FrontendStoresController::class, 'index'])->middleware('cache.public:300,shared');
+
+    // The fashion department's page (App\Support\FashionPage) for the app's
+    // /fashion screen. The structure - banner, departments, categories,
+    // questions - is the same for everyone. The product rows carry wishlist
+    // flags, so they are never "shared": a signed-in shopper gets their own.
+    Route::get('/fashion', [FrontendFashionController::class, 'index'])->middleware('cache.public:300,shared');
+    Route::get('/fashion/products', [FrontendFashionController::class, 'products'])->middleware('cache.public:60');
 });

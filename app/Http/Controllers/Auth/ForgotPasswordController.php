@@ -29,6 +29,7 @@ use App\Http\Resources\PermissionResource;
 use App\Support\LoginLock;
 use App\Support\OtpProof;
 use App\Support\OtpSendLimitException;
+use App\Support\StaffLoginOtp;
 
 class ForgotPasswordController extends Controller
 {
@@ -316,8 +317,14 @@ class ForgotPasswordController extends Controller
                 'defaultPermission' => $defaultPermission,
             ], 201);
 
-            // Reset by code from this browser: trusted like a password login.
-            LoginLock::trustDevice($request, $response, $user);
+            // Reset by code from this browser: trusted like a password login -
+            // for shoppers only. One code read off a staff phone used to switch
+            // the staff second step off for that browser for ninety days, and
+            // the owner changing the password back did not clear it. A code is
+            // not the same assurance as password + code.
+            if (!StaffLoginOtp::isStaff($user)) {
+                LoginLock::trustDevice($request, $response, $user);
+            }
 
             // The shop's own JavaScript gets the token as an HttpOnly cookie.
             return \App\Support\AuthCookie::issue($response, $request, $this->token);

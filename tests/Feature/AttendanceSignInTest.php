@@ -15,6 +15,7 @@ use App\Support\AttendanceClock;
 use App\Support\AttendanceRules;
 use Carbon\Carbon;
 use Dipokhalder\Settings\Facades\Settings;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The shop floor: the rules, the clock, the PIN pad and the board.
@@ -100,6 +101,80 @@ class AttendanceSignInTest extends AttendanceTestCase
         $this->assertNull($this->tryEmployee($this->sumi, '8765'));
     }
 
+    public function test_a_pin_is_compared_only_while_its_lock_row_is_held(): void
+    {
+        // "2 tries" has to hold against guesses sent in the same instant.
+        // Each try therefore takes this PIN's row in attendance_locks inside a
+        // transaction first, and only then reads the hash - so a second guess
+        // waits for the first to be counted. sqlite cannot show the waiting,
+        // but it can show the order the statements run in.
+        $this->at('2026-11-10 09:00:00');
+
+        $outside = DB::transactionLevel();
+        $seen    = [];
+        DB::listen(function ($query) use (&$seen) {
+            $seen[] = ['sql' => $query->sql, 'level' => DB::transactionLevel()];
+        });
+
+        $this->assertSame(['wrong_pin', 422, ['tries_left' => 1]], $this->tryEmployee($this->rima, '0000'));
+
+        $find = fn(callable $test) => collect($seen)->search(fn(array $query) => $test($query['sql']));
+
+        $made    = $find(fn(string $sql) => str_starts_with($sql, 'insert') && str_contains($sql, 'attendance_locks'));
+        $held    = $find(fn(string $sql) => str_starts_with($sql, 'select *') && str_contains($sql, 'attendance_locks'));
+        $read    = $find(fn(string $sql) => str_contains($sql, 'pin_hash'));
+        $counted = $find(fn(string $sql) => str_starts_with($sql, 'update') && str_contains($sql, 'attendance_locks'));
+        $logged  = $find(fn(string $sql) => str_starts_with($sql, 'insert') && str_contains($sql, 'attendance_events'));
+
+        foreach (['made' => $made, 'held' => $held, 'read' => $read, 'counted' => $counted, 'logged' => $logged] as $step => $position) {
+            $this->assertIsInt($position, "the {$step} step never ran");
+        }
+
+        $this->assertSame([$made, $held, $read, $counted, $logged], collect([$made, $held, $read, $counted, $logged])->sort()->values()->all());
+
+        // The row to queue behind is made before the transaction; it is held,
+        // the hash is read and the try is counted inside it; and the history
+        // row is written after it has committed, before anything is thrown.
+        $this->assertSame($outside, $seen[$made]['level']);
+        $this->assertSame([$outside + 1, $outside + 1, $outside + 1], [$seen[$held]['level'], $seen[$read]['level'], $seen[$counted]['level']]);
+        $this->assertSame($outside, $seen[$logged]['level']);
+    }
+
+    public function test_a_correct_pin_wipes_the_count_and_leaves_no_row(): void
+    {
+        $this->at('2026-11-10 09:00:00');
+
+        $this->assertSame(['wrong_pin', 422, ['tries_left' => 1]], $this->tryEmployee($this->rima, '0000'));
+        $this->assertDatabaseCount('attendance_locks', 1);
+
+        $this->assertNull($this->tryEmployee($this->rima, '4321'));
+        $this->assertDatabaseCount('attendance_locks', 0);
+
+        // So the next wrong PIN is the first of two again.
+        $this->assertSame(['wrong_pin', 422, ['tries_left' => 1]], $this->tryEmployee($this->rima, '0000'));
+    }
+
+    public function test_a_try_during_a_lock_is_refused_without_reading_the_pin(): void
+    {
+        $this->at('2026-11-10 09:00:00');
+        $this->tryEmployee($this->rima, '0000');
+        $this->tryEmployee($this->rima, '0000');
+
+        $hashReads = 0;
+        DB::listen(function ($query) use (&$hashReads) {
+            $hashReads += str_contains($query->sql, 'pin_hash') ? 1 : 0;
+        });
+
+        // Minutes are rounded up: 14 minutes and 1 second left reads 15.
+        $this->at('2026-11-10 09:00:59');
+        $this->assertSame(['locked', 429, ['minutes_left' => 15]], $this->tryEmployee($this->rima, '4321'));
+        $this->at('2026-11-10 09:14:59');
+        $this->assertSame(['locked', 429, ['minutes_left' => 1]], $this->tryEmployee($this->rima, '4321'));
+
+        $this->assertSame(0, $hashReads, 'a locked PIN is not compared at all');
+        $this->assertSame(2, (int) DB::table('attendance_locks')->value('failed_tries'), 'and a try during the lock is not counted');
+    }
+
     public function test_the_default_admin_pin_works_until_it_is_changed(): void
     {
         $this->at('2026-11-10 09:00:00');
@@ -113,6 +188,22 @@ class AttendanceSignInTest extends AttendanceTestCase
         $this->pins()->resetAdminPin();
         $this->assertNull($this->tryAdmin('51920'));
         $this->assertTrue($this->pins()->usingDefaultAdminPin());
+    }
+
+    public function test_typing_the_starting_pin_in_again_goes_back_to_it(): void
+    {
+        $this->at('2026-11-10 09:00:00');
+
+        $this->pins()->changeAdminPin('246810');
+        $this->assertFalse($this->pins()->usingDefaultAdminPin());
+
+        // No stored row is what "still the starting PIN" means, so the page
+        // goes on warning about it.
+        $this->pins()->changeAdminPin('51920');
+        $this->assertTrue($this->pins()->usingDefaultAdminPin());
+        $this->assertDatabaseMissing('attendance_pins', ['user_id' => AttendancePinService::ADMIN_ROW]);
+        $this->assertNull($this->tryAdmin('51920'));
+        $this->assertSame(['admin_wrong_pin', 422, ['tries_left' => 1]], $this->tryAdmin('246810'));
     }
 
     public function test_the_admin_lock_belongs_to_one_account(): void
@@ -361,6 +452,38 @@ class AttendanceSignInTest extends AttendanceTestCase
         $this->signIn($primeManager);
         $board = $this->getJson('/api/admin/attendance/board')->assertOk();
         $this->assertSame(['Nadia'], array_column($board->json('data.employees'), 'name'));
+    }
+
+    public function test_a_refused_sign_in_does_not_use_up_the_device_cookies_renewal(): void
+    {
+        // Found by the independent review. The device row used to be stamped
+        // "cookie issued today" before the checks ran; a refusal carries no
+        // cookie back, so the browser kept its old one while the row said it
+        // had been renewed - and one wrong PIN a month meant a till in daily
+        // use was never renewed and lost its approval after 400 days.
+        $this->at('2026-11-10 09:00:00');
+        $this->signIn($this->owner);
+
+        $approve = $this->adminPost('admin/device', ['name' => 'Till'])->assertOk();
+        $cookie  = collect($approve->headers->getCookies())
+            ->first(fn($cookie) => $cookie->getName() === AttendanceDeviceService::COOKIE);
+        $this->withCredentials()->withUnencryptedCookie(AttendanceDeviceService::COOKIE, (string) $cookie->getValue());
+
+        $issued = fn() => DB::table('attendance_devices')->value('cookie_issued_at');
+        $sent   = fn($response) => collect($response->headers->getCookies())
+            ->contains(fn($one) => $one->getName() === AttendanceDeviceService::COOKIE);
+        DB::table('attendance_devices')->update(['cookie_issued_at' => '2026-09-01 09:00:00', 'last_used_at' => null]);
+
+        $refused = $this->tap($this->rima, '0000')->assertStatus(422);
+        $this->assertFalse($sent($refused));
+        $this->assertSame('2026-09-01 09:00:00', $issued(), 'a refusal must not count as a renewal');
+        $this->assertNull(DB::table('attendance_devices')->value('last_used_at'), 'nor as a use of the device');
+
+        // The sign-in that goes through renews it, and hands the cookie back.
+        $accepted = $this->tap($this->rima, '4321')->assertOk();
+        $this->assertTrue($sent($accepted));
+        $this->assertSame('2026-11-10 09:00:00', $issued());
+        $this->assertSame('2026-11-10 09:00:00', DB::table('attendance_devices')->value('last_used_at'));
     }
 
     public function test_with_devices_only_an_unapproved_browser_is_refused(): void

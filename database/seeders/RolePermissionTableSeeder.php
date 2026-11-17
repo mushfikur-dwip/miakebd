@@ -43,6 +43,8 @@ class RolePermissionTableSeeder extends Seeder
                 ['name' => 'employees_edit'],
                 ['name' => 'employees_delete'],
                 ['name' => 'employees_show'],
+                ['name' => 'attendance'],
+                ['name' => 'wishlist-box'],
                 ['name' => 'transactions'],
                 ['name' => 'sales-report'],
                 ['name' => 'store-sales-report'],
@@ -58,10 +60,22 @@ class RolePermissionTableSeeder extends Seeder
             $posOperatorManagerPermissions = [
                 ['name' => 'dashboard'],
                 ['name' => 'pos'],
-                ['name' => 'pos-orders']
+                ['name' => 'pos-orders'],
+                ['name' => 'attendance'],
+                ['name' => 'wishlist-box']
             ];
             $posOperatorManagerPermissions = Permission::whereIn('name', $posOperatorManagerPermissions)->get();
             $posOperatorManager->givePermissionTo($posOperatorManagerPermissions);
+        }
+
+        // The Stuff role had no permission at all, so staff signed in with it
+        // could open nothing. The attendance data patch grants `attendance` to
+        // every role but Customer, and the Wishlist Box patch does the same
+        // (2026_11_16_000004); this keeps a fresh install the same. The Price
+        // Sheet is deliberately in none of these lists: Admin only.
+        $stuff = Role::find(EnumRole::STUFF);
+        if ($stuff) {
+            $stuff->givePermissionTo(Permission::whereIn('name', ['attendance', 'wishlist-box'])->get());
         }
     }
 }

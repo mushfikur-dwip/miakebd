@@ -12,6 +12,7 @@ use App\Models\Product;
 use App\Enums\BarcodeType;
 use App\Models\ProductTag;
 use App\Models\ProductTax;
+use App\Models\SlugRedirect;
 use Illuminate\Support\Str;
 use Illuminate\Http\Request;
 use App\Libraries\AppLibrary;
@@ -22,8 +23,10 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Auth;
 use App\Http\Requests\ProductRequest;
 use App\Http\Requests\PaginateRequest;
+use App\Http\Requests\CategoryWiseProductRequest;
 use App\Support\BranchAccess;
 use App\Support\Search\ProductSearch;
+use App\Support\SpecialPrice;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 use App\Models\ProductAttributeOption;
 use Picqer\Barcode\BarcodeGeneratorJPG;
@@ -279,7 +282,11 @@ class ProductService
                         $slug = $baseSlug . '-' . $counter;
                         $counter++;
                     }
+                    $oldSlug = (string) $product->slug;
                     $product->update($request->validated() + ['slug' => $slug]);
+                    // A renamed product moves to a new address; the old one
+                    // answers with a 301 (App\Support\MovedProduct) instead of a 404.
+                    rescue(fn () => SlugRedirect::remember(SlugRedirect::PRODUCT, $oldSlug, $slug), null, false);
 
                     $generator = new BarcodeGeneratorJPG();
                     $barcode   = null;
@@ -303,7 +310,11 @@ class ProductService
                         $slug = $baseSlug . '-' . $counter;
                         $counter++;
                     }
+                    $oldSlug = (string) $product->slug;
                     $product->update($request->validated() + ['slug' => $slug]);
+                    // A renamed product moves to a new address; the old one
+                    // answers with a 301 (App\Support\MovedProduct) instead of a 404.
+                    rescue(fn () => SlugRedirect::remember(SlugRedirect::PRODUCT, $oldSlug, $slug), null, false);
                 }
 
                 if ($request->tags) {
@@ -520,7 +531,7 @@ class ProductService
             $orderType   = $request->get('order_type') ?? 'desc';
             $rand        = $request->get('rand', 0) > 0 ? $request->get('rand') : 0;
 
-            return Product::storefront()->select('products.id', 'products.name', 'products.sku', 'products.slug', 'products.selling_price', 'products.variation_price', 'products.add_to_flash_sale', 'products.offer_start_date', 'products.offer_end_date', 'products.discount', 'products.status', 'products.show_stock_out', 'products.can_purchasable')->withStockQuantity()
+            return Product::storefront()->select('products.id', 'products.name', 'products.sku', 'products.slug', 'products.selling_price', 'products.variation_price', 'products.add_to_flash_sale', 'products.offer_start_date', 'products.offer_end_date', 'products.discount', 'products.status', 'products.show_stock_out', 'products.can_purchasable', 'products.maximum_purchase_quantity')->withStockQuantity()
                 ->with(['wishlist' => fn($query) => $query->where('user_id', Auth::check() ? Auth::user()->id : 0)])
                 ->with('media', 'variations', 'taxes')
                 ->withReviewRating()
@@ -660,6 +671,10 @@ class ProductService
             DB::transaction(function () use ($request, $product) {
                 $this->product              = $product;
                 $product->add_to_flash_sale = $request->add_to_flash_sale;
+                // A percent typed here replaces a special price typed in the
+                // Price Sheet: from now on the percent is what follows the
+                // price (App\Support\SpecialPrice).
+                SpecialPrice::forgetTyped($product);
                 $product->discount          = $request->discount;
                 $product->offer_start_date  = date('Y-m-d H:i:s', strtotime($request->offer_start_date));
                 $product->offer_end_date    = date('Y-m-d H:i:s', strtotime($request->offer_end_date));
@@ -776,7 +791,11 @@ class ProductService
                 // set, not from the whole catalogue.
                 ->when($search, fn ($query) => $query->searchMatched($search))->get();
 
-            $perPage     = $request->post('per_page', 30);
+            // One page of a listing, never the whole catalogue (each row
+            // carries media, variations and reviews). The request itself is
+            // validated; this is the same cap for any other caller.
+            $requested   = $request->post('per_page');
+            $perPage     = min(max((int) (is_numeric($requested) ? $requested : 30), 1), CategoryWiseProductRequest::MAX_PER_PAGE);
             $orderColumn = 'products.name';
             $orderType   = 'asc';
             if ($request->post('sort_by') == 'newest') {
@@ -792,7 +811,7 @@ class ProductService
                 $orderType   = 'desc';
             }
 
-            $products = Product::storefront()->select('products.id', 'products.name', 'products.sku', 'products.slug', 'products.product_category_id', 'products.product_brand_id', 'products.selling_price', 'products.variation_price', 'products.add_to_flash_sale', 'products.offer_start_date', 'products.offer_end_date', 'products.discount', 'products.status', 'products.show_stock_out', 'products.can_purchasable')->withStockQuantity()
+            $products = Product::storefront()->select('products.id', 'products.name', 'products.sku', 'products.slug', 'products.product_category_id', 'products.product_brand_id', 'products.selling_price', 'products.variation_price', 'products.add_to_flash_sale', 'products.offer_start_date', 'products.offer_end_date', 'products.discount', 'products.status', 'products.show_stock_out', 'products.can_purchasable', 'products.maximum_purchase_quantity')->withStockQuantity()
                 ->withReviewRating()
                 ->with(['wishlist' => fn($query) => $query->where('user_id', Auth::check() ? Auth::user()->id : 0)])
                 ->with('media', 'brand', 'variations', 'reviews')
@@ -810,8 +829,12 @@ class ProductService
                     }
                 })->where(function ($query) use ($request) {
                     if (!blank($request->brand)) {
+                        // The shop sends a JSON list, '[]' included. Anything
+                        // else decodes to an int or null, and count() on those
+                        // is a TypeError - an Error, so the controller's
+                        // catch (Exception) would not see it.
                         $brands = json_decode($request->brand);
-                        if (count($brands)) {
+                        if (is_array($brands) && count($brands)) {
                             $i = 0;
                             foreach ($brands as $brand) {
                                 if ($i === 0) {
@@ -831,10 +854,24 @@ class ProductService
                     }
                 })->where(function ($query) use ($request) {
                     if (!blank($request->variation)) {
+                        // As for brand above: a JSON list of {attribute,
+                        // option} pairs, and anything else is ignored rather
+                        // than reaching count() or a property read.
                         $variations = json_decode($request->variation);
-                        if (count($variations)) {
+                        if (is_array($variations) && count($variations)) {
                             $arrays = [];
+                            // Both halves of a pair are ids
+                            // (product_attribute_id, product_attribute_option_id).
+                            // An array or an object there is an illegal array
+                            // key below - another TypeError past catch (Exception).
+                            $isId   = fn ($value) => is_scalar($value) && preg_match('/^\d+$/', (string) $value) === 1;
                             foreach ($variations as $variation) {
+                                if (!is_object($variation) || !isset($variation->attribute, $variation->option)) {
+                                    continue;
+                                }
+                                if (!$isId($variation->attribute) || !$isId($variation->option)) {
+                                    continue;
+                                }
                                 $arrays[$variation->attribute][] = [
                                     'option' => $variation->option
                                 ];
@@ -986,7 +1023,7 @@ class ProductService
             $orderType   = $request->get('order_type') ?? 'desc';
             $rand        = $request->get('rand', 0) > 0 ? $request->get('rand') : 0;
 
-            return Product::storefront()->select('products.id', 'products.name', 'products.sku', 'products.slug', 'products.selling_price', 'products.variation_price', 'products.add_to_flash_sale', 'products.offer_start_date', 'products.offer_end_date', 'products.discount', 'products.status', 'products.show_stock_out', 'products.can_purchasable')->withStockQuantity()
+            return Product::storefront()->select('products.id', 'products.name', 'products.sku', 'products.slug', 'products.selling_price', 'products.variation_price', 'products.add_to_flash_sale', 'products.offer_start_date', 'products.offer_end_date', 'products.discount', 'products.status', 'products.show_stock_out', 'products.can_purchasable', 'products.maximum_purchase_quantity')->withStockQuantity()
                 ->withReviewRating()
                 ->with(['wishlist' => fn($query) => $query->where('user_id', Auth::check() ? Auth::user()->id : 0)])
                 ->with('media', 'variations', 'taxes')
@@ -1016,7 +1053,7 @@ class ProductService
             $orderType   = $request->get('order_type') ?? 'desc';
             $rand        = $request->get('rand', 0) > 0 ? $request->get('rand') : 0;
 
-            return Product::storefront()->select('products.id', 'products.name', 'products.sku', 'products.slug', 'products.selling_price', 'products.variation_price', 'products.add_to_flash_sale', 'products.offer_start_date', 'products.offer_end_date', 'products.discount', 'products.status', 'products.show_stock_out', 'products.can_purchasable')->withStockQuantity()
+            return Product::storefront()->select('products.id', 'products.name', 'products.sku', 'products.slug', 'products.selling_price', 'products.variation_price', 'products.add_to_flash_sale', 'products.offer_start_date', 'products.offer_end_date', 'products.discount', 'products.status', 'products.show_stock_out', 'products.can_purchasable', 'products.maximum_purchase_quantity')->withStockQuantity()
                 ->withReviewRating()
                 ->with(['wishlist' => fn($query) => $query->where('user_id', Auth::check() ? Auth::user()->id : 0)])
                 ->with('media', 'variations', 'taxes')
@@ -1088,7 +1125,7 @@ class ProductService
             $orderType   = $request->get('order_type') ?? 'desc';
             $rand        = $request->get('rand', 0) > 0 ? $request->get('rand') : 0;
 
-            $base = fn () => Product::storefront()->select('products.id', 'products.name', 'products.sku', 'products.slug', 'products.selling_price', 'products.variation_price', 'products.add_to_flash_sale', 'products.offer_start_date', 'products.offer_end_date', 'products.discount', 'products.status', 'products.show_stock_out', 'products.can_purchasable')->withStockQuantity()
+            $base = fn () => Product::storefront()->select('products.id', 'products.name', 'products.sku', 'products.slug', 'products.selling_price', 'products.variation_price', 'products.add_to_flash_sale', 'products.offer_start_date', 'products.offer_end_date', 'products.discount', 'products.status', 'products.show_stock_out', 'products.can_purchasable', 'products.maximum_purchase_quantity')->withStockQuantity()
                 ->withReviewRating()
                 ->with(['wishlist' => fn($query) => $query->where('user_id', Auth::check() ? Auth::user()->id : 0)])
                 ->with('media', 'variations', 'taxes', 'tags')
@@ -1150,7 +1187,7 @@ class ProductService
             $orderType   = $request->get('order_type') ?? 'desc';
             $rand        = $request->get('rand', 0) > 0 ? $request->get('rand') : 0;
 
-            return Product::storefront()->select('products.id', 'products.name', 'products.sku', 'products.slug', 'products.selling_price', 'products.variation_price', 'products.add_to_flash_sale', 'products.offer_start_date', 'products.offer_end_date', 'products.discount', 'products.status', 'products.show_stock_out', 'products.can_purchasable')->withStockQuantity()
+            return Product::storefront()->select('products.id', 'products.name', 'products.sku', 'products.slug', 'products.selling_price', 'products.variation_price', 'products.add_to_flash_sale', 'products.offer_start_date', 'products.offer_end_date', 'products.discount', 'products.status', 'products.show_stock_out', 'products.can_purchasable', 'products.maximum_purchase_quantity')->withStockQuantity()
                 ->withReviewRating()
                 ->with('media', 'variations', 'taxes', 'wishlist')
                 ->whereHas('wishlist', function ($query) {
@@ -1259,6 +1296,7 @@ class ProductService
             DB::transaction(function () use ($product) {
                 $this->product              = $product;
                 $product->add_to_flash_sale = Ask::NO;
+                SpecialPrice::forgetTyped($product);
                 $product->discount          = 0;
                 $product->offer_start_date  = null;
                 $product->offer_end_date    = null;

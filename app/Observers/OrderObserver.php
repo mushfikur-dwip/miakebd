@@ -198,6 +198,20 @@ class OrderObserver
             return;
         }
 
+        // Money that came out of the customer's own balance earns nothing: the
+        // checkout excludes the wallet part already (total_amount_for_cashback
+        // = total - wallet_discount), but the wallet gateway on the payment
+        // page spends the balance without touching those figures. The narrow
+        // case only - an order funded ENTIRELY from the wallet.
+        $walletPaid = (float) Transaction::where('order_id', $order->id)
+            ->where('type', 'payment')
+            ->whereIn('payment_method', ['credit', 'wallet'])
+            ->sum('amount');
+
+        if ($walletPaid > 0 && $walletPaid >= (float) $order->total) {
+            return;
+        }
+
         // wallet_settings.cashback_type is either 'percentage' of the order's
         // cashback-eligible total or a 'fixed' amount per order, capped by
         // max_cashback_amount when a cap is set.

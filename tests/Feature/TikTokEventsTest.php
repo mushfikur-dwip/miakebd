@@ -367,6 +367,10 @@ class TikTokEventsTest extends TestCase
 
     public function test_the_storefront_sends_them_when_the_cron_is_silent(): void
     {
+        // One request runs ONE overdue task (ScheduleFallback::runDue), and the
+        // Meta sender is ahead of this one, so its slot is claimed here too -
+        // otherwise the request's single turn never reaches TikTok.
+        Cache::put('schedule-fallback:meta-events', time(), 3600);
         // These would write into public/ from here.
         Cache::put('schedule-fallback:product-feed', time(), 3600);
         Cache::put('schedule-fallback:sitemap', time(), 3600);

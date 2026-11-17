@@ -11,6 +11,7 @@ use App\Models\PaymentGateway;
 use App\Models\Transaction;
 use App\Services\PaymentService;
 use App\Services\PaymentAbstract;
+use App\Support\PaymentErrorMessage;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
@@ -67,14 +68,13 @@ class Bkash extends PaymentAbstract
             } else {
                 return redirect()->route('payment.index', ['order' => $order, 'paymentGateway' => 'bkash'])->with(
                     'error',
-                    $bkash['statusMessage']
+                    PaymentErrorMessage::of($bkash['statusMessage'] ?? null, $order, 'bkash')
                 );
             }
         } catch (Exception $e) {
-            Log::info($e->getMessage());
             return redirect()->route('payment.index', ['order' => $order, 'paymentGateway' => 'bkash'])->with(
                 'error',
-                $e->getMessage()
+                PaymentErrorMessage::of($e, $order, 'bkash')
             );
         }
     }
@@ -159,7 +159,7 @@ class Bkash extends PaymentAbstract
 
                 return redirect()->route('payment.index', ['order' => $order, 'paymentGateway' => 'bkash'])->with(
                     'error',
-                    $response['statusMessage']
+                    PaymentErrorMessage::of($response['statusMessage'] ?? null, $order, 'bkash')
                 );
             } else {
                 return redirect()->route('payment.fail', ['order' => $order, 'paymentGateway' => 'bkash'])->with(
@@ -168,10 +168,9 @@ class Bkash extends PaymentAbstract
                 );
             }
         } catch (Exception $e) {
-            Log::info($e->getMessage());
             return redirect()->route('payment.fail', ['order' => $order, 'paymentGateway' => 'bkash'])->with(
                 'error',
-                $e->getMessage()
+                PaymentErrorMessage::of($e, $order, 'bkash')
             );
         }
     }

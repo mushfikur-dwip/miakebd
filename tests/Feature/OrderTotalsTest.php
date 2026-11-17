@@ -309,4 +309,69 @@ class OrderTotalsTest extends TestCase
 
         $this->assertSame(130.0, OrderTotals::deliveryCharge(OrderType::DELIVERY, 'Bangladesh', 'Sylhet', []));
     }
+
+    /** The owner's charges (2026-11-15): Rangpur city 50, Rangpur district 70, Dhaka 95, elsewhere 130. */
+    public function test_the_command_sets_the_four_delivery_charges(): void
+    {
+        // An area of another district is left alone, and said so.
+        OrderArea::create(['country' => 'Bangladesh', 'state' => 'Bogura', 'shipping_cost' => 100, 'status' => Status::ACTIVE]);
+
+        $this->artisan('delivery:set-charges')->expectsOutputToContain('Left as it is: Bogura')->assertSuccessful();
+
+        $charge = fn(?string $district, ?string $thana = null) => OrderTotals::deliveryCharge(OrderType::DELIVERY, 'Bangladesh', $district, [], $thana);
+
+        foreach (['Haragach', 'Hazirhat', 'Kotwali', 'Mahiganj', 'Parshuram', 'Rangpur Sadar', 'Tajhat'] as $thana) {
+            $this->assertSame(50.0, $charge('Rangpur', $thana), $thana);
+        }
+        $this->assertSame(70.0, $charge('Rangpur', 'Pirganj'));
+        $this->assertSame(70.0, $charge('Rangpur', 'Badarganj'));
+        // An address saved before the thana box: the district, never the city.
+        $this->assertSame(70.0, $charge('Rangpur'));
+        $this->assertSame(95.0, $charge('Dhaka', 'Mirpur'));
+        $this->assertSame(95.0, $charge('Dhaka', 'Savar'));
+        $this->assertSame(130.0, $charge('Sylhet', 'Kotwali'), 'Kotwali of Sylhet is not Kotwali of Rangpur');
+        $this->assertSame(130.0, $charge('Chattogram', 'Pahartali'));
+        $this->assertSame(130.0, $charge(null));
+        $this->assertSame(100.0, $charge('Bogura', 'Sherpur'));
+        $this->assertSame(0.0, OrderTotals::deliveryCharge(OrderType::PICK_UP, 'Bangladesh', 'Rangpur', [], 'Kotwali'));
+    }
+
+    public function test_running_the_command_again_changes_nothing_and_a_dry_run_writes_nothing(): void
+    {
+        $this->artisan('delivery:set-charges', ['--dry-run' => true])->assertSuccessful();
+        // setUp's own: the Dhaka area and the 120 default.
+        $this->assertSame(1, OrderArea::count());
+        $this->assertSame('120', (string) Settings::group('shipping_setup')->get('shipping_setup_area_wise_default_cost'));
+
+        // The shop had been on a flat rate: the charges need area-wise.
+        Settings::group('shipping_setup')->set(['shipping_setup_method' => ShippingMethod::FLAT_WISE]);
+        $this->artisan('delivery:set-charges')->assertSuccessful();
+        $first = OrderArea::orderBy('id')->get(['id', 'state', 'city', 'shipping_cost'])->toArray();
+
+        $this->artisan('delivery:set-charges')->assertSuccessful();
+
+        $this->assertSame($first, OrderArea::orderBy('id')->get(['id', 'state', 'city', 'shipping_cost'])->toArray());
+        $this->assertSame(3, OrderArea::count());
+        $this->assertSame(ShippingMethod::AREA_WISE, (int) Settings::group('shipping_setup')->get('shipping_setup_method'));
+        $this->assertSame('130', (string) Settings::group('shipping_setup')->get('shipping_setup_area_wise_default_cost'));
+        // The Dhaka area that was there is the one kept.
+        $this->assertSame('95', (string) OrderArea::where('state', 'Dhaka')->sole()->shipping_cost);
+    }
+
+    public function test_every_thana_of_the_city_area_is_a_thana_of_rangpur(): void
+    {
+        $this->assertSame([], array_diff(\App\Console\Commands\SetDeliveryCharges::RANGPUR_CITY_THANAS, \App\Support\Thanas::of('Rangpur')));
+        $this->assertTrue(\App\Support\Thanas::valid('Dhaka', 'Mirpur'));
+        $this->assertFalse(\App\Support\Thanas::valid('Rangpur', 'Mirpur'));
+        // The list also carries each thana's Bangla name, for the forms; what is
+        // saved and checked is the English name only.
+        $this->assertContains('Kotwali', \App\Support\Thanas::of('Rangpur'));
+        $this->assertNotContains('কোতোয়ালী', \App\Support\Thanas::of('Rangpur'));
+        $this->assertFalse(\App\Support\Thanas::valid('Rangpur', 'কোতোয়ালী'));
+        $this->assertContains('Mymensingh Sadar', \App\Support\Thanas::of('Mymensingh'));
+        $this->assertFalse(\App\Support\Thanas::valid('Rangpur', null));
+        // A district the list does not know (abroad) accepts anything.
+        $this->assertTrue(\App\Support\Thanas::valid('Ontario', 'Toronto'));
+        $this->assertCount(64, array_filter(array_map(fn($d) => \App\Support\Thanas::of($d['name']), json_decode(file_get_contents(public_path('data/bd-districts.json')), true)['districts'])));
+    }
 }

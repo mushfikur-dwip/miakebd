@@ -77,6 +77,10 @@ class GenerateProductFeed extends Command
         $noImage     = 0;
         $noPrice     = 0;
         $missingFile = [];
+        // The ids behind each count, so the owner can open those products
+        // instead of being told a number. Capped at 50 per reason: the log
+        // line is read by a person, and 1,000 ids is not read by anyone.
+        $leftOut     = ['no photo' => [], 'no price' => [], 'no brand' => []];
 
         Product::query()
             ->with(['media', 'brand', 'category', 'variations', 'seo'])
@@ -87,7 +91,7 @@ class GenerateProductFeed extends Command
             ->where('slug', '<>', '')
             ->orderBy('id')
             ->withReviewRating()
-            ->chunk(200, function ($products) use ($xml, $json, $meta, $siteUrl, &$written, &$noImage, &$noPrice, &$missingFile, &$jsonWritten, &$noBrand) {
+            ->chunk(200, function ($products) use ($xml, $json, $meta, $siteUrl, &$written, &$noImage, &$noPrice, &$missingFile, &$jsonWritten, &$noBrand, &$leftOut) {
                 foreach ($products as $product) {
                     // Only photos whose file is really on disk. Ten products
                     // had media rows whose files were gone (uploads 1685-1727,
@@ -116,6 +120,7 @@ class GenerateProductFeed extends Command
 
                     if (!$images) {
                         $noImage++;
+                        $this->note($leftOut, 'no photo', $product->id);
                         continue;
                     }
 
@@ -123,6 +128,7 @@ class GenerateProductFeed extends Command
 
                     if ($pricing['regular'] <= 0) {
                         $noPrice++;
+                        $this->note($leftOut, 'no price', $product->id);
                         continue;
                     }
 
@@ -133,6 +139,7 @@ class GenerateProductFeed extends Command
                         $jsonWritten++;
                     } else {
                         $noBrand++;
+                        $this->note($leftOut, 'no brand', $product->id);
                     }
                 }
             });
@@ -155,6 +162,19 @@ class GenerateProductFeed extends Command
             $this->warn("Left out {$noImage} with no product photo and {$noPrice} with no price - add them in the admin panel to include them.");
         }
 
+        // Printed AND logged: the feed is regenerated hourly by cron, where
+        // nobody reads stdout, and these three counts are the whole reason
+        // two thirds of the catalogue was missing from Google Shopping, the
+        // Meta catalogue and the agent feed without anyone noticing.
+        if ($summary = $this->leftOutSummary([
+            'no photo' => [$noImage, $leftOut['no photo']],
+            'no price' => [$noPrice, $leftOut['no price']],
+            'no brand' => [$noBrand, $leftOut['no brand']],
+        ])) {
+            $this->warn($summary);
+            \Illuminate\Support\Facades\Log::warning('Product feed: ' . $summary);
+        }
+
         if ($missingFile) {
             $message = 'Photo file missing on disk for product ids ' . implode(', ', $missingFile) . ' - re-upload their photos.';
             $this->warn($message);
@@ -162,6 +182,41 @@ class GenerateProductFeed extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Remember a product id behind one of the "left out" counts, up to 50.
+     *
+     * @param  array<string,list<int>>  $leftOut
+     */
+    private function note(array &$leftOut, string $reason, int $id): void
+    {
+        if (count($leftOut[$reason]) < 50) {
+            $leftOut[$reason][] = $id;
+        }
+    }
+
+    /**
+     * "left out of the feeds - no photo: 12 (41, 58, ...)" - the reasons that
+     * actually bit, each with its real count and the first 50 ids.
+     *
+     * @param  array<string,array{0: int, 1: list<int>}>  $leftOut
+     */
+    private function leftOutSummary(array $leftOut): ?string
+    {
+        $parts = [];
+
+        foreach ($leftOut as $reason => [$count, $ids]) {
+            if ($count > 0) {
+                $parts[] = $reason . ': ' . $count . ' (' . implode(', ', $ids)
+                    . ($count > count($ids) ? ', ...' : '') . ')';
+            }
+        }
+
+        return $parts === []
+            ? null
+            : 'left out of the feeds - ' . implode(', ', $parts)
+                . ' - fix these in the admin panel (no brand only affects the AI agent feed).';
     }
 
     /**
@@ -234,13 +289,19 @@ class GenerateProductFeed extends Command
      */
     private function jsonItem($handle, Product $product, string $id, array $images, array $pricing, string $siteUrl): bool
     {
-        $brand = SeoSchema::brandName($product);
+        $facts = ProductSeoContent::nameFacts($product);
+        // The brand row first; failing that, the brand the product's own name
+        // states ("Dove Micellar ... Shampoo"), which is the same value
+        // `brands:backfill` would attach and what the page's fact table and
+        // the generated text already show. 85% of the catalogue is filed under
+        // the placeholder brand, and dropping all of it left the agent feed
+        // with 229 of 1,553 products.
+        $brand = SeoSchema::brandName($product) ?: ($facts['brand'] ?: null);
 
         if (!$brand) {
             return false;
         }
 
-        $facts = ProductSeoContent::nameFacts($product);
         $gtin  = SeoSchema::gtinFor($product);
         $count = (int) $product->rating_star_count;
 

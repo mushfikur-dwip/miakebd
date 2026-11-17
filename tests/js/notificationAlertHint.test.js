@@ -14,7 +14,9 @@ test('the placeholder hint offers {link} only on messages sent once the order is
         'order_canceled_message', 'order_rejected_message']) {
         assert.equal(alerts.methods.placeholders(key), 'basic', key);
     }
-    for (const key of ['pos_order_message', 'pos_customer_message', 'admin_and_manager_new_order_message']) {
+    for (const key of ['pos_customer_message', 'admin_and_manager_new_order_message']) {
         assert.equal(alerts.methods.placeholders(key), false, key);
     }
+    // The till's own message has its own list, with the receipt link (posReceiptLink.test.js).
+    assert.equal(alerts.methods.placeholders('pos_order_message'), 'receipt');
 });

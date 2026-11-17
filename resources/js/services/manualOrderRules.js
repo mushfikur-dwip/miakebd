@@ -129,6 +129,7 @@ export function payload(form, lines, total) {
         phone: form.phone,
         full_name: String(form.full_name || "").trim(),
         state: form.state || null,
+        thana: form.thana || null,
         address: String(form.address || "").trim(),
         lines: requestLines(lines),
         discount: round2(form.discount),

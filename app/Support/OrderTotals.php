@@ -207,7 +207,7 @@ class OrderTotals
     {
         $address = Address::find($attributes['shipping_id'] ?? 0);
 
-        return self::deliveryCharge((int) ($attributes['order_type'] ?? 0), $address?->country, $address?->state, $lines);
+        return self::deliveryCharge((int) ($attributes['order_type'] ?? 0), $address?->country, $address?->state, $lines, $address?->city);
     }
 
     /**
@@ -218,7 +218,7 @@ class OrderTotals
      *
      * @param  array<int, array{product: ?Product, quantity: int}>  $lines
      */
-    public static function deliveryCharge(int $orderType, ?string $country, ?string $state, array $lines): float
+    public static function deliveryCharge(int $orderType, ?string $country, ?string $state, array $lines, ?string $thana = null): float
     {
         if ($orderType !== OrderType::DELIVERY) {
             return 0.0;
@@ -252,19 +252,38 @@ class OrderTotals
             $cost = (float) $setting('shipping_setup_area_wise_default_cost');
 
             if ($country !== null || $state !== null) {
-                // Same order the storefront lists them in, and the same rule:
-                // the last matching area wins.
+                // Same order the storefront lists them in, and the same rule
+                // (resources/js/services/deliveryArea.js): an area that names
+                // the address's thana beats the district's own area, which
+                // beats the default. An area's `city` holds its thanas,
+                // comma-separated; empty means the whole district. Among
+                // equals the last one wins.
+                $district = null;
+                $named    = null;
                 foreach (OrderArea::orderBy('id', 'desc')->get() as $area) {
-                    if ($area->country === $country && $area->state === $state) {
-                        $cost = (float) $area->shipping_cost;
+                    if ($area->country !== $country || $area->state !== $state) {
+                        continue;
+                    }
+                    $thanas = self::areaThanas($area->city);
+                    if ($thanas === []) {
+                        $district = (float) $area->shipping_cost;
+                    } elseif (filled($thana) && in_array($thana, $thanas, true)) {
+                        $named = (float) $area->shipping_cost;
                     }
                 }
+                $cost = $named ?? $district ?? $cost;
             }
 
             return $cost;
         }
 
         return 0.0;
+    }
+
+    /** @return list<string> the thanas a delivery area is limited to; none = the whole district */
+    public static function areaThanas(?string $city): array
+    {
+        return array_values(array_filter(array_map('trim', explode(',', (string) $city)), fn($thana) => $thana !== ''));
     }
 
     /**
@@ -288,7 +307,13 @@ class OrderTotals
             return 0.0;
         }
 
-        $coupon = Coupon::find($couponId);
+        // Locked, not just read: the per-customer limit below is a count of
+        // order_coupons rows that this checkout only writes at the end of its
+        // own transaction, so two carts posted at the same moment both read
+        // nought and both took the discount. Holding the coupon row makes
+        // concurrent redemptions of the SAME coupon queue up. (SQLite ignores
+        // the lock, so the tests cannot show the race - only MySQL can.)
+        $coupon = Coupon::whereKey($couponId)->lockForUpdate()->first();
         if (!$coupon) {
             throw new Exception(trans('all.message.coupon_not_exist'), 422);
         }

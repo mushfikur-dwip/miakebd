@@ -51,6 +51,10 @@ class ProductDetailsAdminResource extends JsonResource
             "add_to_flash_sale"            => $this->add_to_flash_sale,
             "offer_start_date"             => $this->offer_start_date,
             "offer_end_date"               => $this->offer_end_date,
+            // The amount typed in the Price Sheet, when this offer is one.
+            // The Offer tab shows such an offer as a percent with an end in
+            // 2099; with this it can say that saving there replaces it.
+            "special_price"                => $this->special_price === null ? null : AppLibrary::flatAmountFormat($this->special_price),
             "shipping_type"                => $this->shipping_type,
             "shipping_cost"                => AppLibrary::flatAmountFormat($this->shipping_cost),
             "is_product_quantity_multiply" => $this->is_product_quantity_multiply,

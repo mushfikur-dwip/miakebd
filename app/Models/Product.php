@@ -8,6 +8,7 @@ use App\Enums\Status;
 use App\Models\Concerns\HasOutletStock;
 use App\Models\Concerns\ResolvesMediaUrls;
 use App\Support\Search\ProductSearchResult;
+use App\Support\SpecialPrice;
 use Spatie\Image\Enums\Fit;
 use Spatie\MediaLibrary\HasMedia;
 use Illuminate\Support\Facades\Auth;
@@ -52,6 +53,10 @@ class Product extends Model implements HasMedia
         'shipping_and_return',
         'add_to_flash_sale',
         'discount',
+        // The amount typed in the Price Sheet's special price box; `discount`
+        // is derived from it (App\Support\SpecialPrice). Null for a percent
+        // offer and for a product with no offer.
+        'special_price',
         'offer_start_date',
         'offer_end_date',
         'shipping_type',
@@ -88,6 +93,7 @@ class Product extends Model implements HasMedia
         'shipping_and_return'          => 'string',
         'add_to_flash_sale'            => 'integer',
         'discount'                     => 'decimal:6',
+        'special_price'                => 'decimal:6',
         'offer_start_date'             => 'string',
         'offer_end_date'               => 'string',
         'shipping_type'                => 'integer',
@@ -95,6 +101,37 @@ class Product extends Model implements HasMedia
         'is_product_quantity_multiply' => 'integer',
 
     ];
+
+    /**
+     * Two prices that follow the selling price, kept right on every save -
+     * the product form, the Excel import, anything written later.
+     *
+     * variation_price is the price the storefront sorts and filters by. For a
+     * product without variations it is the selling price, but only the "add
+     * product" form wrote it: an edit left the old price behind and an import
+     * left 0, so "Price low to high" was out of order on the live site. A
+     * caller that writes variation_price itself is respected, and a product
+     * with variations keeps its lowest variation (ProductVariationService).
+     *
+     * A special price typed as an amount stands when the selling price moves
+     * (App\Support\SpecialPrice).
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (Product $product) {
+            if ($product->isDirty('selling_price') && !$product->isDirty('variation_price') && !$product->hasVariationRows()) {
+                $product->variation_price = $product->selling_price;
+            }
+
+            SpecialPrice::keepInStep($product);
+        });
+    }
+
+    /** Whether this product is sold in variations. One small query, asked only when its price changes. */
+    public function hasVariationRows(): bool
+    {
+        return $this->exists && ProductVariation::where('product_id', $this->id)->exists();
+    }
 
     /**
      * Products the website may show.
@@ -308,6 +345,38 @@ class Product extends Model implements HasMedia
         // once; until then phonePreviews falls back to the preview.
         $this->addMediaConversion('phone')->width(600)->keepOriginalImageFormat()->sharpen(10)
             ->performOnCollections('product');
+        // The link-preview card. WhatsApp, Messenger and RCS lay out the WIDE
+        // card only for an image at roughly 1.91:1; the 372x405 `cover` they
+        // were given renders as a 60px square beside the text, on the shop's
+        // main acquisition channel. Fill pads the photo onto a white
+        // 1200x630 canvas rather than cropping it (a cropped cosmetics bottle
+        // loses its label), as a jpeg at q80 - about 50 KB, well under the
+        // size WhatsApp silently skips.
+        // Existing photos need
+        // `php artisan media-library:regenerate "App\Models\Product" --only=social --only-missing --force`
+        // once; until then every page keeps exactly the image it has today
+        // (see socialImage).
+        $this->addMediaConversion('social')->fit(Fit::Fill, 1200, 630)->background('ffffff')
+            ->format('jpg')->quality(80)->performOnCollections('product');
+    }
+
+    /**
+     * The 1200x630 card for this product's first photo, or null when that
+     * file is not on disk - in which case the caller keeps the image it used
+     * before. Deliberately NOT firstConversionUrl(): its fallback is the
+     * original upload, which here can be a 3 MB PNG.
+     */
+    public function getSocialImageAttribute(): ?string
+    {
+        $media = $this->getMedia('product')->first();
+
+        if (!$media) {
+            return null;
+        }
+
+        return $media->hasGeneratedConversion('social') && self::conversionFileExists($media, 'social')
+            ? self::encodeMediaUrl($media->getUrl('social'))
+            : null;
     }
 
     public function category(): \Illuminate\Database\Eloquent\Relations\BelongsTo

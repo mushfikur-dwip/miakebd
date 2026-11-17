@@ -71,7 +71,9 @@
                         </div>
                         <textarea :name="notification.id"
                             class="w-full h-14 rounded-lg py-2 px-3 resize-none border transition border-[#EFF0F6] focus-within:border-primary/20">{{ notification.sms_message }}</textarea>
-                        <p v-if="placeholders(notification.language)" class="text-xs text-text mt-1">{{ $t('label.you_can_use') }} {name}, {order}<template v-if="placeholders(notification.language) === 'link'">, {link} — {link}: {{ $t('label.review_link_hint') }}</template></p>
+                        <!-- The till's message has its own words; its {link} is the sale's private receipt page. -->
+                        <p v-if="placeholders(notification.language) === 'receipt'" class="text-xs text-text mt-1">{{ $t('label.you_can_use') }} {name}, {order}, {total}, {shop}, {time}, {date}, {link} — {link}: {{ saleTr('receipt_link_hint') }}</p>
+                        <p v-else-if="placeholders(notification.language)" class="text-xs text-text mt-1">{{ $t('label.you_can_use') }} {name}, {order}<template v-if="placeholders(notification.language) === 'link'">, {link} — {link}: {{ $t('label.review_link_hint') }}</template></p>
                     </div>
                     <input type="hidden" name="type" :value="notificationAlert.slug">
                     <div class="col-12">
@@ -120,6 +122,7 @@
 import LoadingComponent from "../../components/LoadingComponent";
 import alertService from "../../../../services/alertService";
 import switchEnum from "../../../../enums/modules/switchEnum";
+import { tr as saleTr } from "../../posOrders/posSaleText";
 
 export default {
     name: "NotificationAlertComponent",
@@ -172,10 +175,16 @@ export default {
         },
     },
     methods: {
+        saleTr: saleTr,
         // Which placeholders a message's hint lists: 'link' adds {link}, the
         // review link, which only opens once the order is delivered; 'basic'
-        // is {name} and {order}; false shows no hint.
+        // is {name} and {order}; 'receipt' is the till's own list, whose
+        // {link} is the sale's private receipt page (SMS only); false shows
+        // no hint.
         placeholders: function (language) {
+            if (language === 'pos_order_message') {
+                return 'receipt';
+            }
             if (['order_delivered_message', 'review_reminder_message'].includes(language)) {
                 return 'link';
             }

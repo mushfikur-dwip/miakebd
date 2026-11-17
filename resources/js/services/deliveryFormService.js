@@ -1,6 +1,8 @@
 import phoneService from "./phoneService";
+import { thanasOf } from "../data/bdThanas";
 
-const FIELDS = ["full_name", "phone", "state", "address", "email"];
+// `city` is the thana.
+const FIELDS = ["full_name", "phone", "state", "city", "address", "email"];
 
 // Shared by the guest's one-step checkout form and the address card, so both
 // validate, send and report errors the same way.
@@ -15,6 +17,7 @@ export default {
             full_name: source.name || "",
             phone: localNumber ? "0" + phoneService.local(source.phone) : "",
             state: "",
+            city: "",
             address: "",
             email: "",
         };
@@ -25,6 +28,9 @@ export default {
             full_name: address.full_name || "",
             phone: address.phone ? "0" + phoneService.local(address.phone) : "",
             state: address.state || "",
+            // Kept only while it is a thana of that district: an address saved
+            // before the thana box existed has none.
+            city: thanasOf(address.state).includes(address.city) ? address.city : "",
             address: address.address || "",
             email: address.email || "",
         };
@@ -54,6 +60,8 @@ export default {
 
         if (!form.state) {
             errors.state = t("message.district_required");
+        } else if (thanasOf(form.state).length > 0 && !thanasOf(form.state).includes(form.city)) {
+            errors.city = t("message.thana_required");
         }
 
         const address = String(form.address || "").trim();
@@ -83,6 +91,7 @@ export default {
             phone: phoneService.local(form.phone),
             country: "Bangladesh",
             state: form.state,
+            city: form.city || "",
             address: String(form.address || "").replace(/\s+/g, " ").trim(),
         };
     },

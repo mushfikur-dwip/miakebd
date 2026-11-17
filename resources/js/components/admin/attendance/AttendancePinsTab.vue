@@ -15,6 +15,9 @@
                             <span v-if="employee.has_pin && employee.tracked_from" class="text-gray-500">
                                 · {{ tr('tracked_from', { d: dmy(employee.tracked_from) }) }}
                             </span>
+                            <span v-if="employee.has_pin && employee.last_time" class="text-gray-500">
+                                · {{ tr('own_time_row', { t: at(employee.last_time) }) }}
+                            </span>
                         </div>
                         <div v-if="employee.locked" class="text-xs text-red-700 font-medium mt-0.5">
                             {{ tr('locked_badge', { n: employee.minutes_left }) }}
@@ -38,14 +41,40 @@
                 <!-- The PIN is on screen only while it is typed, for this one row. -->
                 <form v-if="editing === employee.id" class="mt-3 pt-3 border-t grid gap-2 sm:grid-cols-2" @submit.prevent="savePin(employee)">
                     <div>
-                        <label class="db-field-title">{{ tr('new_pin') }}</label>
-                        <input v-model="form.new_pin" type="password" inputmode="numeric" autocomplete="new-password"
-                            maxlength="8" class="db-field-control" />
+                        <label :for="'attendanceNewPin' + employee.id" class="db-field-title">{{ tr('new_pin') }}</label>
+                        <AttendancePinInput :id="'attendanceNewPin' + employee.id" v-model="form.new_pin" />
                     </div>
                     <div>
-                        <label class="db-field-title">{{ tr('confirm_pin') }}</label>
-                        <input v-model="form.confirm" type="password" inputmode="numeric" autocomplete="new-password"
-                            maxlength="8" class="db-field-control" />
+                        <label :for="'attendanceConfirmPin' + employee.id" class="db-field-title">{{ tr('confirm_pin') }}</label>
+                        <AttendancePinInput :id="'attendanceConfirmPin' + employee.id" v-model="form.confirm" />
+                    </div>
+                    <p v-if="employee.has_pin" class="sm:col-span-2 text-xs text-gray-500">{{ tr('pin_keep_help') }}</p>
+
+                    <!-- This employee's own last time for sign-in, given beside
+                         the PIN. Three selects, as in Settings - never a
+                         native time input. -->
+                    <div class="sm:col-span-2">
+                        <label :for="'attendanceTimeMode' + employee.id" class="db-field-title">{{ tr('own_time_label') }}</label>
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <select :id="'attendanceTimeMode' + employee.id" v-model="form.mode" class="db-field-control w-auto">
+                                <option value="shop">{{ tr('own_time_shop', { t: at(shopTime) }) }}</option>
+                                <option value="own">{{ tr('own_time_own') }}</option>
+                            </select>
+                            <template v-if="form.mode === 'own'">
+                                <select v-model.number="form.time.hour" class="db-field-control w-auto" :aria-label="tr('hour')">
+                                    <option v-for="hour in HOURS" :key="hour" :value="hour">{{ hour }}</option>
+                                </select>
+                                <span class="font-semibold">:</span>
+                                <select v-model.number="form.time.minute" class="db-field-control w-auto" :aria-label="tr('minute')">
+                                    <option v-for="minute in MINUTES" :key="minute" :value="minute">{{ pad2(minute) }}</option>
+                                </select>
+                                <select v-model="form.time.ampm" class="db-field-control w-auto" :aria-label="tr('own_time_label')">
+                                    <option value="AM">{{ tr('am') }}</option>
+                                    <option value="PM">{{ tr('pm') }}</option>
+                                </select>
+                            </template>
+                        </div>
+                        <p class="mt-1 text-xs text-gray-500">{{ tr('own_time_help') }}</p>
                     </div>
                     <p v-if="formMessage" class="sm:col-span-2 rounded-md bg-red-50 text-red-700 p-2 text-sm" role="alert">{{ formMessage }}</p>
                     <div class="sm:col-span-2 flex flex-wrap gap-2">
@@ -74,8 +103,9 @@
 </template>
 
 <script>
-import { tr, reasonText } from "./attendanceText";
-import { dmy } from "./attendanceTime";
+import AttendancePinInput from "./AttendancePinInput";
+import { tr, at, reasonText } from "./attendanceText";
+import { dmy, HOURS, MINUTES, pad2, toParts, fromParts } from "./attendanceTime";
 import { post } from "./attendanceHttp";
 
 /**
@@ -88,6 +118,7 @@ import { post } from "./attendanceHttp";
  */
 export default {
     name: "AttendancePinsTab",
+    components: { AttendancePinInput },
     props: {
         pin: { type: String, required: true },
         state: { type: Object, required: true },
@@ -100,27 +131,62 @@ export default {
             busy: false,
             message: "",
             formMessage: "",
-            form: { new_pin: "", confirm: "" },
+            HOURS: HOURS,
+            MINUTES: MINUTES,
+            // The PIN being typed, and this employee's last time for sign-in:
+            // "shop" follows the Settings tab, "own" is the three selects.
+            form: { new_pin: "", confirm: "", mode: "shop", time: toParts("10:15") },
         };
     },
     computed: {
         employees: function () {
             return (this.state && this.state.employees) || [];
         },
+        // The shop's general last time, which everyone without a time of
+        // their own follows.
+        shopTime: function () {
+            return (this.state && this.state.settings && this.state.settings.last_time) || "10:15";
+        },
     },
     methods: {
         tr: tr,
+        at: at,
         dmy: dmy,
+        pad2: pad2,
         start: function (employee) {
             this.editing = employee.id;
             this.confirming = null;
             this.formMessage = "";
-            this.form = { new_pin: "", confirm: "" };
+            this.form = {
+                new_pin: "",
+                confirm: "",
+                mode: employee.last_time ? "own" : "shop",
+                time: toParts(employee.last_time || this.shopTime),
+            };
             this.$emit("touched");
         },
         stop: function () {
             this.editing = null;
-            this.form = { new_pin: "", confirm: "" };
+            this.form = { new_pin: "", confirm: "", mode: "shop", time: toParts(this.shopTime) };
+        },
+        /** The time the form holds: `HH:MM`, or null for the shop's own. */
+        chosenTime: function () {
+            return this.form.mode === "own" ? fromParts(this.form.time) : null;
+        },
+        /**
+         * The request this form stands for, or null when there is nothing to
+         * send. With a PIN typed, the PIN and the time are saved together;
+         * with the boxes left empty only the time is, which needs the
+         * employee to have a PIN already.
+         */
+        requestFor: function (employee) {
+            const base = { pin: this.pin, employee_id: employee.id };
+
+            if (this.form.new_pin) {
+                return Object.assign(base, { action: "set", new_pin: this.form.new_pin, last_time: this.chosenTime() });
+            }
+
+            return employee.has_pin ? Object.assign(base, { action: "time", last_time: this.chosenTime() }) : null;
         },
         remove: function (employee) {
             this.editing = null;
@@ -145,19 +211,23 @@ export default {
                 return Promise.resolve();
             }
 
-            const newPin = this.form.new_pin;
+            const body = this.requestFor(employee);
+            if (!body) {
+                // No PIN yet and none typed: nothing to save a time against.
+                this.formMessage = reasonText({ status: 422, reason: "pin_format", data: {} });
+                return Promise.resolve();
+            }
+
+            const said = body.action === "set" ? tr("pin_saved") : tr("time_saved");
             this.busy = true;
             this.formMessage = "";
 
-            return post("admin/employee-pin", {
-                pin: this.pin,
-                employee_id: employee.id,
-                action: "set",
-                new_pin: newPin,
-            }).then((result) => {
-                // Off the screen whatever happened.
-                this.form = { new_pin: "", confirm: "" };
-                if (this.took(result, tr("pin_saved"))) {
+            return post("admin/employee-pin", body).then((result) => {
+                // The PIN is off the screen whatever happened; the time stays
+                // so a refused one can be corrected.
+                this.form.new_pin = "";
+                this.form.confirm = "";
+                if (this.took(result, said)) {
                     this.editing = null;
                 } else {
                     this.formMessage = reasonText(result);

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Frontend;
 
 
+use App\Support\PublicErrorMessage;
 use App\Http\Controllers\Admin\AdminController;
 use App\Http\Resources\ProductSectionDetailsResource;
 use App\Http\Resources\ProductSectionResource;
@@ -26,7 +27,7 @@ class ProductSectionController extends AdminController
         try {
             return ProductSectionDetailsResource::collection($this->productSectionService->productSectionWithProduct());
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -35,7 +36,7 @@ class ProductSectionController extends AdminController
         try {
             return new ProductSectionResource($this->productSectionService->show($productSection));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 }

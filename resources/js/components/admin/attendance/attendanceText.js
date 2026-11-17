@@ -31,6 +31,9 @@ const text = {
         absent: "Absent",
         leave: "Leave",
         waiting: "Not signed in",
+        sign_in_by: "sign in by {t}",
+        off_day_row: "Off day",
+        closed_day_row: "Shop closed",
         signed_in_at: "Present {t}",
         locked_row: "Locked, {n} min left",
         locked_row_one: "Locked, 1 min left",
@@ -45,6 +48,7 @@ const text = {
         no_tracked: "Nobody has a PIN yet. Open Admin with the PIN and set one for each employee.",
         signed_in_ok: "{name} is present at {t}.",
         already_ok: "{name} already signed in at {t}.",
+        already_plain: "{name} is already marked present.",
         device_name_here: "This device: {name}",
 
         // --- PIN pad ---
@@ -65,7 +69,7 @@ const text = {
         admin_pin_help: "The PIN is kept on this page only. It is forgotten when you leave and after 5 quiet minutes.",
         open_admin: "Open",
         close_admin: "Close",
-        default_pin_warning: "Attendance still uses the starting PIN 51920. Change it in Settings so only you can correct a day.",
+        default_pin_warning: "Attendance still uses the starting PIN. Change it in Settings so only you can correct a day.",
         wrong_tries_notice: "{n} wrong PIN tries since this was last opened.",
         wrong_tries_notice_one: "1 wrong PIN try since this was last opened.",
         wrong_tries_last: "Last at {t}.",
@@ -97,8 +101,8 @@ const text = {
         saved: "Saved.",
         set_by_pin: "Signed in with the PIN at {t}",
         set_by_admin: "Set by {by}",
+        set_by_admin_on: "Set by {by} on {d} at {t}",
         set_by_auto: "Not signed in by the last time",
-        set_at: "on {t}",
         nothing_recorded: "Nothing recorded for this day.",
         future_day_note: "A day still to come takes only Leave, for planned leave.",
         not_active: "no longer active",
@@ -106,7 +110,7 @@ const text = {
 
         // --- PINs tab ---
         set_pin: "Set PIN",
-        change_pin: "Change PIN",
+        change_pin: "Change PIN / time",
         remove_pin: "Remove PIN",
         unlock: "Unlock",
         new_pin: "New PIN (4-8 digits)",
@@ -120,6 +124,13 @@ const text = {
         pin_removed: "PIN removed.",
         unlocked: "Unlocked.",
         locked_badge: "Locked {n} min",
+        own_time_label: "Last time for sign-in",
+        own_time_shop: "Same as the shop ({t})",
+        own_time_own: "A time of their own",
+        own_time_help: "After this time this employee cannot sign in and is marked Absent.",
+        own_time_row: "last time {t}",
+        pin_keep_help: "Leave the two PIN boxes empty to keep the PIN and change only the time.",
+        time_saved: "Last time saved.",
         no_employees: "No employee for this login to manage.",
 
         // --- settings tab ---
@@ -127,10 +138,13 @@ const text = {
         off_days_help: "Tick every day the shop keeps no attendance.",
         opens_at_label: "Sign-in opens",
         last_time_label: "Last time for sign-in",
+        last_time_help: "For everyone who has no time of their own. One employee's own time is set in the PINs tab.",
         max_tries_label: "Wrong PINs allowed",
         lock_minutes_label: "Locked for (minutes)",
         devices_only_label: "Sign-in only on approved devices",
         devices_only_help: "Off: anyone signed in to the website can give attendance from any phone. On: only the devices below.",
+        telegram_sign_in_label: "Telegram message when an employee signs in",
+        telegram_sign_in_help: "Sent to the shop's Telegram chat (Settings → Telegram) with the time, the branch and the login used.",
         save_settings: "Save settings",
         settings_saved: "Settings saved.",
         hour: "Hour",
@@ -161,8 +175,8 @@ const text = {
         yes_save: "Yes, save",
         change_admin_pin: "Change the admin PIN",
         current_pin: "Current PIN",
-        admin_pin_changed: "The admin PIN is changed.",
-        forgot_pin_help: "If the PIN is forgotten, it can be put back to 51920 from the server.",
+        admin_pin_changed: "The admin PIN is changed. Type the new one to carry on.",
+        forgot_pin_help: "If the PIN is forgotten, it can be put back to the starting PIN from the server.",
 
         // --- history tab ---
         history_title: "History",
@@ -176,6 +190,7 @@ const text = {
         load_more: "Show more",
         no_events: "Nothing recorded yet.",
         system: "the website",
+        shop_time: "the shop's time",
         switch_on: "on",
         switch_off: "off",
 
@@ -188,6 +203,7 @@ const text = {
         action_clear: "Day cleared",
         action_pin_set: "PIN set",
         action_pin_removed: "PIN removed",
+        action_time_set: "Last time changed",
         action_settings_changed: "Settings changed",
         action_special_day: "Special day changed",
         action_device_approved: "Device approved",
@@ -231,6 +247,9 @@ const text = {
         reason_pin_matches_employee: "An employee already uses that PIN. Choose a different one.",
         reason_future_mark: "A day still to come can only be set to Leave, or cleared.",
         reason_invalid_window: "The opening time must not be after the last time.",
+        reason_time_before_opening: "The last time must be after the opening time ({t}).",
+        reason_pin_needed_first: "Give this employee a PIN first.",
+        reason_opens_after_employee_time: "{name} has a last time of {t}. The opening time must be before it.",
         error_validation: "Please check what you typed and try again.",
         error_throttle: "Too many requests just now. Wait a minute and try again.",
         error_server: "The server could not do that. Try again.",
@@ -251,6 +270,9 @@ const text = {
         absent: "অনুপস্থিত",
         leave: "ছুটি",
         waiting: "সাইন ইন করা হয়নি",
+        sign_in_by: "{t}-এর মধ্যে সাইন ইন করতে হবে",
+        off_day_row: "সাপ্তাহিক ছুটি",
+        closed_day_row: "দোকান বন্ধ",
         signed_in_at: "উপস্থিত {t}",
         locked_row: "লক, আরও {n} মিনিট",
         locked_row_one: "লক, আরও ১ মিনিট",
@@ -265,6 +287,7 @@ const text = {
         no_tracked: "কারও পিন এখনো দেওয়া হয়নি। পিন দিয়ে অ্যাডমিন খুলে প্রত্যেকের পিন ঠিক করুন।",
         signed_in_ok: "{name} {t}-এ উপস্থিত।",
         already_ok: "{name} আগেই {t}-এ সাইন ইন করেছেন।",
+        already_plain: "{name} আগে থেকেই উপস্থিত আছেন।",
         device_name_here: "এই ডিভাইস: {name}",
 
         // --- PIN pad ---
@@ -285,7 +308,7 @@ const text = {
         admin_pin_help: "পিন শুধু এই পেজেই থাকে। পেজ ছাড়লে এবং ৫ মিনিট কিছু না করলে মুছে যায়।",
         open_admin: "খুলুন",
         close_admin: "বন্ধ করুন",
-        default_pin_warning: "হাজিরায় এখনো শুরুর পিন 51920 চলছে। সেটিংসে গিয়ে বদলে নিন, যাতে শুধু আপনিই দিন ঠিক করতে পারেন।",
+        default_pin_warning: "হাজিরায় এখনো শুরুর পিন চলছে। সেটিংসে গিয়ে বদলে নিন, যাতে শুধু আপনিই দিন ঠিক করতে পারেন।",
         wrong_tries_notice: "গতবার খোলার পর {n} বার ভুল পিন দেওয়া হয়েছে।",
         wrong_tries_notice_one: "গতবার খোলার পর ১ বার ভুল পিন দেওয়া হয়েছে।",
         wrong_tries_last: "শেষবার {t}।",
@@ -317,8 +340,8 @@ const text = {
         saved: "সেভ হয়েছে।",
         set_by_pin: "{t}-এ পিন দিয়ে সাইন ইন",
         set_by_admin: "{by} বসিয়েছেন",
+        set_by_admin_on: "{by} বসিয়েছেন, {d} তারিখে {t}-এ",
         set_by_auto: "শেষ সময়ের মধ্যে সাইন ইন হয়নি",
-        set_at: "{t}-এ",
         nothing_recorded: "এই দিনের কিছু লেখা নেই।",
         future_day_note: "সামনের দিনে শুধু ছুটি বসানো যায়, আগে থেকে ঠিক করা ছুটির জন্য।",
         not_active: "আর কাজ করেন না",
@@ -326,7 +349,7 @@ const text = {
 
         // --- PINs tab ---
         set_pin: "পিন দিন",
-        change_pin: "পিন বদলান",
+        change_pin: "পিন / সময় বদলান",
         remove_pin: "পিন সরান",
         unlock: "লক খুলুন",
         new_pin: "নতুন পিন (৪-৮ সংখ্যা)",
@@ -340,6 +363,13 @@ const text = {
         pin_removed: "পিন সরানো হয়েছে।",
         unlocked: "লক খোলা হয়েছে।",
         locked_badge: "লক {n} মিনিট",
+        own_time_label: "সাইন ইনের শেষ সময়",
+        own_time_shop: "দোকানের সময় ({t})",
+        own_time_own: "নিজের আলাদা সময়",
+        own_time_help: "এই সময়ের পর এই কর্মী সাইন ইন করতে পারবেন না এবং অনুপস্থিত ধরা হবে।",
+        own_time_row: "শেষ সময় {t}",
+        pin_keep_help: "শুধু সময় বদলাতে চাইলে পিনের দুটি ঘর ফাঁকা রাখুন, পিন আগেরটাই থাকবে।",
+        time_saved: "শেষ সময় সেভ হয়েছে।",
         no_employees: "এই লগইনের জন্য কোনো কর্মী নেই।",
 
         // --- settings tab ---
@@ -347,10 +377,13 @@ const text = {
         off_days_help: "যেসব দিনে দোকান হাজিরা রাখে না, সেগুলো টিক দিন।",
         opens_at_label: "সাইন ইন শুরুর সময়",
         last_time_label: "সাইন ইনের শেষ সময়",
+        last_time_help: "যাদের নিজের আলাদা সময় নেই তাদের সবার জন্য। একজন কর্মীর আলাদা সময় পিন ট্যাবে দেওয়া যায়।",
         max_tries_label: "কতবার ভুল পিন দেওয়া যাবে",
         lock_minutes_label: "কত মিনিট লক থাকবে",
         devices_only_label: "শুধু অনুমোদিত ডিভাইসে সাইন ইন",
         devices_only_help: "বন্ধ: ওয়েবসাইটে লগইন থাকলে যেকোনো ফোন থেকে হাজিরা দেওয়া যাবে। চালু: শুধু নিচের ডিভাইসগুলো থেকে।",
+        telegram_sign_in_label: "কর্মী সাইন ইন করলে টেলিগ্রামে মেসেজ",
+        telegram_sign_in_help: "দোকানের টেলিগ্রাম চ্যাটে (সেটিংস → টেলিগ্রাম) সময়, শাখা আর কোন লগইন থেকে দেওয়া হয়েছে তা সহ যাবে।",
         save_settings: "সেটিংস সেভ করুন",
         settings_saved: "সেটিংস সেভ হয়েছে।",
         hour: "ঘণ্টা",
@@ -381,8 +414,8 @@ const text = {
         yes_save: "হ্যাঁ, সেভ করুন",
         change_admin_pin: "অ্যাডমিন পিন বদলান",
         current_pin: "এখনকার পিন",
-        admin_pin_changed: "অ্যাডমিন পিন বদলে গেছে।",
-        forgot_pin_help: "পিন ভুলে গেলে সার্ভার থেকে আবার 51920 করা যায়।",
+        admin_pin_changed: "অ্যাডমিন পিন বদলে গেছে। চালিয়ে যেতে নতুন পিন দিন।",
+        forgot_pin_help: "পিন ভুলে গেলে সার্ভার থেকে আবার শুরুর পিনে ফেরানো যায়।",
 
         // --- history tab ---
         history_title: "ইতিহাস",
@@ -396,6 +429,7 @@ const text = {
         load_more: "আরও দেখুন",
         no_events: "এখনো কিছু লেখা হয়নি।",
         system: "ওয়েবসাইট",
+        shop_time: "দোকানের সময়",
         switch_on: "চালু",
         switch_off: "বন্ধ",
 
@@ -408,6 +442,7 @@ const text = {
         action_clear: "দিন মুছে ফেলা হয়েছে",
         action_pin_set: "পিন দেওয়া হয়েছে",
         action_pin_removed: "পিন সরানো হয়েছে",
+        action_time_set: "শেষ সময় বদলানো হয়েছে",
         action_settings_changed: "সেটিংস বদলানো হয়েছে",
         action_special_day: "বিশেষ দিন বদলানো হয়েছে",
         action_device_approved: "ডিভাইস অনুমোদন",
@@ -451,6 +486,9 @@ const text = {
         reason_pin_matches_employee: "এই পিন আরেকজন কর্মী ব্যবহার করছেন। অন্য একটি দিন।",
         reason_future_mark: "সামনের দিনে শুধু ছুটি বসানো যায়, বা মুছে ফেলা যায়।",
         reason_invalid_window: "শুরুর সময় শেষ সময়ের পরে হতে পারে না।",
+        reason_time_before_opening: "শেষ সময় সাইন ইন শুরুর সময়ের ({t}) পরে হতে হবে।",
+        reason_pin_needed_first: "আগে এই কর্মীকে পিন দিন।",
+        reason_opens_after_employee_time: "{name}-এর শেষ সময় {t}। সাইন ইন শুরুর সময় এর আগে হতে হবে।",
         error_validation: "যা লিখেছেন একবার দেখে আবার চেষ্টা করুন।",
         error_throttle: "একসাথে অনেক অনুরোধ গেছে। এক মিনিট পরে আবার চেষ্টা করুন।",
         error_server: "সার্ভার কাজটি করতে পারেনি। আবার চেষ্টা করুন।",
@@ -531,6 +569,11 @@ export function reasonText(result) {
             return tr("reason_marked_by_admin", { state: stateName(data.state) });
         case "pin_format":
             return tr("reason_pin_format", { min: data.min ?? 4, max: data.max ?? 8 });
+        case "time_before_opening":
+            return tr("reason_time_before_opening", { t: at(data.opens_at) });
+        case "opens_after_employee_time":
+            return tr("reason_opens_after_employee_time", { name: data.employee || "", t: at(data.last_time) });
+        case "pin_needed_first":
         case "device_not_approved":
         case "employee_not_found":
         case "device_not_found":

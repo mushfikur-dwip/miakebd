@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Frontend;
 
 
+use App\Support\PublicErrorMessage;
 use App\Http\Controllers\Admin\AdminController;
 use Exception;
 use App\Services\OrderAreaService;
@@ -24,7 +25,7 @@ class OrderAreaController extends AdminController
         try {
             return OrderAreaResource::collection($this->orderAreaService->list($request));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 }

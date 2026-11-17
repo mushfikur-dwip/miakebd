@@ -63,6 +63,9 @@ class ScheduleFallback
         return [
             'meta-events' => [60, fn () => self::sendMetaEvents()],
             'tiktok-events' => [60, fn () => self::sendTikTokEvents()],
+            // Steadfast parcel statuses for the Online Orders list (and the
+            // order turning Delivered when Steadfast delivered it).
+            'steadfast-status' => [600, fn () => Artisan::call('steadfast:sync-status', ['--limit' => 40])],
             'product-feed' => [3600, fn () => Artisan::call('feeds:products')],
             'sitemap' => [86400, fn () => Artisan::call('sitemap:generate')],
             'llms' => [86400, fn () => Artisan::call('seo:llms')],
@@ -70,6 +73,16 @@ class ScheduleFallback
             'indexnow' => [3600, fn () => Artisan::call('indexnow:submit')],
             'search-log-prune' => [86400, fn () => Artisan::call('search-log:prune')],
             'review-reminders' => [3600, fn () => Artisan::call('reviews:remind')],
+            // Till receipt links past their three days. They already refuse
+            // to open; this erases them. One indexed UPDATE.
+            'receipt-links' => [3600, fn () => PosReceipt::destroyExpired()],
+            // Last on purpose: the MySQL cache table growing for ever matters,
+            // but never before an ad event, the feed or a review reminder.
+            'cache-prune' => [86400, fn () => CachePrune::expired()],
+            // After the cache prune, so this is the very last thing a page
+            // view ever pays for: nothing breaks while an abandoned draft sits
+            // in the orders table for one more day.
+            'orders-sweep-drafts' => [86400, fn () => Artisan::call('orders:sweep-drafts')],
         ];
     }
 
@@ -98,6 +111,15 @@ class ScheduleFallback
                 } catch (\Throwable $e) {
                     Log::warning("Scheduled task fallback '{$name}' failed: " . $e->getMessage());
                 }
+
+                // One job per request. Claiming all nine at once held a single
+                // PHP worker for minutes - the feed, the sitemap, seo:generate
+                // over the whole catalogue and the review SMS back to back -
+                // on a plan with sixty of them. The rest get the next page
+                // view, which is why the per-minute event senders are first in
+                // tasks(): they must not queue behind the daily SEO jobs.
+                // Outside the try: a task that failed still used up its turn.
+                break;
             }
         } catch (\Throwable $e) {
             Log::warning('Scheduled task fallback skipped: ' . $e->getMessage());

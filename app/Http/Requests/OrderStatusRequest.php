@@ -27,6 +27,9 @@ class OrderStatusRequest extends FormRequest
 
         return [
             'status' => ['required', 'numeric'],
+            // The status the screen showed when Accept was pressed (admin
+            // Online Orders); refused when the order has moved on since.
+            'expected_status' => ['nullable', 'integer'],
         ];
     }
 }

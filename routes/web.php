@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Frontend\PaymentController;
+use App\Http\Controllers\Frontend\PosReceiptController;
 use App\Http\Controllers\Frontend\RootController;
 use App\Http\Controllers\Installer\InstallerController;
 use Illuminate\Support\Facades\Route;
@@ -44,6 +45,8 @@ Route::get('/home', function (\Illuminate\Http\Request $request) {
 })->middleware(['installed']);
 Route::get('/product/{product:slug}', [RootController::class, 'product'])
     ->middleware(['installed'])
+    // A product whose name was corrected: its old address answers 301.
+    ->missing(fn ($request, $missing) => \App\Support\MovedProduct::page($request, $missing))
     ->name('product.show');
 
 // "All Product" is the root category, so its listing only ever covered its own
@@ -111,6 +114,14 @@ Route::get('/concern/{slug}', [RootController::class, 'collectionConcern'])
     ->where('slug', '[A-Za-z0-9\-_.]+')
     ->name('collection.concern');
 
+// "best sunscreen for oily skin in bangladesh": the products that match a
+// type AND a concern. Published only with enough of them, otherwise a real
+// 404. See CollectionMetaResolver::PAIR.
+Route::get('/best/{slug}', [RootController::class, 'collectionBest'])
+    ->middleware(['installed'])
+    ->where('slug', '[A-Za-z0-9\-_.]+')
+    ->name('collection.best');
+
 // Origin landing pages ("korean skincare price in bangladesh", "korean
 // cosmetics rangpur"): /korean-skincare and /japanese-skincare, from
 // products.seo_origin. Top-level addresses, constrained to the slugs
@@ -124,6 +135,13 @@ Route::get('/{originPage}', [RootController::class, 'collectionOrigin'])
 Route::get('/offers', [RootController::class, 'offers'])
     ->middleware(['installed'])
     ->name('offers');
+
+// The fashion department's front page: its banner, Women and Men, the
+// categories under them and the newest fashion products. A real 404 until
+// the "fashion" category exists. See App\Support\FashionPage.
+Route::get('/fashion', [RootController::class, 'fashion'])
+    ->middleware(['installed'])
+    ->name('fashion');
 
 // CMS and landing pages: server-rendered titles, descriptions and (for CMS
 // pages) content, and a real 404 when the record is missing or switched off.
@@ -188,6 +206,19 @@ Route::prefix('payment')->name('payment.')->middleware(['installed'])->group(fun
         ->name('successful');
 });
 
+// A till sale's receipt, opened from the link in the customer's SMS. The
+// address is the key (App\Support\PosReceipt), so this is deliberately NOT a
+// page of the shop: the `web` group is left out, which means no session, no
+// cookie and none of the ad-click or landing-event middleware - nothing that
+// would note or report the address. Everything under /r/ is taken here, so a
+// link with a stray character, a wrong one or an expired one gets this page's
+// own answer and never falls through to the shop's pages and their pixels.
+Route::get('/r/{token}', [PosReceiptController::class, 'show'])
+    ->where('token', '.*')
+    ->withoutMiddleware('web')
+    ->middleware(['installed', 'throttle:receipt-page'])
+    ->name('pos.receipt');
+
 // /storage normally resolves through the public/storage symlink and never
 // reaches PHP. On this host it does not work: LiteSpeed does not follow the
 // symlink, so every uploaded image 404'd with an HTML body (proving the request
@@ -218,6 +249,15 @@ Route::fallback(function (\Illuminate\Http\Request $request) {
     // Don't catch API routes
     if ($request->is('api/*')) {
         abort(404);
+    }
+
+    // A till receipt's address in a shape the /r/ route above does not take
+    // - "/R/...", "//r/..." - opens nothing, but it may still carry a real
+    // secret, and the shop's 404 page below would hand the address to the ad
+    // pixels. It gets the receipt page's own "closed" answer, which runs no
+    // script at all.
+    if (\App\Support\PosReceipt::looksLikeAddress($request->getPathInfo())) {
+        return app(PosReceiptController::class)->closed();
     }
 
     // Real SPA screens get the shell; unknown addresses a 404. See

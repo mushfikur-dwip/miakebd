@@ -82,6 +82,9 @@ return [
         "product"                    => "المنتج",
     ],
     'message' => [
+        'language_file_invalid'            => '.هذا ليس ملف لغة',
+        'invalid_order_products'           => '.تعذر قراءة سلة الشراء. يرجى تحديث الصفحة والمحاولة مرة أخرى',
+        'review_photo_limit'               => '.يمكنك إضافة :count صور كحد أقصى إلى المراجعة',
         'validation_error'                 => '.خطأ في التحقق من القيم',
         'credentials_error'                => '.خطأ في بيانات الاعتماد',
         'credentials_invalid'              => '.بيانات اعتماد غير صالحة أو تم حظرك',

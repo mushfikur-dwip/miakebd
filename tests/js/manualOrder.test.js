@@ -79,12 +79,12 @@ test('the order body carries what and how many, never a price', () => {
     const lines = setQuantity(addItem(addItem([], toner()), wash()), 1, 3);
     const body = payload({
         source: sourceEnum.MESSENGER, outlet_id: 4, order_type: 5, phone: '1712345678', full_name: '  Rima ',
-        state: 'Rangpur', address: ' House 12 ', discount: '20', shipping_charge: '60', paid: 0, note: ' Gift wrap ',
+        state: 'Rangpur', thana: 'Rangpur Sadar', address: ' House 12 ', discount: '20', shipping_charge: '60', paid: 0, note: ' Gift wrap ',
     }, lines, 1715);
 
     assert.deepEqual(body, {
         source: 25, outlet_id: 4, order_type: 5, phone: '1712345678', full_name: 'Rima', state: 'Rangpur',
-        address: 'House 12',
+        thana: 'Rangpur Sadar', address: 'House 12',
         lines: [{ product_id: 1, variation_id: null, quantity: 1 }, { product_id: 2, variation_id: 7, quantity: 3 }],
         discount: 20, shipping_charge: 60, paid: false, note: 'Gift wrap', total: 1715,
     });

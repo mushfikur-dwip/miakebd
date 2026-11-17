@@ -32,7 +32,12 @@ class SecurityHeaders
 
         // Full URLs - including any order or token in a query string - were
         // being sent as the Referer to every third party the pages link out to.
-        $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
+        // A response that already chose its own policy keeps it: a till
+        // receipt (PosReceiptController) sends "no-referrer", which is
+        // stricter, and must not be loosened here.
+        if (!$response->headers->has('Referrer-Policy')) {
+            $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
+        }
 
         $response->headers->set('X-Permitted-Cross-Domain-Policies', 'none');
 

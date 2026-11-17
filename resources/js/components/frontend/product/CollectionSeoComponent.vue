@@ -104,7 +104,7 @@ export default {
          * or description tag beside the server's.
          */
         applyHead: function () {
-            const path = { brand: "/brand/", type: "/product-type/", concern: "/concern/" }[this.type] || "/product-category/";
+            const path = { brand: "/brand/", type: "/product-type/", concern: "/concern/", origin: "/", best: "/best/" }[this.type] || "/product-category/";
             const url = window.location.origin + path + encodeURIComponent(this.slug);
 
             document.title = this.seo.title;
@@ -190,58 +190,10 @@ export default {
     max-width: 860px;
 }
 
-.cseo-q {
-    border-bottom: 1px solid rgb(var(--cream-deep));
-}
-
-.cseo-q summary {
-    position: relative;
-    padding: 14px 32px 14px 0;
-    font-size: 15px;
-    font-weight: 600;
-    line-height: 1.45;
-    color: rgb(var(--heading));
-    list-style: none;
-    cursor: pointer;
-}
-
-.cseo-q summary::-webkit-details-marker {
-    display: none;
-}
-
-/* A plus that turns into a minus. */
-.cseo-q summary::before,
-.cseo-q summary::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    right: 6px;
-    width: 12px;
-    height: 2px;
-    border-radius: 2px;
-    background: rgb(var(--primary));
-    transition: transform 0.25s ease;
-}
-
-.cseo-q summary::after {
-    transform: rotate(90deg);
-}
-
-.cseo-q[open] summary::after {
-    transform: rotate(0deg);
-}
-
-.cseo-q summary:hover {
-    color: rgb(var(--primary));
-}
-
-.cseo-q p {
-    margin: 0;
-    padding: 0 32px 16px 0;
-    font-size: 14.5px;
-    line-height: 1.7;
-    color: rgb(var(--text));
-}
+/* The .cseo-q FAQ rows are styled in resources/css/app.css now: the home page
+   and the product page show the same block, and each page had its own scoped
+   copy of these rules (this one's hover colour included - it is behind a
+   pointer query there, so a tap no longer latches it). */
 
 @media (prefers-reduced-motion: reduce) {
     .cseo-chip,

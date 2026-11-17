@@ -75,7 +75,11 @@ class SeoSchema
         $category = self::cleanName($product->category?->name);
         $price    = self::pricing($product)['current'];
 
-        $what = trim(($brand ? "100% authentic {$brand}" : '100% authentic') . ($category ? ' ' . mb_strtolower($category) : ''));
+        // A fashion item (App\Support\Fashion) is named for its range:
+        // "100% authentic" is what the shop says of its imported cosmetics.
+        $what = Fashion::has($product->product_category_id)
+            ? ucfirst(trim(($brand ? "{$brand} " : '') . ($category ? mb_strtolower($category) : 'fashion item') . ' from Suglow Fashion'))
+            : trim(($brand ? "100% authentic {$brand}" : '100% authentic') . ($category ? ' ' . mb_strtolower($category) : ''));
 
         $parts = ["Buy {$name} in Bangladesh"];
         if ($price > 0) {
@@ -134,36 +138,14 @@ class SeoSchema
             // Google caps this at 5,000 characters.
             'description' => self::limit(self::description($product), 5000),
             'url' => $url,
-            'image' => array_values(array_filter($product->previews ?: [$product->cover])),
+            'image' => self::images($product) ?: null,
             'sku' => $product->sku,
             'category' => self::cleanName($product->category?->name) ?: null,
-            'offers' => array_filter([
-                '@type' => 'Offer',
-                'url' => $url,
-                'priceCurrency' => 'BDT',
-                'price' => number_format((float) $currentPrice, 2, '.', ''),
-                // Only when the price really does expire - an offer's end.
-                // Google warns when it is missing, but an invented date would
-                // tell it the regular price stops being valid on that day.
-                'priceValidUntil' => $pricing['on_sale'] ? substr((string) $pricing['sale_ends'], 0, 10) : null,
-                // The regular price, shown struck through in Google's results
-                // while an offer runs.
-                'priceSpecification' => $pricing['on_sale'] ? [
-                    '@type' => 'UnitPriceSpecification',
-                    'priceType' => 'https://schema.org/StrikethroughPrice',
-                    'price' => number_format($pricing['regular'], 2, '.', ''),
-                    'priceCurrency' => 'BDT',
-                ] : null,
-                'itemCondition' => 'https://schema.org/NewCondition',
-                'availability' => $inStock
-                    ? 'https://schema.org/InStock'
-                    : 'https://schema.org/OutOfStock',
-                // The same entity the site-wide graph declares, so Google and
-                // AI answers attribute every offer to one known retailer.
-                'seller' => ['@id' => $siteUrl . '/#organization'],
-                'hasMerchantReturnPolicy' => self::returnPolicy(),
-                'shippingDetails' => self::shippingDetails(),
-            ]),
+            // When these facts were last confirmed. Answer engines prefer a
+            // source they can date, and the sitemap already publishes the
+            // same timestamp for the same page.
+            'dateModified' => $product->updated_at?->toIso8601String(),
+            'offers' => self::offers($product, $pricing, $inStock, $url, $siteUrl),
         ];
 
         // Global identifier. Only a genuine, check-digit-valid manufacturer
@@ -213,6 +195,231 @@ class SeoSchema
         }
 
         return array_filter($schema, fn ($value) => $value !== null && $value !== '');
+    }
+
+    /**
+     * The newest updated_at behind a set of products: the date a listing page
+     * last really changed.
+     *
+     * One aggregate query, never one per product, and the callers all cache
+     * their result for 30 minutes. Used for the CollectionPage dateModified
+     * and for the sitemap's lastmod, so the two always agree.
+     */
+    public static function highWaterMark(\Illuminate\Database\Eloquent\Builder $products): ?\Illuminate\Support\Carbon
+    {
+        try {
+            $value = (clone $products)->max('updated_at');
+
+            return $value ? \Illuminate\Support\Carbon::parse($value) : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * One row of a listing page, as the three meta resolvers cache it and as
+     * listItem() publishes it: enough for an engine to answer "cheapest
+     * sunscreen in Bangladesh" from the collection page alone.
+     *
+     * The `cover` conversion, not `preview`: the same ~30 KB file the shop's
+     * own product grid shows, where the preview is a 1536px original that can
+     * run to 3 MB - 48 of those per list page is crawl budget nobody has.
+     *
+     * @return array{name: string, url: string, price: float, image: ?string, brand: ?string, in_stock: bool}
+     */
+    public static function sampleRow(Product $product): array
+    {
+        $image = $product->getMedia('product')->first() ? $product->cover : null;
+
+        return [
+            'name'     => self::cleanName($product->name),
+            // Config-derived, never route(): these rows are cached, so a hit
+            // on www or on the bare IP must not fix the URL for everyone.
+            'url'      => rtrim((string) config('app.url'), '/') . '/product/' . rawurlencode((string) $product->slug),
+            'price'    => self::pricing($product)['current'],
+            'image'    => $image && !str_contains($image, '/images/default/') ? $image : null,
+            'brand'    => self::brandName($product),
+            'in_stock' => self::isInStock($product),
+        ];
+    }
+
+    /**
+     * One ItemList entry: the plain name and URL it always had, plus the
+     * product itself with price, availability, image and brand.
+     *
+     * A list of names and links made an engine fetch 48 product pages to
+     * learn a single price, so it quoted a competitor whose collection markup
+     * states prices inline. Everything here comes out of sampleRow(), which
+     * the page's own crawler rows are built from, so the two cannot disagree.
+     *
+     * @param  array<string,mixed>  $product  a sampleRow()
+     * @return array<string,mixed>
+     */
+    public static function listItem(array $product, int $position): array
+    {
+        $url   = $product['url'] ?? null;
+        $price = (float) ($product['price'] ?? 0);
+
+        $item = array_filter([
+            '@type'  => 'Product',
+            '@id'    => $url ? $url . '#product' : null,
+            'name'   => $product['name'] ?? null,
+            'url'    => $url,
+            'image'  => $product['image'] ?? null,
+            'brand'  => !empty($product['brand'])
+                ? ['@type' => 'Brand', 'name' => $product['brand']]
+                : null,
+            'offers' => $price > 0 ? array_filter([
+                '@type'         => 'Offer',
+                'url'           => $url,
+                'priceCurrency' => 'BDT',
+                'price'         => number_format($price, 2, '.', ''),
+                'availability'  => array_key_exists('in_stock', $product)
+                    ? ($product['in_stock'] ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock')
+                    : null,
+            ]) : null,
+        ], fn ($value) => $value !== null && $value !== '');
+
+        return [
+            '@type'    => 'ListItem',
+            'position' => $position,
+            'name'     => $product['name'] ?? null,
+            'url'      => $url,
+            'item'     => $item,
+        ];
+    }
+
+    /**
+     * A stored timestamp as schema.org wants it, from whatever the cache
+     * handed back (a Carbon, or a string once a cache driver has been through
+     * it). Null for anything unparseable - a wrong date is worse than none.
+     */
+    public static function isoDate(mixed $value): ?string
+    {
+        if ($value instanceof \DateTimeInterface) {
+            return \Illuminate\Support\Carbon::instance($value)->toIso8601String();
+        }
+
+        if (is_string($value) && $value !== '') {
+            try {
+                return \Illuminate\Support\Carbon::parse($value)->toIso8601String();
+            } catch (\Throwable $e) {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * What the product costs, as one Offer - or, when it is sold in several
+     * sizes at several prices, as an AggregateOffer stating the whole range.
+     *
+     * The single Offer used to state products.variation_price, which is the
+     * CHEAPEST variant: a 30ml/50ml product told Google the 30ml price while
+     * the page charged the 50ml one as soon as the shopper picked a size.
+     * Google reads that as a price mismatch and Merchant Center disapproves
+     * the item.
+     *
+     * @return array<string,mixed>
+     */
+    private static function offers(Product $product, array $pricing, bool $inStock, string $url, string $siteUrl): array
+    {
+        $range = self::variationRange($product, $pricing);
+
+        $money = [
+            'priceCurrency' => 'BDT',
+        ] + ($range === null
+            ? ['price' => number_format((float) $pricing['current'], 2, '.', '')]
+            : [
+                'lowPrice'   => number_format($range['low'], 2, '.', ''),
+                'highPrice'  => number_format($range['high'], 2, '.', ''),
+                'offerCount' => $range['count'],
+            ]);
+
+        return array_filter([
+            '@type' => $range === null ? 'Offer' : 'AggregateOffer',
+            'url' => $url,
+        ] + $money + [
+            // Only when the price really does expire - an offer's end.
+            // Google warns when it is missing, but an invented date would
+            // tell it the regular price stops being valid on that day, and
+            // the shop makes no such promise for an ordinary price.
+            'priceValidUntil' => $pricing['on_sale'] ? substr((string) $pricing['sale_ends'], 0, 10) : null,
+            // The regular price, shown struck through in Google's results
+            // while an offer runs. Not for a range: the struck-through price
+            // would describe only the cheapest size.
+            'priceSpecification' => $pricing['on_sale'] && $range === null ? [
+                '@type' => 'UnitPriceSpecification',
+                'priceType' => 'https://schema.org/StrikethroughPrice',
+                'price' => number_format($pricing['regular'], 2, '.', ''),
+                'priceCurrency' => 'BDT',
+            ] : null,
+            'itemCondition' => 'https://schema.org/NewCondition',
+            'availability' => $inStock
+                ? 'https://schema.org/InStock'
+                : 'https://schema.org/OutOfStock',
+            // The same entity the site-wide graph declares, so Google and
+            // AI answers attribute every offer to one known retailer.
+            'seller' => ['@id' => $siteUrl . '/#organization'],
+            'hasMerchantReturnPolicy' => self::returnPolicy(),
+            'shippingDetails' => self::shippingDetails(),
+        ], fn ($value) => $value !== null && $value !== '');
+    }
+
+    /**
+     * The cheapest and dearest variant, and how many are priced - null when
+     * the product is not sold at two different prices, which is when a plain
+     * Offer is the right markup.
+     *
+     * @return array{low: float, high: float, count: int}|null
+     */
+    private static function variationRange(Product $product, array $pricing): ?array
+    {
+        $prices = collect($product->variations)
+            ->map(fn ($variation) => (float) $variation->price)
+            ->filter(fn (float $price) => $price > 0)
+            ->values();
+
+        if ($prices->count() < 2 || $prices->max() <= $prices->min()) {
+            return null;
+        }
+
+        // The offer is a percentage off whatever the chosen size costs, so it
+        // moves both ends of the range by the same percentage.
+        $discount = $pricing['on_sale'] ? (float) $product->discount : 0.0;
+        $sale     = fn (float $price) => round($discount > 0 ? $price - (($price / 100) * $discount) : $price, 2);
+
+        return [
+            'low'   => $sale((float) $prices->min()),
+            'high'  => $sale((float) $prices->max()),
+            'count' => $prices->count(),
+        ];
+    }
+
+    /**
+     * The product's own photos. The stock "no image" placeholder is not a
+     * photo of this product: 1,052 of 1,553 products had no media row at all,
+     * and publishing /images/default/product/cover.png as `image` told Google
+     * and every AI crawler that grey square WAS the product - a false fact,
+     * and grounds for Merchant Center disapproval. Same rule as the image
+     * sitemap (GenerateSitemap::productImages()); with nothing real left the
+     * markup carries no image at all, which is the honest state.
+     *
+     * @return list<string>
+     */
+    public static function images(Product $product): array
+    {
+        try {
+            $urls = $product->previews ?: [$product->cover];
+        } catch (\Throwable $e) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            $urls,
+            fn ($url) => is_string($url) && $url !== '' && !str_contains($url, '/images/default/')
+        ));
     }
 
     /**

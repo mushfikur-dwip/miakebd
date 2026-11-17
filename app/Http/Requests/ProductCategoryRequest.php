@@ -52,6 +52,10 @@ class ProductCategoryRequest extends FormRequest
             'status'      => ['required', 'numeric', 'max:24'],
             'is_featured' => ['nullable', 'boolean'],
             'image'       => ['nullable', 'image', 'mimes:jpg,jpeg,png', 'max:2048'],
+            // The wide picture across the top of the category's page; on the
+            // Fashion category it is the banner of /fashion.
+            'banner'        => ['nullable', 'image', 'mimes:jpg,jpeg,png', 'max:4096'],
+            'remove_banner' => ['nullable', 'boolean'],
             // The category page's own title, search-result description and
             // intro. Empty means "write it from live data" (CollectionSeo).
             'seo_title'       => ['nullable', 'string', 'max:190'],

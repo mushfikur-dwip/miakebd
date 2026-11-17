@@ -26,8 +26,6 @@ class ValidJsonOrder implements Rule
     public function passes($attribute, $value): bool
     {
 
-        $this->message = 'The :attribute must be a nonempty JSON array of product objects.';
-
         if (!is_string($value)) {
             return false;
         }
@@ -51,10 +49,15 @@ class ValidJsonOrder implements Rule
     /**
      * Get the validation error message.
      *
+     * Translated, and said the way a shopper or a cashier can act on: this
+     * answered one hard-coded English sentence about JSON arrays to everyone.
+     * Built here rather than in passes() so the rule can still be checked
+     * without the application booted (tests/Unit/ValidJsonOrderTest).
+     *
      * @return string
      */
     public function message(): string
     {
-        return $this->message;
+        return $this->message ?: trans('all.message.invalid_order_products');
     }
 }

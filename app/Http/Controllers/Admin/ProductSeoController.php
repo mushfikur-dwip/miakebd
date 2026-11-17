@@ -24,7 +24,10 @@ class ProductSeoController extends AdminController implements HasMiddleware
     public static function middleware(): array
     {
         return [
-            new Middleware('permission:products_show', only: ['index', 'update']),
+            new Middleware('permission:products_show', only: ['index']),
+            // A write: this text is what the storefront and Google read, so
+            // it cannot sit behind the module's READ permission.
+            new Middleware('permission:products_edit', only: ['update']),
         ];
     }
 

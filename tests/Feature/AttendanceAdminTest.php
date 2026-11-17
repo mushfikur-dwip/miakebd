@@ -7,8 +7,9 @@ use App\Enums\Status;
 use App\Models\Attendance;
 use App\Models\AttendanceDay;
 use App\Models\AttendanceEvent;
-use App\Models\Outlet;
+use App\Models\AttendancePin;
 use App\Models\User;
+use App\Services\Attendance\AttendancePinService;
 use App\Support\AttendanceClock;
 use App\Support\AttendanceRules;
 use Dipokhalder\Settings\Facades\Settings;
@@ -284,6 +285,212 @@ class AttendanceAdminTest extends AttendanceTestCase
         $this->adminPost('admin/pin', ['new_pin' => '12'], '246810')->assertStatus(422)->assertJsonPath('reason', 'pin_format');
 
         $this->assertDatabaseHas('attendance_events', ['action' => 'admin_pin_changed', 'actor_id' => $this->owner->id]);
+    }
+
+    // ------------------------------------- an employee's own last time
+    // The owner's request of 2026-11-13: beside the PIN, a last sign-in time
+    // for that one employee, after which they cannot sign in.
+
+    private function boardRow(User $employee): array
+    {
+        return collect($this->getJson('/api/admin/attendance/board')->assertOk()->json('data.employees'))
+            ->firstWhere('id', $employee->id);
+    }
+
+    private function ownTime(User $employee, ?string $time)
+    {
+        return $this->adminPost('admin/employee-pin', ['employee_id' => $employee->id, 'action' => 'time', 'last_time' => $time]);
+    }
+
+    public function test_an_employee_can_have_a_last_time_of_their_own(): void
+    {
+        $this->at('2026-11-10 09:00:00');
+        $this->signIn($this->owner);
+
+        $state = collect($this->ownTime($this->rima, '09:30')->assertOk()->json('data.employees'));
+        $this->assertSame('09:30', $state->firstWhere('id', $this->rima->id)['last_time']);
+        $this->assertNull($state->firstWhere('id', $this->sumi->id)['last_time']);
+
+        $rima = $this->boardRow($this->rima);
+        $sumi = $this->boardRow($this->sumi);
+        $this->assertSame(['09:30', true, 'open'], [$rima['last_time'], $rima['own_time'], $rima['window']]);
+        $this->assertSame(['10:15', false, 'open'], [$sumi['last_time'], $sumi['own_time'], $sumi['window']]);
+
+        // The whole 09:30 minute is hers. At 09:31 she is too late and Absent;
+        // Sumi, on the shop's time, still signs in.
+        $this->at('2026-11-10 09:30:59');
+        $this->assertSame('open', $this->boardRow($this->rima)['window']);
+        $this->at('2026-11-10 09:31:00');
+        $this->signInRequest($this->rima, '4321')->assertStatus(409)
+            ->assertJsonPath('reason', 'closed_for_today')
+            ->assertJsonPath('data.last_time', '09:30');
+        $rima = $this->boardRow($this->rima);
+        $this->assertSame(['absent', 'after'], [$rima['state'], $rima['window']]);
+        $this->signInRequest($this->sumi, '8765')->assertOk();
+
+        // The day itself stays open for the others and closes at the shop's time.
+        $this->assertDatabaseMissing('attendance_days', ['date' => '2026-11-10']);
+        $this->at('2026-11-10 10:16:00');
+        $this->boardRow($this->sumi);
+        $this->assertNotNull(AttendanceDay::where('date', '2026-11-10')->value('closed_at'));
+
+        $this->assertSame(['from' => null, 'to' => '09:30'], AttendanceEvent::where('action', 'time_set')->first()->details);
+    }
+
+    public function test_a_later_time_of_their_own_keeps_one_employee_open_after_the_shop_has_closed(): void
+    {
+        $this->at('2026-11-10 09:00:00');
+        $this->signIn($this->owner);
+        $this->ownTime($this->sumi, '14:00')->assertOk();
+
+        $this->at('2026-11-10 10:20:00');
+        $this->assertSame('absent', $this->boardRow($this->rima)['state']);
+        $sumi = $this->boardRow($this->sumi);
+        $this->assertSame(['waiting', 'open', '14:00'], [$sumi['state'], $sumi['window'], $sumi['last_time']]);
+        $this->assertNull(AttendanceDay::where('date', '2026-11-10')->value('closed_at'), 'the day stays open for her');
+
+        $this->at('2026-11-10 14:00:59');
+        $this->signInRequest($this->sumi, '8765')->assertOk()->assertJsonPath('data.employee.time', '14:00:59');
+
+        $this->at('2026-11-10 14:01:00');
+        $this->boardRow($this->sumi);
+        $this->assertNotNull(AttendanceDay::where('date', '2026-11-10')->value('closed_at'));
+        $this->assertDatabaseHas('attendances', ['user_id' => $this->sumi->id, 'date' => '2026-11-10', 'status' => Attendance::PRESENT]);
+    }
+
+    public function test_a_late_employee_who_never_came_is_absent_even_if_nobody_looked_again_that_day(): void
+    {
+        $this->at('2026-11-10 09:00:00');
+        $this->signIn($this->owner);
+        $this->ownTime($this->sumi, '14:00')->assertOk();
+
+        // Last looked at 10:20, when only Rima was due...
+        $this->at('2026-11-10 10:20:00');
+        $this->boardRow($this->rima);
+        $this->assertDatabaseMissing('attendances', ['user_id' => $this->sumi->id, 'date' => '2026-11-10']);
+
+        // ...and next opened the morning after.
+        $this->at('2026-11-11 08:00:00');
+        $this->boardRow($this->rima);
+        $this->assertDatabaseHas('attendances', ['user_id' => $this->sumi->id, 'date' => '2026-11-10', 'status' => Attendance::ABSENT]);
+        $this->assertDatabaseHas('attendances', ['user_id' => $this->rima->id, 'date' => '2026-11-10', 'status' => Attendance::ABSENT]);
+        $this->assertDatabaseMissing('attendances', ['date' => '2026-11-11']);
+    }
+
+    public function test_giving_a_later_time_takes_todays_automatic_absence_back(): void
+    {
+        $this->at('2026-11-10 10:20:00');
+        $this->signIn($this->owner);
+        $this->assertSame('absent', $this->boardRow($this->rima)['state']);
+        $this->assertNotNull(AttendanceDay::where('date', '2026-11-10')->value('closed_at'));
+
+        $this->ownTime($this->rima, '11:00')->assertOk();
+        $rima = $this->boardRow($this->rima);
+        $this->assertSame(['waiting', 'open'], [$rima['state'], $rima['window']]);
+        $this->assertSame('absent', $this->boardRow($this->sumi)['state'], 'Sumi is on the shop time, so her absence stands');
+        $this->signInRequest($this->rima, '4321')->assertOk();
+
+        // Back on the shop's time, which has passed: she signed in, so nothing is taken from her.
+        $this->ownTime($this->rima, null)->assertOk();
+        $this->assertSame('present', $this->boardRow($this->rima)['state']);
+    }
+
+    public function test_an_own_time_has_rules_of_its_own(): void
+    {
+        $this->at('2026-11-10 09:00:00');
+        $jamal = $this->user('Jamal', EnumRole::STUFF);
+        $this->signIn($this->owner);
+
+        // Not at or before the opening time, not a word, not left out, and not
+        // for somebody who has no PIN yet.
+        $this->ownTime($this->rima, '06:00')->assertStatus(422)
+            ->assertJsonPath('reason', 'time_before_opening')->assertJsonPath('data.opens_at', '06:00');
+        $this->ownTime($this->rima, 'noon')->assertStatus(422)->assertJsonMissingPath('reason');
+        $this->adminPost('admin/employee-pin', ['employee_id' => $this->rima->id, 'action' => 'time'])
+            ->assertStatus(422)->assertJsonMissingPath('reason');
+        $this->ownTime($jamal, '12:00')->assertStatus(422)->assertJsonPath('reason', 'pin_needed_first');
+        $this->assertNull(AttendancePin::where('user_id', $this->rima->id)->value('last_time'));
+
+        // And the opening time cannot be moved past somebody's own time.
+        $this->ownTime($this->rima, '07:00')->assertOk();
+        $this->adminPost('admin/settings', $this->settingsBody(['opens_at' => '08:00']))->assertStatus(422)
+            ->assertJsonPath('reason', 'opens_after_employee_time')
+            ->assertJsonPath('data.employee', 'Rima')
+            ->assertJsonPath('data.last_time', '07:00');
+    }
+
+    public function test_a_pin_and_a_time_of_their_own_are_given_together(): void
+    {
+        // 11:00 is after the shop's last time but not after the 14:00 this
+        // employee is given with the PIN: counted from today, and can sign in.
+        $this->at('2026-11-10 11:00:00');
+        $jamal = $this->user('Jamal', EnumRole::STUFF);
+        $this->signIn($this->owner);
+
+        $state = $this->adminPost('admin/employee-pin', ['employee_id' => $jamal->id, 'action' => 'set', 'new_pin' => '7777', 'last_time' => '14:00'])->assertOk();
+        $row   = collect($state->json('data.employees'))->firstWhere('id', $jamal->id);
+        $this->assertSame([true, '2026-11-10', '14:00'], [$row['has_pin'], $row['tracked_from'], $row['last_time']]);
+        $this->signInRequest($jamal, '7777')->assertOk();
+
+        // A PIN change that says nothing about the time leaves the time alone...
+        $this->adminPost('admin/employee-pin', ['employee_id' => $jamal->id, 'action' => 'set', 'new_pin' => '8888'])->assertOk();
+        $this->assertSame('14:00', AttendancePin::where('user_id', $jamal->id)->value('last_time'));
+
+        // ...and one that says "the shop's time" clears it.
+        $this->adminPost('admin/employee-pin', ['employee_id' => $jamal->id, 'action' => 'set', 'new_pin' => '9999', 'last_time' => null])->assertOk();
+        $this->assertNull(AttendancePin::where('user_id', $jamal->id)->value('last_time'));
+    }
+
+    public function test_a_new_pin_works_at_once_even_if_the_old_one_was_locked(): void
+    {
+        // Found by the independent review. Rima's PIN is guessed wrong twice
+        // and locked. The owner's instinct is to give her a new PIN, not to
+        // press Unlock - and the new PIN used to be refused for the rest of
+        // the fifteen minutes.
+        $this->at('2026-11-10 09:00:00');
+        $this->signIn($this->owner);
+        $this->signInRequest($this->rima, '0000')->assertStatus(422);
+        $this->signInRequest($this->rima, '0000')->assertStatus(429)->assertJsonPath('reason', 'locked');
+
+        $state = $this->adminPost('admin/employee-pin', ['employee_id' => $this->rima->id, 'action' => 'set', 'new_pin' => '5555'])->assertOk();
+        $this->assertFalse(collect($state->json('data.employees'))->firstWhere('id', $this->rima->id)['locked']);
+        $this->signInRequest($this->rima, '5555')->assertOk()->assertJsonPath('data.employee.state', 'present');
+
+        // The same when the PIN is taken away and given again.
+        $this->signInRequest($this->sumi, '0000')->assertStatus(422);
+        $this->signInRequest($this->sumi, '0000')->assertStatus(429);
+        $state = $this->adminPost('admin/employee-pin', ['employee_id' => $this->sumi->id, 'action' => 'remove'])->assertOk();
+        $row   = collect($state->json('data.employees'))->firstWhere('id', $this->sumi->id);
+        $this->assertSame([false, false], [$row['has_pin'], $row['locked']], 'no PIN, so nothing left to be locked');
+
+        $this->adminPost('admin/employee-pin', ['employee_id' => $this->sumi->id, 'action' => 'set', 'new_pin' => '6666'])->assertOk();
+        $this->signInRequest($this->sumi, '6666')->assertOk()->assertJsonPath('data.employee.state', 'present');
+        $this->assertDatabaseCount('attendance_locks', 0);
+    }
+
+    public function test_a_lock_row_that_vanished_is_put_back_and_held(): void
+    {
+        // Found by the independent review. A correct PIN on another device, or
+        // an admin unlock, can remove the row between a try's two statements.
+        // The try must then put it back and hold it - a plain create() there
+        // met a second request doing the same and failed on the unique key,
+        // which MySQL answers as a database error instead of a wrong PIN.
+        $this->at('2026-11-10 09:00:00');
+        $pins = $this->pins();
+
+        $held = new \ReflectionMethod($pins, 'heldRow');
+        $key  = ['scope' => AttendancePinService::SCOPE_EMPLOYEE, 'subject_id' => $this->rima->id];
+        $this->assertDatabaseCount('attendance_locks', 0);
+
+        $row = $held->invoke($pins, $key);
+        $this->assertSame([0, null], [(int) $row->failed_tries, $row->locked_until]);
+        $this->assertDatabaseCount('attendance_locks', 1);
+
+        // Asked again with the row already there, it is the same row: no
+        // second insert, so no duplicate key to trip over.
+        $again = $held->invoke($pins, $key);
+        $this->assertSame($row->id, $again->id);
+        $this->assertDatabaseCount('attendance_locks', 1);
     }
 
     public function test_setting_and_removing_an_employee_pin(): void

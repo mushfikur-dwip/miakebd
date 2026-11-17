@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Frontend;
 
+use App\Support\PublicErrorMessage;
 use Exception;
 use App\Services\CouponService;
 use App\Http\Controllers\Controller;
@@ -29,7 +30,7 @@ class CouponController extends Controller
         try {
             return CouponResource::collection($this->couponService->couponDateWise());
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -38,7 +39,7 @@ class CouponController extends Controller
         try {
             return new CouponCheckResource($this->couponService->couponChecking($request));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 }

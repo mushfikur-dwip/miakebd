@@ -24,8 +24,8 @@
                         <!-- Matches the preload in master.blade.php: this is the
                              first image on the page, so it should not queue
                              behind the product thumbnails. -->
-                        <img class="w-28 sm:w-32" :src="setting.theme_logo" alt="Suglow"
-                             fetchpriority="high" decoding="async">
+                        <img class="w-28 sm:w-32 h-auto object-contain" :src="setting.theme_logo" alt="Suglow"
+                             width="800" height="450" fetchpriority="high" decoding="async">
                     </router-link>
                 </div>
 
@@ -116,6 +116,18 @@
                             </div>
                         </li>
 
+                        <!-- The fashion department's front page - a shop inside
+                             the shop. Linked only once its category exists
+                             (slug "fashion"), so the menu never points at a
+                             page that is not there. -->
+                        <li class="header-nav-item" v-if="hasFashion">
+                            <router-link class="header-nav-menu"
+                                :class="checkIsPathAndRoutePathSame('/fashion') ? 'router-link-active router-link-exact-active' : ''"
+                                :to="{ name: 'frontend.fashion' }">
+                                {{ $t("label.fashion") }}
+                            </router-link>
+                        </li>
+
                         <li class="header-nav-item">
                             <router-link class="header-nav-menu"
                                 :class="checkIsPathAndRoutePathSame('/offers') ? 'router-link-active router-link-exact-active' : ''"
@@ -184,17 +196,17 @@
                 <div v-if="setting.site_language_switch === enums.activityEnum.ENABLE"
                     class="relative group hidden lg:block">
                     <button type="button" class="flex items-center gap-2 py-5 down-arrow">
-                        <img :src="language.image" alt="language" class="w-4 h-4 rounded-full" />
+                        <img :src="language.image" alt="language" class="w-4 h-4 rounded-full" width="16" height="16" />
                         <span class="font-semibold capitalize">{{ language.name }}</span>
                     </button>
 
                     <ul
-                        class="w-40 absolute top-16 ltr:right-0 rtl:left-0 shadow-paper rounded-lg z-10 p-2 bg-white transition-all duration-300 origin-top scale-y-0 group-hover:scale-y-100 group-focus-within:scale-y-100">
+                        class="sf-pop w-40 absolute top-16 ltr:right-0 rtl:left-0 shadow-paper rounded-lg z-10 p-2 bg-white">
                         <li v-for="(LoopLanguage, index) in languages" :key="index"
                             class="w-full">
                             <button type="button" @click.prevent="changeLanguage(LoopLanguage.id, LoopLanguage.code, LoopLanguage.display_mode)"
                                 class="flex items-center gap-3 px-2 py-1.5 rounded-lg relative w-full text-left transition-all duration-300 hover:bg-slate-100">
-                            <img :src="LoopLanguage.image" alt="flags" class="w-4 flex-shrink-0" />
+                            <img :src="LoopLanguage.image" alt="flags" class="w-4 h-auto flex-shrink-0" width="16" height="16" />
                             <span class="text-sm font-medium capitalize flex-auto">{{ LoopLanguage.name }}</span>
                             </button>
                         </li>
@@ -364,13 +376,13 @@
 
     <!-- Mobile Search Start -->
     <form @submit.prevent="search" id="search" ref="searchForm" role="search" :inert="!searchOpen" :aria-hidden="!searchOpen"
-        class="w-full  lg:w-auto fixed inset-0 z-30 py-5 px-4 bg-white transition-all duration-500 origin-top scale-y-0">
+        class="sf-pop w-full  lg:w-auto fixed inset-0 z-30 py-5 px-4 bg-white">
         <!-- Contents only from the first open, or once the page is idle after loading (see whenPanelNeeded). -->
         <template v-if="searchReady">
             <div class="flex items-center justify-between mb-4">
                 <router-link :to="{ name: 'frontend.home' }"
                     class="router-link-active router-link-exact-active flex-shrink-0">
-                    <img class="w-28 sm:w-32" :src="setting.theme_logo" alt="logo">
+                    <img class="w-28 sm:w-32 h-auto object-contain" :src="setting.theme_logo" alt="logo" width="800" height="450">
                 </router-link>
                 <button type="button" @click.prevent="hideTarget('search', 'search-active')"
                     :aria-label="$t('button.close')" class="w-11 h-11 flex items-center justify-center">
@@ -386,12 +398,33 @@
             <div class="lg:hidden h-[calc(100vh_-_140px)] rounded-xl overflow-y-auto p-4 bg-gray-100">
                 <ul v-if="searchProductLists.length > 0" id="searchProductLists">
                     <li :key="searchProductList.name"
-                        class="py-1 hover:px-2 whitespace-nowrap overflow-hidden text-ellipsis rounded-lg transition-all duration-300 hover:bg-white hover:text-primary"
+                        class="py-1 px-1 whitespace-nowrap overflow-hidden text-ellipsis rounded-lg transition-transform duration-ui ease-out-soft hover:translate-x-1 hover:bg-white hover:text-primary"
                         v-for="searchProductList in searchProductLists">
                         <router-link class="block w-full py-2" @click="hideTarget('search', 'search-active')"
                             :to="{ name: 'frontend.product.details', params: { slug: searchProductList.slug } }">{{ searchProductList.name }}</router-link>
                     </li>
                 </ul>
+                <!-- The suggester misses Banglish names and typos that the
+                     listing search does find; this panel used to be an empty
+                     grey box, with the magnifier the only way on. -->
+                <div v-else-if="typedQuery" class="flex flex-col gap-3">
+                    <p v-if="searchNoMatch" class="text-sm text-text">{{ $t('message.no_suggestion_yet') }}</p>
+                    <button type="submit"
+                        class="w-full h-11 px-4 rounded-xl bg-primary text-white text-sm font-bold ltr:text-left rtl:text-right whitespace-nowrap overflow-hidden text-ellipsis">
+                        {{ $t('button.search_for', { query: typedQuery }) }}
+                    </button>
+                    <div v-if="topCategories.length > 0">
+                        <p class="text-sm font-semibold capitalize mb-2">{{ $t('label.categories') }}</p>
+                        <div class="flex flex-wrap gap-2">
+                            <router-link v-for="topCategory in topCategories" :key="topCategory.id"
+                                @click="hideTarget('search', 'search-active')"
+                                :to="{ name: 'frontend.productCategory', params: { slug: topCategory.slug } }"
+                                class="h-11 px-4 inline-flex items-center rounded-full bg-white text-sm font-medium capitalize">
+                                {{ topCategory.name }}
+                            </router-link>
+                        </div>
+                    </div>
+                </div>
             </div>
         </template>
     </form>
@@ -404,8 +437,11 @@
                 class="modal-close absolute top-4 right-4">
                 <!-- Iconly, like every other storefront icon: Font Awesome's
                      stylesheet is admin-only now, so this was the one icon on
-                     the shop that would have rendered as nothing. -->
-                <i class="lab lab-close-circle-line"></i>
+                     the shop that would have rendered as nothing. The class has
+                     to be one iconly.css really defines: lab-close-circle-line
+                     is not one, so it still drew an empty box. This is the
+                     glyph the search sheet's own close button above uses. -->
+                <i class="lab lab-line-circle-cross" aria-hidden="true"></i>
             </button>
             <h3 class="text-[18px] font-semibold leading-8 mb-6">
                 {{ orderNotificationMessage }}
@@ -458,6 +494,9 @@ export default {
                 isActive: false,
             },
             searchProductLists: [],
+            // A suggestion lookup has answered with nothing for what is typed.
+            // Only then is it honest to say there is no suggestion.
+            searchNoMatch: false,
             currentRoute: "",
             defaultLanguage: null,
             // Account dropdown open state. Click-driven — see the markup above.
@@ -509,6 +548,18 @@ export default {
         },
         categories: function () {
             return this.$store.getters['frontendProductCategory/trees'];
+        },
+        typedQuery: function () {
+            return (this.searchProduct || "").trim();
+        },
+        // The fashion department exists once its root category does
+        // (App\Support\Fashion): the same tree the menus are drawn from.
+        hasFashion: function () {
+            return (this.categories || []).some(category => category.slug === 'fashion');
+        },
+        // A short fallback for a search sheet with nothing to suggest.
+        topCategories: function () {
+            return (this.categories || []).slice(0, 3);
         },
         /**
          * Extra links promoted into the main nav.
@@ -765,6 +816,7 @@ export default {
                 this.searchOpen = false;
                 window.clearTimeout(this.searchTimer);
                 this.searchProductLists = [];
+                this.searchNoMatch = false;
                 this.$refs.mobileSearchButton?.focus();
             }
         },
@@ -832,6 +884,7 @@ export default {
             window.clearTimeout(this.searchTimer);
             const query = this.searchProduct.trim();
             this.searchProductLists = [];
+            this.searchNoMatch = false;
             if (query.length <= 2) return;
 
             this.searchTimer = window.setTimeout(() => {
@@ -841,6 +894,7 @@ export default {
                     // for the query the customer is currently typing.
                     if (this.searchOpen && this.searchProduct.trim() === query) {
                         this.searchProductLists = res.data.data;
+                        this.searchNoMatch = this.searchProductLists.length === 0;
                     }
                 }).catch(() => {});
             }, 250);
@@ -852,6 +906,7 @@ export default {
         resetSearch: function(){
             this.searchProduct = "";
             this.searchProductLists = [];
+            this.searchNoMatch = false;
             window.clearTimeout(this.searchTimer);
         }
     },

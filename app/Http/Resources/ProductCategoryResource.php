@@ -26,6 +26,9 @@ class ProductCategoryResource extends JsonResource
             'is_featured'     => $this->is_featured,
             'thumb'           => $this->thumb,
             'cover'           => $this->cover,
+            // The wide picture across the top of the category's page, or
+            // null when none was uploaded.
+            'banner'          => $this->banner,
             // For the admin's edit dialog only - the shop's menus would carry
             // every category's intro text for nothing.
             $this->mergeWhen($request->is('api/admin/*'), fn () => [

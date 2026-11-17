@@ -28,9 +28,10 @@ class AdministratorAddressController extends AdminController implements HasMiddl
         return [
             new Middleware('permission:administrators_show', only: ['index']),
             new Middleware('permission:administrators_show', only: ['show']),
-            new Middleware('permission:administrators_show', only: ['store']),
-            new Middleware('permission:administrators_show', only: ['update']),
-            new Middleware('permission:administrators_show', only: ['destroy']),
+            // Writes, so not the module's read permission.
+            new Middleware('permission:administrators_edit', only: ['store']),
+            new Middleware('permission:administrators_edit', only: ['update']),
+            new Middleware('permission:administrators_delete', only: ['destroy']),
         ];
     }
 

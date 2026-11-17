@@ -24,6 +24,8 @@ import customerRoutes from "./modules/customerRoutes";
 import customerMessageRoutes from "./modules/customerMessageRoutes";
 import customerFollowUpRoutes from "./modules/customerFollowUpRoutes";
 import searchLogRoutes from "./modules/searchLogRoutes";
+import priceSheetRoutes from "./modules/priceSheetRoutes";
+import wishlistBoxRoutes from "./modules/wishlistBoxRoutes";
 import damageRoutes from "./modules/damageRoutes";
 import employeeRoutes from "./modules/employeeRoutes";
 import frontendRoutes from "./modules/frontendRoutes";
@@ -90,6 +92,8 @@ const routes = baseRoutes.concat(
     customerMessageRoutes,
     customerFollowUpRoutes,
     searchLogRoutes,
+    priceSheetRoutes,
+    wishlistBoxRoutes,
     employeeRoutes,
     attendanceRoutes,
     transactionRoutes,

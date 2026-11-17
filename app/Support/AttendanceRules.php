@@ -28,6 +28,8 @@ final class AttendanceRules
         'max_tries'    => '2',
         'lock_minutes' => '15',
         'devices_only' => '0',
+        // A Telegram message to the shop chat on each sign-in (2026-11-13).
+        'telegram_sign_in' => '1',
     ];
 
     public const BEFORE = 'before';
@@ -41,7 +43,8 @@ final class AttendanceRules
         public readonly string $lastTime,
         public readonly int $maxTries,
         public readonly int $lockMinutes,
-        public readonly bool $devicesOnly
+        public readonly bool $devicesOnly,
+        public readonly bool $telegramSignIn = true
     ) {
     }
 
@@ -57,7 +60,8 @@ final class AttendanceRules
             self::parseTime($values['last_time'], self::DEFAULTS['last_time']),
             max(1, (int) $values['max_tries']),
             max(1, (int) $values['lock_minutes']),
-            (string) $values['devices_only'] === '1'
+            (string) $values['devices_only'] === '1',
+            (string) $values['telegram_sign_in'] !== '0'
         );
     }
 
@@ -78,6 +82,7 @@ final class AttendanceRules
             'max_tries'    => (string) max(1, (int) ($values['max_tries'] ?? self::DEFAULTS['max_tries'])),
             'lock_minutes' => (string) max(1, (int) ($values['lock_minutes'] ?? self::DEFAULTS['lock_minutes'])),
             'devices_only' => filter_var($values['devices_only'] ?? false, FILTER_VALIDATE_BOOLEAN) ? '1' : '0',
+            'telegram_sign_in' => filter_var($values['telegram_sign_in'] ?? true, FILTER_VALIDATE_BOOLEAN) ? '1' : '0',
         ]);
     }
 
@@ -91,6 +96,7 @@ final class AttendanceRules
             'max_tries'    => $this->maxTries,
             'lock_minutes' => $this->lockMinutes,
             'devices_only' => $this->devicesOnly,
+            'telegram_sign_in' => $this->telegramSignIn,
         ];
     }
 
@@ -104,7 +110,7 @@ final class AttendanceRules
      * Where $now stands in the sign-in window. The last minute counts whole:
      * 10:15:59 is still open, 10:16:00 is not.
      */
-    public function windowState(Carbon $now): string
+    public function windowState(Carbon $now, ?string $lastTime = null): string
     {
         $time = $now->format('H:i');
 
@@ -112,7 +118,22 @@ final class AttendanceRules
             return self::BEFORE;
         }
 
-        return $time > $this->lastTime ? self::AFTER : self::OPEN;
+        return $time > ($lastTime ?? $this->lastTime) ? self::AFTER : self::OPEN;
+    }
+
+    /**
+     * The last time that applies to one employee: their own when the admin
+     * gave them one beside their PIN, otherwise the shop's.
+     */
+    public function lastTimeFor(mixed $own): string
+    {
+        return self::isTime($own) ? (string) $own : $this->lastTime;
+    }
+
+    /** Is this an `HH:MM` time of day? */
+    public static function isTime(mixed $value): bool
+    {
+        return is_string($value) && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $value) === 1;
     }
 
     /** @return int[] */

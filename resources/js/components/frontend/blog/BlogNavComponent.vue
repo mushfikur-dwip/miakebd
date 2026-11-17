@@ -4,14 +4,14 @@
             <div class="flex items-center gap-1 overflow-x-auto no-scrollbar py-3">
                 <router-link :to="{ name: 'frontend.blog' }"
                     class="shrink-0 px-3 py-1.5 text-sm font-semibold rounded-full transition-colors"
-                    :class="isIndex ? 'bg-primary text-white' : 'text-paragraph hover:bg-primary-slate hover:text-primary'">
+                    :class="isIndex ? 'bg-primary text-white' : 'text-paragraph hover:bg-primary-slate hover:text-primary-dark'">
                     {{ $t("label.all_posts") }}
                 </router-link>
 
                 <router-link v-for="category in categories" :key="category.id"
                     :to="{ name: 'frontend.blog.category', params: { slug: category.slug } }"
                     class="shrink-0 px-3 py-1.5 text-sm font-semibold rounded-full transition-colors"
-                    :class="activeSlug === category.slug ? 'bg-primary text-white' : 'text-paragraph hover:bg-primary-slate hover:text-primary'">
+                    :class="activeSlug === category.slug ? 'bg-primary text-white' : 'text-paragraph hover:bg-primary-slate hover:text-primary-dark'">
                     {{ category.name }}
                 </router-link>
 

@@ -33,6 +33,15 @@ class PublicStorageFile
 
     public static function respond(string $path): BinaryFileResponse
     {
+        // The route is ->where('path', '.*') and is matched against the decoded
+        // path, so this can hold any byte. PHP's path functions reject a NUL
+        // with a ValueError, and an Error is not turned into the 404 this is,
+        // so a probe for /storage/a%00.png used to answer 500 with a stack
+        // trace in the log. No media path is anywhere near 1024 bytes either.
+        if (str_contains($path, "\0") || strlen($path) > 1024) {
+            abort(404);
+        }
+
         $base = realpath(storage_path('app/public'));
         $file = $base === false ? false : realpath($base . DIRECTORY_SEPARATOR . $path);
 

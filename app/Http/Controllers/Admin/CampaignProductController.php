@@ -25,7 +25,11 @@ class CampaignProductController extends AdminController implements HasMiddleware
     public static function middleware(): array
     {
         return [
-            new Middleware('permission:campaigns_show', only: ['index', 'store', 'update', 'destroy']),
+            new Middleware('permission:campaigns_show', only: ['index']),
+            // Adding, re-pricing or removing a product IS editing the
+            // campaign, so all three writes take campaigns_edit rather than
+            // the module's read permission.
+            new Middleware('permission:campaigns_edit', only: ['store', 'update', 'destroy']),
         ];
     }
 

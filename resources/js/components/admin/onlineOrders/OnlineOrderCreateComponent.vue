@@ -115,7 +115,7 @@
                             <button v-for="(address, index) in addresses" :key="index" type="button"
                                 class="max-w-full text-left text-xs px-3 py-1.5 rounded-full border border-[#D9DBE9] bg-white hover:border-primary hover:text-primary transition truncate"
                                 @click="useAddress(address)">
-                                {{ address.address }}<span v-if="address.state">, {{ address.state }}</span>
+                                {{ address.address }}<span v-if="address.thana">, {{ address.thana }}</span><span v-if="address.state">, {{ address.state }}</span>
                             </button>
                         </div>
                     </div>
@@ -130,6 +130,16 @@
                                 :placeholder="$t('manual_order.select_district')" search-placeholder="--"
                                 @update:modelValue="setDistrict($event)" />
                             <small class="db-field-alert" v-if="errors.state">{{ errors.state[0] }}</small>
+                        </div>
+                        <div class="form-col-12 sm:form-col-6">
+                            <label class="db-field-title required" for="manual-order-thana">{{ $t('manual_order.thana') }}</label>
+                            <vue-select id="manual-order-thana" class="db-field-control f-b-custom-select"
+                                :class="errors.thana ? 'invalid' : ''" :key="'thana-' + (form.state || '')"
+                                :modelValue="form.thana" :options="thanaOptions" label-by="label" value-by="name" :disabled="!form.state"
+                                :closeOnSelect="true" :searchable="true" :clearOnClose="true"
+                                :placeholder="form.state ? $t('manual_order.select_thana') : $t('manual_order.select_district_first')" search-placeholder="--"
+                                @update:modelValue="setThana($event)" />
+                            <small class="db-field-alert" v-if="errors.thana">{{ errors.thana[0] }}</small>
                         </div>
                         <div class="form-col-12">
                             <label class="db-field-title required" for="manual-order-address">{{ $t('manual_order.address') }}</label>
@@ -297,6 +307,7 @@ import alertService from "../../../services/alertService";
 import appService from "../../../services/appService";
 import phoneService from "../../../services/phoneService";
 import bdDistricts from "../../../data/bdDistricts";
+import { thanasOf, thanaOptions } from "../../../data/bdThanas";
 import orderTypeEnum from "../../../enums/modules/orderTypeEnum";
 import sourceEnum from "../../../enums/modules/sourceEnum";
 import statusEnum from "../../../enums/modules/statusEnum";
@@ -324,6 +335,7 @@ export default {
                 phone: "",
                 full_name: "",
                 state: null,
+                thana: null,
                 address: "",
                 discount: "",
                 shipping_charge: 0,
@@ -351,6 +363,14 @@ export default {
         };
     },
     computed: {
+        // The thanas of the chosen district, for the Thana box.
+        thanas: function () {
+            return thanasOf(this.form.state);
+        },
+        // The same thanas with their Bangla names, as the District box shows.
+        thanaOptions: function () {
+            return thanaOptions(this.form.state);
+        },
         setting: function () {
             return this.$store.getters["frontendSetting/lists"] || {};
         },
@@ -409,7 +429,7 @@ export default {
             if (!this.form.outlet_id) return this.$t("manual_order.need_branch");
             if (!this.phoneValid) return this.$t("manual_order.need_phone");
             if (!String(this.form.full_name || "").trim()) return this.$t("manual_order.need_name");
-            if (this.delivery && (!this.form.state || !String(this.form.address || "").trim())) return this.$t("manual_order.need_address");
+            if (this.delivery && (!this.form.state || !this.form.thana || !String(this.form.address || "").trim())) return this.$t("manual_order.need_address");
             if (this.lines.length === 0) return this.$t("manual_order.need_products");
             if (this.lines.some((line) => blocks(line))) return this.$t("manual_order.need_stock");
             if (this.discountTooBig) return this.$t("manual_order.discount_too_big");
@@ -483,7 +503,16 @@ export default {
         },
         setDistrict: function (value) {
             this.form.state = value || null;
+            // Another district has other thanas: the one picked before goes.
+            if (!thanasOf(this.form.state).includes(this.form.thana)) {
+                this.form.thana = null;
+            }
             this.clearError("state");
+            this.requote();
+        },
+        setThana: function (value) {
+            this.form.thana = value || null;
+            this.clearError("thana");
             this.requote();
         },
         onPhone: function (event) {
@@ -526,6 +555,8 @@ export default {
             }
             this.form.address = address.address;
             this.setDistrict(address.state || null);
+            // Blank on an address from before the thana was asked for.
+            this.setThana(thanasOf(address.state).includes(address.thana) ? address.thana : null);
             this.clearError("address");
         },
         pickItem: function (item) {
@@ -570,6 +601,7 @@ export default {
                 order_type: this.form.order_type,
                 outlet_id: this.form.outlet_id || undefined,
                 state: this.form.state || null,
+                thana: this.form.thana || null,
                 lines: requestLines(this.lines),
             }).then((res) => {
                 if (seq !== this.quoteSeq) {

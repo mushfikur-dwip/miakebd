@@ -98,7 +98,14 @@
         <fieldset class="payment-fieldset hidden">
             @if (!blank($paymentGateways))
                 @foreach ($paymentGateways as $paymentGateway)
-                    @if(!$cashOnDelivery && $paymentGateway->slug === 'cash-on-delivery')
+                    {{-- 'cashondelivery' - the slug the seeder, the routes and
+                         the gateway class all use. Compared against
+                         'cash-on-delivery', this branch never fired, so the
+                         shop could switch cash on delivery off and the page
+                         still offered it: the customer picked it and
+                         Cashondelivery::payment() bounced them back with a
+                         generic error. --}}
+                    @if(!$cashOnDelivery && $paymentGateway->slug === 'cashondelivery')
                         @continue
                     @elseif (!$credit && $paymentGateway->slug === 'credit')
                         @continue

@@ -6,9 +6,10 @@
             <template v-if="panelReady">
                 <!-- Header -->
                 <div class="flex items-center justify-between p-4 border-b border-gray-200">
-                    <h2 class="text-lg font-semibold text-gray-900">Shop</h2>
+                    <h2 class="text-lg font-semibold text-gray-900">{{ $t('label.shop') }}</h2>
                     <button type="button" @click.prevent="hideTarget('mobile-category-canvas', 'canvas-active')"
-                        class="w-8 h-8 flex items-center justify-center rounded-full bg-gray-100">
+                        :aria-label="$t('button.close')"
+                        class="w-11 h-11 -m-1.5 flex items-center justify-center rounded-full bg-gray-100">
                         <i class="lab-line-circle-cross text-gray-600"></i>
                     </button>
                 </div>
@@ -22,14 +23,14 @@
                                     @click="hideTarget('mobile-category-canvas', 'canvas-active')"
                                     class="flex items-center justify-center gap-2 p-3 bg-white rounded-lg text-sm font-medium transition-all duration-200 hover:bg-gray-50 active:scale-95 border border-gray-100">
                             <!-- <i :class="action.icon"></i> -->
-                            <span>{{ action.name }}</span>
+                            <span>{{ $t(action.label) }}</span>
                         </router-link>
                     </div>
                 </div>
 
                 <!-- Categories Grid -->
                 <div class="flex-1 overflow-y-auto p-4">
-                    <h3 class="text-sm font-medium text-gray-700 mb-3">Categories</h3>
+                    <h3 class="text-sm font-medium text-gray-700 mb-3">{{ $t('label.categories') }}</h3>
                     <div v-if="categories.length > 0" class="grid grid-cols-3 gap-4">
                         <router-link v-for="category in limitedCategories" 
                                     :key="category.id"
@@ -53,9 +54,9 @@
 
                     <!-- View All Button -->
                     <div class="mt-6 text-center" v-if="categories.length > 12 && !showAll">
-                        <button @click="showAllCategories" 
-                                class="px-6 py-2 text-sm font-medium text-primary border border-primary rounded-lg hover:bg-primary/5">
-                            View All Categories
+                        <button @click="showAllCategories" type="button"
+                                class="h-11 px-6 text-sm font-medium text-primary border border-primary rounded-lg hover:bg-primary/5">
+                            {{ $t('button.view_all_categories') }}
                         </button>
                     </div>
                 </div>
@@ -77,24 +78,30 @@ export default {
             // reads ?sort= (newest / price / rating) and nothing else, so the
             // old ?sort=best-selling and ?discount=true showed the plain
             // catalogue. Best sellers and offers have pages of their own.
+            // `label` is the translation key the sheet prints; `name` stays the
+            // stable identifier (it keys the v-for and the route test).
             quickActions: [
                 {
                     name: 'Best Selling',
+                    label: 'label.best_selling',
                     icon: 'lab-line-star text-yellow-500',
                     route: { name: 'frontend.mostPopular.products' }
                 },
                 {
                     name: 'New Arrivals',
+                    label: 'label.new_arrivals',
                     icon: 'lab-line-sparkles text-green-500',
                     route: { name: 'frontend.product', query: { sort: 'newest' } }
                 },
                 {
                     name: 'My Wishlist',
+                    label: 'label.wishlist',
                     icon: 'lab-line-heart text-red-500',
                     route: { name: 'frontend.wishlist' }
                 },
                 {
                     name: 'Special Offers',
+                    label: 'label.offers',
                     icon: 'lab-line-tag text-blue-500',
                     route: { name: 'frontend.offers' }
                 }
@@ -119,31 +126,17 @@ export default {
         hideTarget: function (id, cClass) {
             targetService.hideTarget(id, cClass);
         },
+        // Only glyphs iconly.css really defines. The old map was mostly names
+        // the font does not have (tshirt, palette, utensils, book, gamepad,
+        // star, tag, phone, car, diamond, football), and every one of them
+        // drew an empty circle - including "beauty" and "cosmetics", which is
+        // most of this shop.
         getCategoryIcon: function (categoryName) {
             const iconMap = {
-                'electronics': 'lab-line-phone',
-                'electronic': 'lab-line-phone',
-                'clothing': 'lab-line-tshirt',
-                'fashion': 'lab-line-tshirt',
-                'apparel': 'lab-line-tshirt',
-                'food': 'lab-line-utensils',
-                'grocery': 'lab-line-utensils',
-                'books': 'lab-line-book',
-                'book': 'lab-line-book',
-                'sports': 'lab-line-football',
-                'sport': 'lab-line-football',
-                'beauty': 'lab-line-palette',
-                'cosmetics': 'lab-line-palette',
                 'home': 'lab-line-home',
                 'furniture': 'lab-line-home',
-                'toys': 'lab-line-gamepad',
-                'toy': 'lab-line-gamepad',
                 'health': 'lab-line-cross',
-                'medicine': 'lab-line-cross',
-                'automotive': 'lab-line-car',
-                'auto': 'lab-line-car',
-                'jewelry': 'lab-line-diamond',
-                'jewellery': 'lab-line-diamond'
+                'medicine': 'lab-line-cross'
             };
             const key = categoryName.toLowerCase().trim();
             return iconMap[key] || 'lab-line-category';

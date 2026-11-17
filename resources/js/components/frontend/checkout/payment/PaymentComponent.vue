@@ -166,6 +166,16 @@ export default {
             // Set once this page is on its way back to the delivery step, so
             // a dead session is announced once, not once per failed request.
             leaving: false,
+            // The cart is re-read from the shop at most once per visit to this
+            // step, however many times the server refuses the prices.
+            priceSynced: false,
+            // An order was placed from THIS page. Not persisted on purpose: the
+            // back/forward cache hands this document back with its heap, so
+            // this survives exactly the restore that could sell the basket
+            // twice - while a later visit (an abandoned bKash payment, say,
+            // which leaves the cart and placedOrderId behind) gets a fresh
+            // page and can still buy.
+            placedHere: false,
             form: {}
         }
     },
@@ -189,6 +199,11 @@ export default {
         },
         paymentMethod: function () {
             return this.$store.getters['frontendCart/paymentMethod'];
+        },
+        // Set while this cart is being turned into an order; it outlives the
+        // document, so a restored page knows the basket is already sold.
+        placedOrderId: function () {
+            return this.$store.getters['frontendCart/placedOrderId'];
         },
         // Every way to pay this order, in the order they are offered: cash on
         // delivery, the wallet (only while it is not already applied), then
@@ -386,10 +401,25 @@ export default {
          * Hand it back in the state a reload would.
          */
         onPageShow: function (event) {
-            if (event.persisted) {
-                this.placing = false;
-                this.submitting = false;
+            if (!event.persisted) {
+                return;
             }
+
+            // An order was already placed from this very document (Back twice
+            // from the order page). The restored page still holds the cart the
+            // order was made from, so unlocking Confirm Order here would place
+            // the whole basket a second time: a second delivery, a second
+            // stock deduction. Stay locked and go to the order instead.
+            const placed = this.placedHere ? this.placedOrderId : null;
+            if (placed) {
+                this.placing = false;
+                this.submitting = true;
+                this.$router.replace({ name: 'frontend.account.orderDetails', params: { id: placed } });
+                return;
+            }
+
+            this.placing = false;
+            this.submitting = false;
         },
         /**
          * An order can only be placed with a session: a guest's (started by
@@ -448,6 +478,18 @@ export default {
 
             if (data && data.message) {
                 alertService.error(data.message);
+
+                // The server recomputed the lines and refused the order. The
+                // cart has been sitting in localStorage, so its prices are the
+                // stale half: read them back from the shop, show the shopper
+                // the new total and let them confirm again. Once only - never
+                // in a loop, and never submitted for them.
+                if (err.response.status === 422
+                    && data.message === this.$t('message.order_price_changed')
+                    && !this.priceSynced) {
+                    this.priceSynced = true;
+                    this.$store.dispatch('frontendCart/sync').then().catch();
+                }
                 return;
             }
 
@@ -455,6 +497,14 @@ export default {
         },
         confirmOrder: function () {
             if (this.submitting) {
+                return;
+            }
+
+            // Belt and braces for the restored-document case above: even an
+            // unlocked button cannot sell the same basket twice.
+            if (this.placedHere && this.placedOrderId) {
+                this.submitting = true;
+                this.$router.replace({ name: 'frontend.account.orderDetails', params: { id: this.placedOrderId } });
                 return;
             }
 
@@ -519,6 +569,12 @@ export default {
 
             this.$store.dispatch('frontendOrder/save', this.form).then(orderResponse => {
                 const orderId = orderResponse.data.data.id;
+
+                // Remember it before leaving the SPA: the cart is only cleared
+                // in the next document, so this is what stops a back/forward
+                // restore of this page from ordering the basket again.
+                this.placedHere = true;
+                this.$store.dispatch('frontendCart/placedOrderId', orderId).then().catch();
 
                 // The coupon is spent the moment the order row exists. The
                 // cart is only cleared once the customer reaches the success

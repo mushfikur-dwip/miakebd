@@ -12,9 +12,10 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\PaymentAbstract;
 use App\Services\PaymentService;
+use App\Support\OrderSettled;
+use App\Support\PaymentErrorMessage;
 use Exception;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 
 class Credit extends PaymentAbstract
 {
@@ -59,10 +60,9 @@ class Credit extends PaymentAbstract
                 );
             }
         } catch (Exception $e) {
-            Log::info($e->getMessage());
             return redirect()->route('payment.index', ['order' => $order, 'paymentGateway' => 'credit'])->with(
                 'error',
-                $e->getMessage()
+                PaymentErrorMessage::of($e, $order, 'credit')
             );
         }
     }
@@ -80,7 +80,10 @@ class Credit extends PaymentAbstract
     {
         try {
             DB::transaction(function () use ($order, $request) {
-                if ($request->token) {
+                // Only a token this gateway issued (payment() stores a number):
+                // the table is shared with SSLCommerz, whose tran_id the
+                // customer can read - it must not be usable to debit the wallet.
+                if (is_scalar($request->token) && ctype_digit((string) $request->token)) {
                     $capturePaymentNotification = DB::table('capture_payment_notifications')->where([
                         ['token', $request->token]
                     ]);
@@ -124,23 +127,23 @@ class Credit extends PaymentAbstract
                 trans('all.message.something_wrong')
             );
         } catch (Exception $e) {
-            Log::info($e->getMessage());
             // No DB::rollBack() here: the transaction above has already rolled
             // itself back, and a second rollBack reaches past it to whatever
             // transaction wraps this request.
             return redirect()->route('payment.fail', ['order' => $order, 'paymentGateway' => 'credit'])->with(
                 'error',
-                $e->getMessage()
+                PaymentErrorMessage::of($e, $order, 'credit')
             );
         }
     }
 
-    /** Paid, placed, or carrying a payment row: nothing left to debit. */
+    /**
+     * Paid, placed, or carrying a payment row: nothing left to debit. The same
+     * rule the payment page applies, kept in one place so the two cannot drift.
+     */
     private function settled($order): bool
     {
-        return (int) $order->payment_status === PaymentStatus::PAID
-            || (int) $order->active === Ask::YES
-            || Transaction::where('order_id', $order->id)->where('type', 'payment')->exists();
+        return OrderSettled::check($order);
     }
 
     public function fail($order, $request) : \Illuminate\Http\RedirectResponse

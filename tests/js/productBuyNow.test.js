@@ -16,6 +16,10 @@ let failTracking = false;
 const options = { exports: {} };
 vm.runInNewContext((await transform(descriptor.script.content, { format: 'cjs' })).code, {
     module: options, exports: options.exports,
+    // The sandbox has no timers of its own, and the short "Added" state on the
+    // page's Add to Cart button sets one (the product card's test does the
+    // same for its own copy of that state).
+    setTimeout: () => 0, clearTimeout: () => {},
     require(name) {
         if (name === 'vue') return Vue;
         if (name.endsWith('/quantityControl')) return quantity;

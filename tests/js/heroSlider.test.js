@@ -17,9 +17,23 @@ class Swiper {
         this.element = element;
         this.options = options;
         this.destroyed = false;
+        this.log = [];
+        // As Swiper does: a configured autoplay is running once it is set up.
+        let running = Boolean(options.autoplay);
+        this.autoplay = {
+            get running() { return running; },
+            start: () => { running = true; this.log.push('start'); },
+            stop: () => { running = false; this.log.push('stop'); },
+        };
         instances.push(this);
     }
     destroy() { this.destroyed = true; }
+}
+const visitors = [];
+function whenVisitorIsHere(callback) {
+    const wait = { cancelled: false, arrive() { if (!this.cancelled) callback(); } };
+    visitors.push(wait);
+    return () => { wait.cancelled = true; };
 }
 function afterPaint(callback) {
     const task = { cancelled: false, run() { if (!this.cancelled) callback(); } };
@@ -33,6 +47,7 @@ vm.runInNewContext((await transform(descriptor.script.content, { format: 'cjs' }
     require(name) {
         if (name === 'swiper') return Swiper;
         if (name.endsWith('/afterPaint')) return afterPaint;
+        if (name.endsWith('/visitorHere')) return whenVisitorIsHere;
         if (name.endsWith('/linkService')) return linkService;
         if (name.endsWith('/LoadingComponent')) return { render: () => null };
         return {};
@@ -141,4 +156,58 @@ test('unmount cancels pending enhancement and a removed hero cannot start Swiper
     ctx.$refs.hero = undefined;
     ctx.initHero();
     assert.equal(instances.length, before);
+});
+
+// 2026-11-12: a banner that turned every 2.5 s while the page was still
+// loading kept the screen changing for PageSpeed's whole recording - most of
+// the home page's Speed Index (5.6 s). It turns by itself once the visitor is
+// here (a touch, scroll, key or mouse movement, or ten seconds); the arrows
+// and dots work from the start.
+
+test('several banners: set up to turn, but held still until the visitor is here', () => {
+    const ctx = context([slide(1), slide(2), slide(3)]);
+    const waiting = visitors.length;
+    ctx.initHero();
+
+    assert.equal(JSON.stringify(ctx.heroSwiper.options.autoplay), JSON.stringify({ delay: 2500 }));
+    assert.equal(ctx.heroSwiper.autoplay.running, false, 'not turning while the page loads');
+    assert.equal(visitors.length, waiting + 1, 'waits for the visitor');
+
+    visitors.at(-1).arrive();
+    assert.equal(ctx.heroSwiper.autoplay.running, true, 'turns once the visitor is here');
+});
+
+test('one banner has nothing to turn and waits for nobody', () => {
+    const ctx = context([slide(1)]);
+    const waiting = visitors.length;
+    ctx.initHero();
+
+    assert.equal(ctx.heroSwiper.options.autoplay, false);
+    assert.equal(visitors.length, waiting);
+});
+
+test('a carousel that is removed is never started by a visitor who arrives later', () => {
+    const ctx = context([slide(1), slide(2)]);
+    ctx.initHero();
+    const old = ctx.heroSwiper;
+    const oldWait = visitors.at(-1);
+
+    component.beforeUnmount.call(ctx);
+    oldWait.arrive();
+
+    assert.equal(old.destroyed, true);
+    assert.equal(old.log.includes('start'), false, 'the destroyed one stays still');
+});
+
+test('a visitor already here when new banners arrive sees them turn at once', () => {
+    const ctx = context([slide(1), slide(2)]);
+    ctx.initHero();
+    visitors.at(-1).arrive();
+
+    ctx.destroyHero();
+    ctx.sliders = [slide(4), slide(5)];
+    const waiting = visitors.length;
+    ctx.initHero();
+    assert.equal(ctx.heroSwiper.autoplay.running, true);
+    assert.equal(visitors.length, waiting, 'no second wait');
 });

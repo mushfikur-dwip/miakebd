@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Frontend;
 
+use App\Support\PublicErrorMessage;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\CityResource;
 use App\Http\Resources\CountryResource;
@@ -26,7 +27,7 @@ class CountryStateCityController extends Controller
             return CountryResource::collection($this->countryStateCityService->countries());
         } catch (Exception $exception) {
             Log::info($exception->getMessage());
-            throw new Exception($exception->getMessage(), 422);
+            throw new Exception(PublicErrorMessage::of($exception), 422);
         }
     }
 
@@ -36,7 +37,7 @@ class CountryStateCityController extends Controller
             return StateResource::collection($this->countryStateCityService->statesByCountry($countryName));
         } catch (Exception $exception) {
             Log::info($exception->getMessage());
-            throw new Exception($exception->getMessage(), 422);
+            throw new Exception(PublicErrorMessage::of($exception), 422);
         }
     }
 
@@ -46,7 +47,7 @@ class CountryStateCityController extends Controller
             return CityResource::collection($this->countryStateCityService->citiesByState($stateName));
         } catch (Exception $exception) {
             Log::info($exception->getMessage());
-            throw new Exception($exception->getMessage(), 422);
+            throw new Exception(PublicErrorMessage::of($exception), 422);
         }
     }
 }

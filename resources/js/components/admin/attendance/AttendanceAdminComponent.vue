@@ -1,7 +1,9 @@
 <template>
     <div class="fixed inset-0 z-50 p-2 sm:p-4 w-screen h-dvh overflow-y-auto bg-black/50 transition-all duration-300 modal-active"
         @click.self="close" @keydown="touch" @pointerdown="touch">
-        <div class="w-full rounded-xl mx-auto bg-white transition-all duration-300" :class="state ? 'max-w-6xl' : 'max-w-sm'">
+        <!-- Wide enough, once open, for a 31-day month and its totals to fit a
+             till's screen without scrolling sideways. -->
+        <div class="w-full rounded-xl mx-auto bg-white transition-all duration-300" :class="state ? 'max-w-[1280px]' : 'max-w-sm'">
             <div class="flex items-center justify-between gap-2 py-4 px-4 border-b border-slate-100">
                 <h3 class="text-lg font-bold flex items-center gap-2">
                     <i class="fa-solid fa-lock text-base text-gray-400" aria-hidden="true"></i>
@@ -15,9 +17,9 @@
             <!-- The gate. Nothing below it exists until the server has taken the PIN. -->
             <form v-if="!state" class="p-4" @submit.prevent="open">
                 <label for="attendanceAdminPin" class="db-field-title">{{ tr('admin_pin') }}</label>
-                <input id="attendanceAdminPin" v-model="pin" type="password" inputmode="numeric" autocomplete="off"
-                    class="db-field-control text-center text-xl tracking-[0.4em] tabular-nums" />
+                <AttendancePinInput id="attendanceAdminPin" v-model="pin" class="text-center text-xl tracking-[0.4em]" />
                 <p class="mt-2 text-xs text-gray-500">{{ tr('admin_pin_help') }}</p>
+                <p v-if="notice" class="mt-3 rounded-md bg-emerald-50 text-emerald-800 p-2 text-sm" role="status">{{ notice }}</p>
                 <p v-if="message" class="mt-3 rounded-md bg-red-50 text-red-700 p-2 text-sm" role="alert">{{ message }}</p>
                 <button type="submit" class="db-btn w-full justify-center py-3 mt-4 text-base font-semibold text-white bg-primary disabled:opacity-50"
                     :disabled="busy || pin.length < 4">
@@ -64,6 +66,7 @@ import AttendanceMonthTab from "./AttendanceMonthTab";
 import AttendancePinsTab from "./AttendancePinsTab";
 import AttendanceSettingsTab from "./AttendanceSettingsTab";
 import AttendanceHistoryTab from "./AttendanceHistoryTab";
+import AttendancePinInput from "./AttendancePinInput";
 import { tr, at, reasonText } from "./attendanceText";
 import { post } from "./attendanceHttp";
 
@@ -82,7 +85,7 @@ const IDLE_MS = 300000;
  */
 export default {
     name: "AttendanceAdminComponent",
-    components: { AttendanceMonthTab, AttendancePinsTab, AttendanceSettingsTab, AttendanceHistoryTab },
+    components: { AttendanceMonthTab, AttendancePinsTab, AttendanceSettingsTab, AttendanceHistoryTab, AttendancePinInput },
     props: {
         today: { type: String, default: "" },
         maxTries: { type: Number, default: 2 },
@@ -94,7 +97,9 @@ export default {
             state: null,
             tab: "month",
             tabs: ["month", "pins", "settings", "history"],
+            // A refusal (red), and good news shown on the gate (green).
             message: "",
+            notice: "",
             busy: false,
         };
     },
@@ -133,6 +138,7 @@ export default {
             this.pin = "";
             this.state = null;
             this.message = "";
+            this.notice = "";
         },
         close: function () {
             this.lock();
@@ -141,6 +147,7 @@ export default {
         open: function () {
             this.busy = true;
             this.message = "";
+            this.notice = "";
 
             return post("admin/open", { pin: this.pin }).then((result) => {
                 this.busy = false;
@@ -158,27 +165,31 @@ export default {
          */
         pinChanged: function () {
             this.lock();
-            this.message = tr("admin_pin_changed");
+            this.notice = tr("admin_pin_changed");
         },
         /** A tab sent a fresh State back. */
         take: function (state) {
             this.state = state;
+            this.message = "";
             this.touch();
         },
         /**
          * A refusal from any tab. `admin_wrong_pin`, `admin_locked` and
          * `admin_pin_required` all mean the PIN in memory is no good, so it
-         * goes and the gate comes back. Anything else is about the request,
-         * not the PIN, and the area stays open.
+         * goes and the gate comes back, with the reason on it. Anything else
+         * is about the request, not the PIN: the area stays open and the tab
+         * says what was wrong beside the thing that was tapped, so it is not
+         * repeated up here - where it used to stay long after the next save
+         * had gone through.
          */
         refused: function (result) {
-            this.message = reasonText(result);
-
             if (result && result.reason && result.reason.indexOf("admin_") === 0) {
+                this.message = reasonText(result);
                 this.pin = "";
                 this.state = null;
                 clearTimeout(this.idle);
             } else {
+                this.message = "";
                 this.touch();
             }
         },

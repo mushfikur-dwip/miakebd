@@ -309,8 +309,9 @@ class BootApiTest extends TestCase
     public function test_the_page_reads_the_apis_own_slot_and_leaves_rubbish_out(): void
     {
         $key  = $this->homeKey('mobile-section');
-        // CachePublicResponse::key() for an anonymous GET with no language header.
-        $slot = 'public-api:1:' . sha1(implode('|', ['GET', '/api/' . $key, '', '', 'en']));
+        // CachePublicResponse::key() for an anonymous GET with no language header:
+        // method | route | route parameters | whitelisted inputs | x-localization | locale.
+        $slot = 'public-api:1:' . sha1(implode('|', ['GET', 'api/' . $key, '', '', '', 'en']));
 
         // The slot really is the API's: what sits in it is what the API says...
         Cache::put($slot, ['body' => '{"data":{},"planted":true}', 'type' => 'application/json'], 60);

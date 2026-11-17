@@ -1,5 +1,6 @@
 import axios from "axios";
 import { tr } from "./cashCalculationText";
+import { unlockHeaders } from "./cashUnlock";
 
 // Long enough for a slow mobile line, short enough that a dead one is noticed
 // instead of the button spinning for minutes.
@@ -34,9 +35,11 @@ export function save(url, data, memo) {
         memo.key = newKey();
     }
 
+    // With the figures unlocked, the answer may carry them too (a count's
+    // expected amount and difference, a row's balance after).
     return axios.post(url, data, {
         timeout: WRITE_TIMEOUT,
-        headers: { "X-Idempotency-Key": memo.key },
+        headers: { "X-Idempotency-Key": memo.key, ...unlockHeaders(data && data.outlet_id) },
     }).then((res) => {
         memo.signature = "";
         return res;

@@ -98,6 +98,19 @@ class MenuTableSeeder extends Seeder
                         'status'     => 1,
                         'created_at' => now(),
                         'updated_at' => now()
+                    ],
+                    // Every product with one special price box, and the
+                    // one-click price change. Last of the section's rows, where
+                    // 2026_11_16_000004 puts it on an existing install.
+                    [
+                        'name'       => 'Price Sheet',
+                        'language'   => 'price_sheet',
+                        'url'        => 'price-sheet',
+                        'icon'       => 'lab lab-fill-offers',
+                        'priority'   => 100,
+                        'status'     => 1,
+                        'created_at' => now(),
+                        'updated_at' => now()
                     ]
                 ]
             ],
@@ -307,11 +320,34 @@ class MenuTableSeeder extends Seeder
                         'created_at' => now(),
                         'updated_at' => now()
                     ],
+                    // What customers saved on the website, and the wishes
+                    // staff note down by hand. Priority 101 keeps it up with
+                    // the other customer tools (2026_11_16_000004).
+                    [
+                        'name'       => 'Wishlist Box',
+                        'language'   => 'wishlist_box',
+                        'url'        => 'wishlist-box',
+                        'icon'       => 'lab lab-line-heart',
+                        'priority'   => 101,
+                        'status'     => 1,
+                        'created_at' => now(),
+                        'updated_at' => now()
+                    ],
                     [
                         'name'       => 'Employees',
                         'language'   => 'employees',
                         'url'        => 'employees',
                         'icon'       => 'lab lab-line-users',
+                        'priority'   => 100,
+                        'status'     => 1,
+                        'created_at' => now(),
+                        'updated_at' => now()
+                    ],
+                    [
+                        'name'       => 'Attendance',
+                        'language'   => 'attendance',
+                        'url'        => 'attendance',
+                        'icon'       => 'lab lab-line-calendar',
                         'priority'   => 100,
                         'status'     => 1,
                         'created_at' => now(),

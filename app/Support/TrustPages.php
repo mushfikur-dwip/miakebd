@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Enums\Status;
 use App\Models\Page;
 use Dipokhalder\Settings\Facades\Settings;
 
@@ -26,6 +27,25 @@ use Dipokhalder\Settings\Facades\Settings;
 class TrustPages
 {
     public const SLUGS = ['about-us', 'legal', 'support'];
+
+    /**
+     * One page per policy, in the wording /page/legal, /page/support and the
+     * product questions already publish (seo-ai-9).
+     *
+     * Asked "what is Suglow's return policy" or "is Suglow genuine", an answer
+     * engine needs ONE short address stating that one policy; the lumped legal
+     * page gave it terms, returns and privacy in a single body and it answered
+     * from a forum instead. Published by `seo:trust-pages`, editable in
+     * Admin -> Pages afterwards like every other page, and never overwritten
+     * once a person has written one.
+     *
+     * @var array<string,string> slug => page title
+     */
+    public const GENERATED = [
+        'return-policy'             => 'Return Policy',
+        'delivery-charges-and-time' => 'Delivery Charges and Delivery Time',
+        'authenticity-guarantee'    => 'Authenticity Guarantee',
+    ];
 
     /**
      * Write the content into every trust page whose body is blank.
@@ -73,15 +93,227 @@ class TrustPages
         return mb_strtolower(trim(preg_replace('/\s+/u', ' ', str_replace("\u{00A0}", ' ', $text))));
     }
 
+    /**
+     * Create every GENERATED policy page that does not exist yet, and fill the
+     * ones whose body is blank. A page a person wrote is left exactly as it is.
+     *
+     * @return list<string> the slugs written, in GENERATED order
+     */
+    public static function publishGenerated(): array
+    {
+        $written = [];
+
+        foreach (array_keys(self::GENERATED) as $slug) {
+            $page = Page::query()->where('slug', $slug)->first();
+
+            if ($page !== null) {
+                if (self::isBlank((string) $page->description, (string) $page->title)) {
+                    $page->description = self::html($slug);
+                    $page->save();
+                    $written[] = $slug;
+                }
+
+                continue;
+            }
+
+            $section = self::sectionId();
+
+            if ($section === null) {
+                continue;
+            }
+
+            Page::create([
+                'title'           => self::GENERATED[$slug],
+                'slug'            => $slug,
+                'description'     => self::html($slug),
+                'menu_section_id' => $section,
+                'status'          => Status::ACTIVE,
+            ]);
+            $written[] = $slug;
+        }
+
+        return $written;
+    }
+
+    /**
+     * Which footer group a new policy page joins: the one /page/legal is in,
+     * so the three pages appear beside the terms in the footer and nowhere
+     * unexpected. menu_section_id is a NOT NULL foreign key, so a shop with no
+     * menu section at all gets no page rather than a failed insert.
+     */
+    private static function sectionId(): ?int
+    {
+        $section = Page::query()->whereIn('slug', ['legal', 'support', 'about-us'])
+            ->orderByRaw("case slug when 'legal' then 1 when 'support' then 2 else 3 end")
+            ->value('menu_section_id');
+
+        return $section !== null ? (int) $section : \App\Models\MenuSection::query()->min('id');
+    }
+
+    /**
+     * The policy pages that really are published, for the link row the
+     * crawler HTML prints. Cached for the same 30 minutes the other
+     * server-rendered SEO blocks are.
+     *
+     * @return array<int,array{title: string, url: string}>
+     */
+    public static function links(): array
+    {
+        try {
+            return \Illuminate\Support\Facades\Cache::remember('trust-pages:links', now()->addMinutes(30), function (): array {
+                $site = self::site();
+
+                return Page::query()
+                    ->whereIn('slug', array_keys(self::GENERATED))
+                    ->where('status', Status::ACTIVE)
+                    ->get(['title', 'slug'])
+                    ->map(fn (Page $page) => [
+                        'title' => trim((string) $page->title) ?: (self::GENERATED[$page->slug] ?? ''),
+                        'url'   => $site . '/page/' . rawurlencode((string) $page->slug),
+                    ])
+                    ->values()
+                    ->all();
+            });
+        } catch (\Throwable $e) {
+            // The homepage prints this row: a settings or cache failure must
+            // never take the landing page down with it.
+            \Illuminate\Support\Facades\Log::warning('TrustPages::links failed: ' . $e->getMessage());
+
+            return [];
+        }
+    }
+
     /** The page body, in the HTML the admin editor (Quill) produces, or null for a slug this does not cover. */
     public static function html(string $slug): ?string
     {
         return match ($slug) {
-            'about-us' => self::about(),
-            'legal'    => self::legal(),
-            'support'  => self::support(),
-            default    => null,
+            'about-us'                  => self::about(),
+            'legal'                     => self::legal(),
+            'support'                   => self::support(),
+            'return-policy'             => self::generated($slug, 'Suglow accepts returns on every order placed on suglow.com and in our two Rangpur stores. These are the terms, in full.'),
+            'delivery-charges-and-time' => self::generated($slug, 'Suglow delivers anywhere in Bangladesh, with cash on delivery. These are the charges and the delivery times.'),
+            'authenticity-guarantee'    => self::generated($slug, 'Every product Suglow sells is imported directly from the country it is made in, and sold by us. This is how you can check it yourself.'),
+            default                     => null,
         };
+    }
+
+    /**
+     * The questions and answers a policy page states, word for word the ones
+     * it also publishes as FAQPage data - one list, so the text a reader sees
+     * and the text Google is given cannot drift apart.
+     *
+     * Every sentence here is already published somewhere on the site (the
+     * legal page's terms, the support page's answers, the product questions).
+     * Nothing is invented: no delivery promise, no guarantee, no licence.
+     *
+     * @return array<int,array{question: string, answer: string}>
+     */
+    public static function faqs(string $slug): array
+    {
+        // Every CMS page render asks for this, so an ordinary page must not
+        // pay for the settings read below.
+        if (!array_key_exists($slug, self::GENERATED)) {
+            return [];
+        }
+
+        $phone   = SiteSchema::PHONE_TEXT;
+        $returns = ProductSeoContent::RETURN_DAYS;
+        $rate    = CollectionSeo::money(SeoSchema::shippingRate());
+        $sources = CollectionSeo::SOURCES;
+
+        return match ($slug) {
+            'return-policy' => [
+                [
+                    'question' => 'Can I return a product to Suglow?',
+                    'answer'   => "You can return a product within {$returns} days of delivery. Keep it unused and in its original packaging, together with the invoice.",
+                ],
+                [
+                    'question' => 'Who pays for the return?',
+                    'answer'   => "Returns are free. Call {$phone} and we arrange the pickup, or bring the product to either of our Rangpur stores. You can also request a return from your account on suglow.com, under your order.",
+                ],
+                [
+                    'question' => 'When do I get my money back?',
+                    'answer'   => 'Once the returned product reaches us and has been checked, we refund the product price.',
+                ],
+                [
+                    'question' => 'What if the product arrived damaged or wrong?',
+                    'answer'   => 'A product that arrived damaged, wrong, expired or not as described is always accepted.',
+                ],
+            ],
+            'delivery-charges-and-time' => [
+                [
+                    'question' => 'How long does delivery take?',
+                    'answer'   => 'Orders are dispatched within a day and delivered in 1 to 3 days anywhere in Bangladesh.',
+                ],
+                [
+                    'question' => 'How much is the delivery charge?',
+                    'answer'   => "The delivery charge is {$rate} nationwide. The charge for your own address is shown at checkout before you confirm the order.",
+                ],
+                [
+                    'question' => 'Can I pay cash on delivery?',
+                    'answer'   => 'Cash on delivery anywhere in Bangladesh: pay the courier in cash when your order arrives. Online payment is also offered at checkout.',
+                ],
+                [
+                    'question' => 'Where does Suglow deliver?',
+                    'answer'   => 'Anywhere in Bangladesh. Shoppers in Rangpur City can also buy in person at either of our two outlets.',
+                ],
+            ],
+            'authenticity-guarantee' => [
+                [
+                    'question' => 'Are Suglow products genuine?',
+                    'answer'   => "We import directly from {$sources} through our own warehouse in Kuala Lumpur, Malaysia, and sell the products ourselves online and in our two Rangpur stores.",
+                ],
+                [
+                    'question' => 'How can I check a product myself?',
+                    'answer'   => "Every item carries the manufacturer's batch code and expiry date. Check them when your order arrives, and compare the packaging with the brand's own photos if you wish.",
+                ],
+                [
+                    'question' => 'What proof of purchase do I get?',
+                    'answer'   => 'Every order comes with a Suglow invoice, so you always have proof of where and when you bought the product.',
+                ],
+                [
+                    'question' => 'What if a product looks wrong?',
+                    'answer'   => "Call {$phone} with the product name and batch code and we will check it for you. If a product arrives damaged, wrong, expired or not as described, return it within {$returns} days; returns are free.",
+                ],
+            ],
+            default => [],
+        };
+    }
+
+    /**
+     * The questions whose answer the page really shows, so the markup can
+     * never claim an answer a reader cannot find - which is exactly what
+     * Google's FAQPage rules require. An owner who rewrites the page in
+     * Admin -> Pages keeps the markup for the answers they kept.
+     *
+     * @return array<int,array{question: string, answer: string}>
+     */
+    public static function visibleFaqs(string $slug, string $html): array
+    {
+        $body = self::words($html);
+
+        return array_values(array_filter(
+            self::faqs($slug),
+            fn (array $faq) => $body !== '' && str_contains($body, self::words($faq['answer']))
+        ));
+    }
+
+    /** A generated policy page: the lead paragraph, then the questions it answers. */
+    private static function generated(string $slug, string $intro): string
+    {
+        $site  = self::site();
+        $lines = ['<p>' . $intro . '</p>'];
+
+        foreach (self::faqs($slug) as $faq) {
+            $lines[] = '<h2>' . e($faq['question']) . '</h2>';
+            $lines[] = '<p>' . e($faq['answer']) . '</p>';
+        }
+
+        $lines[] = "<p>See also our <a href=\"{$site}/page/legal\">terms, returns and privacy</a>, the "
+            . "<a href=\"{$site}/page/support\">support page</a> and "
+            . "<a href=\"{$site}/stores\">our two stores in Rangpur</a>.</p>";
+
+        return implode("\n", $lines);
     }
 
     private static function about(): string

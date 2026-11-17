@@ -46,7 +46,10 @@ class StaffUploadNamesTest extends TestCase
         foreach (['Admin', 'Customer', 'Manager', 'POS Operator', 'Stuff'] as $name) {
             Role::create(['name' => $name, 'guard_name' => 'sanctum']);
         }
-        foreach (['products_create', 'settings', 'customers', 'employees', 'administrators_show'] as $permission) {
+        // Setting somebody else's photo is a write: customers_edit /
+        // employees_edit / administrators_edit, not the list/read permission
+        // (all three endpoints moved off those in the admin authz pass).
+        foreach (['products_create', 'settings', 'customers', 'customers_edit', 'employees', 'employees_edit', 'administrators_show', 'administrators_edit'] as $permission) {
             Permission::findOrCreate($permission, 'sanctum');
             Role::findById(EnumRole::ADMIN, 'sanctum')->givePermissionTo($permission);
         }

@@ -26,7 +26,9 @@ class ProductSectionProductController extends AdminController implements HasMidd
     public static function middleware(): array
     {
         return [
-            new Middleware('permission:product-sections_show', only: ['index', 'store', 'destroy']),
+            new Middleware('permission:product-sections_show', only: ['index']),
+            // Adding or removing a product IS editing the homepage section.
+            new Middleware('permission:product-sections_edit', only: ['store', 'destroy']),
         ];
     }
 

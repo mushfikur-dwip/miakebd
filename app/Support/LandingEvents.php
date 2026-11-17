@@ -7,6 +7,8 @@ use App\Models\Product;
 use App\Services\MetaConversionsService;
 use App\Services\TikTokEventsService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -33,6 +35,18 @@ use Symfony\Component\HttpFoundation\Response;
 class LandingEvents
 {
     private const ATTRIBUTE = 'landing-events';
+
+    /**
+     * Unsent rows in the Meta outbox past which no new landing event is
+     * queued. A real day never comes close: the senders run every minute and
+     * prune what they sent. Only machine traffic lying about its User-Agent
+     * gets here, and then the page is still served - it just stops feeding
+     * the ad account invented PageViews.
+     */
+    public const OUTBOX_LIMIT = 20000;
+
+    /** The count is one read a minute, not one per page view. */
+    public const OUTBOX_COUNT_KEY = 'landing-events:unsent';
 
     /**
      * Link previews, search and AI crawlers, uptime monitors and scripts.
@@ -91,6 +105,10 @@ class LandingEvents
         }
 
         try {
+            if (self::outboxIsFull()) {
+                return;
+            }
+
             self::adoptCookiesSetNow($request, $response);
 
             $meta    = app(MetaConversionsService::class);
@@ -116,10 +134,35 @@ class LandingEvents
     }
 
     /**
+     * Whether the outbox is already holding more than it should.
+     *
+     * Deliberately not keyed on the visitor: the carriers here put thousands
+     * of real shoppers behind one address, so a per-IP limit would drop
+     * genuine landing hits and make the ad optimisation worse. This is a
+     * volume gate on the queue itself, and the count is one query a minute
+     * shared by every request - queue() runs once per page view, so a page
+     * costs a single cache read.
+     */
+    private static function outboxIsFull(): bool
+    {
+        $unsent = Cache::remember(
+            self::OUTBOX_COUNT_KEY,
+            60,
+            fn () => DB::table('meta_events')->whereNull('sent_at')->count()
+        );
+
+        return (int) $unsent > self::OUTBOX_LIMIT;
+    }
+
+    /**
      * A person opening the page - not a crawler, a link preview, a monitor
      * or the browser quietly prefetching a link nobody has tapped yet.
+     *
+     * Public for the till's receipt page (PosReceiptController), which counts
+     * how often a customer opened their receipt and must not count the chat
+     * app that fetched the link to draw a preview of it.
      */
-    private static function isAVisitor(Request $request): bool
+    public static function isAVisitor(Request $request): bool
     {
         if (!$request->isMethod('GET') || $request->expectsJson()) {
             return false;

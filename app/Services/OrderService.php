@@ -33,6 +33,7 @@ use App\Libraries\QueryExceptionLibrary;
 use App\Http\Requests\OrderStatusRequest;
 use App\Http\Requests\PaymentStatusRequest;
 use App\Support\BranchAccess;
+use App\Support\OrderTotals;
 
 class OrderService
 {
@@ -234,6 +235,13 @@ class OrderService
                 $products = json_decode($request->products);
                 $changes  = [];
                 if (!blank($products)) {
+                    // The guard the storefront lines already go through: a
+                    // whole quantity of at least one. -quantity is written
+                    // straight into the stock row below and StockGuard only
+                    // refuses movements that end below zero, so a negative line
+                    // used to ADD stock with no entry and no PIN.
+                    OrderTotals::assertQuantities((array) $products);
+
                     foreach ($products as $product) {
                         $stockId = Stock::create([
                             'product_id'      => $product->product_id,

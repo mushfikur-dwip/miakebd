@@ -176,17 +176,18 @@
     @if ($seoCanonical)
         <link rel="canonical" href="{{ $seoCanonical }}">
 
-        {{-- The same page in the shop's other languages. The storefront serves
-             one URL per page and switches language client-side (the
-             x-localization header), so every alternate is this same address -
-             which is exactly what Google asks for in that case, and it stops
-             the en/bn/ar variants being read as competing duplicates.
-             x-default names the version shown to a visitor whose language we
-             do not serve. Only on pages with a canonical: a noindex screen
-             must not advertise alternates. --}}
+        {{-- One URL per page, and that URL is English: the shop switches
+             language client-side (the x-localization header), so a crawler -
+             which sends no such header - is always served this English HTML,
+             right down to <html lang="en"> and the pre-mount facts.
+             hreflang="bn" and "bn-BD" therefore pointed at an English page.
+             One URL cannot be both en and bn: Google reads that as an invalid
+             cluster and discards the annotations altogether, so the self-
+             referencing en and x-default went with them. They come back the
+             day real Bangla URLs exist (/bn/..., seo-ai-4 step 2).
+             Only on pages with a canonical: a noindex screen must not
+             advertise alternates. --}}
         <link rel="alternate" hreflang="en" href="{{ $seoCanonical }}">
-        <link rel="alternate" hreflang="bn" href="{{ $seoCanonical }}">
-        <link rel="alternate" hreflang="bn-BD" href="{{ $seoCanonical }}">
         <link rel="alternate" hreflang="x-default" href="{{ $seoCanonical }}">
     @endif
 
@@ -710,6 +711,17 @@
                         @endforeach
                     </ul>
                 @endif
+                @if (!empty($collection['pairs']))
+                    {{-- The /best/{type}-for-{concern} pages this type or
+                         concern has: the question an answer engine is asked
+                         ("best sunscreen for oily skin"), one click away. --}}
+                    <h2>Best {{ $collection['name'] }} products by purpose</h2>
+                    <ul>
+                        @foreach ($collection['pairs'] as $collectionPair)
+                            <li><a href="{{ $collectionPair['url'] }}">{{ $collectionPair['name'] }}</a> ({{ $collectionPair['count'] }})</li>
+                        @endforeach
+                    </ul>
+                @endif
                 @include('partials.collection-seo', ['content' => $collection['content'] ?? null])
                 <p><a href="{{ $siteUrl }}/product">All products</a> ·
                    Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
@@ -722,17 +734,63 @@
                         › <a href="{{ $parentCategory['url'] }}">{{ $parentCategory['name'] }}</a>
                     @endforeach
                     › {{ $category['name'] }}</p>
-                <h1>{{ $category['name'] }} Price in Bangladesh</h1>
+                {{-- A fashion department ("Women's Fashion") is not asked for
+                     by price; its meta carries its own heading. --}}
+                <h1>{{ $category['h1'] ?? $category['name'] . ' Price in Bangladesh' }}</h1>
                 <p>{{ $category['description'] }}</p>
                 @if (!empty($category['products']))
                     <h2>{{ $category['name'] }} products at Suglow</h2>
                     <ul>
                         @foreach ($category['products'] as $categoryProduct)
-                            <li><a href="{{ $categoryProduct['url'] }}">{{ $categoryProduct['name'] }}</a></li>
+                            {{-- With the price, like the brand and concern rows
+                                 above: that is what an AI answer quotes for a
+                                 "skin care price in Bangladesh" question. ?? 0
+                                 because a meta row cached before this release
+                                 carries no price. --}}
+                            <li><a href="{{ $categoryProduct['url'] }}">{{ $categoryProduct['name'] }}</a>
+                                @if (($categoryProduct['price'] ?? 0) > 0) — ৳{{ number_format($categoryProduct['price'], 0) }} @endif</li>
                         @endforeach
                     </ul>
                 @endif
                 @include('partials.collection-seo', ['content' => $category['content'] ?? null])
+                <p><a href="{{ $siteUrl }}/product">All products</a> ·
+                   Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
+            @elseif (!empty($fashionPage))
+                {{-- The fashion department's front page (App\Support\FashionPage):
+                     its departments, every category under them and the newest
+                     products as plain links, and the questions - the app draws
+                     the same page with JavaScript a crawler may never run. --}}
+                <p><a href="{{ $siteUrl }}/">Home</a> › {{ $fashionPage['name'] }}</p>
+                <h1>{{ $fashionPage['heading'] }}</h1>
+                @foreach ($fashionPage['intro'] as $fashionParagraph)
+                    <p>{{ $fashionParagraph }}</p>
+                @endforeach
+                @foreach ($fashionPage['departments'] as $fashionDepartment)
+                    <h2><a href="{{ $fashionDepartment['url'] }}">{{ $fashionDepartment['name'] }}</a></h2>
+                    @if (!empty($fashionDepartment['categories']))
+                        <ul>
+                            @foreach ($fashionDepartment['categories'] as $fashionCategory)
+                                <li><a href="{{ $fashionCategory['url'] }}">{{ $fashionCategory['name'] }}</a>@if ($fashionCategory['count'] > 0) ({{ $fashionCategory['count'] }})@endif</li>
+                            @endforeach
+                        </ul>
+                    @endif
+                @endforeach
+                @if (!empty($fashionPage['products']))
+                    <h2>New arrivals in {{ mb_strtolower($fashionPage['name']) }}</h2>
+                    <ul>
+                        @foreach ($fashionPage['products'] as $fashionProduct)
+                            <li><a href="{{ $fashionProduct['url'] }}">{{ $fashionProduct['name'] }}</a>
+                                @if (($fashionProduct['price'] ?? 0) > 0) — ৳{{ number_format($fashionProduct['price'], 0) }} @endif</li>
+                        @endforeach
+                    </ul>
+                @endif
+                @if (!empty($fashionPage['faqs']))
+                    <h2>Frequently asked questions</h2>
+                    @foreach ($fashionPage['faqs'] as $fashionFaq)
+                        <h3>{{ $fashionFaq['question'] }}</h3>
+                        <p>{{ $fashionFaq['answer'] }}</p>
+                    @endforeach
+                @endif
                 <p><a href="{{ $siteUrl }}/product">All products</a> ·
                    Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
             @elseif (!empty($storesPage))
@@ -795,6 +853,7 @@
                 <p><a href="{{ $siteUrl }}/">Home</a> › {{ $cmsPage['name'] }}</p>
                 <h1>{{ $cmsPage['name'] }}</h1>
                 {!! $cmsPage['body'] !!}
+                @include('partials.policy-links')
                 <p><a href="{{ $siteUrl }}/product">Shop authentic cosmetics</a> ·
                    Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
             @elseif (!empty($notFound))
@@ -876,6 +935,7 @@
                        — <a href="{{ $homeStore['maps_url'] }}">map</a></p>
                 @endforeach
                 <p><a href="{{ $siteUrl }}/stores">Our Rangpur stores: addresses, directions and the Korean brands in stock</a></p>
+                @include('partials.policy-links')
             @endif
 
         </div>

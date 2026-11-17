@@ -42,6 +42,22 @@
         --icon-font: 'Iconly';
     }
 
+    /* Motion, one set of values for the whole site (2026-11-12). The file used
+       to mix 200/300/500/700 ms and ease-linear, so two controls side by side
+       answered at visibly different speeds and every new component picked a
+       number by hand. Nothing above 300 ms for interaction feedback. Tailwind
+       exposes these as duration-press / duration-ui / duration-panel and
+       ease-out-soft / ease-spring. Deliberately a block of their own: unlike
+       the palette above, these are NOT given back different values for the
+       admin panel - timing is shared, only colours differ. */
+    :root {
+        --dur-press: 110ms;   /* :active, taps */
+        --dur-ui: 200ms;      /* hovers, colour, small panels */
+        --dur-panel: 260ms;   /* drawers, dropdowns */
+        --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+        --ease-spring: cubic-bezier(0.2, 1.6, 0.4, 1);
+    }
+
     /* The admin panel keeps the colours it had. DefaultComponent puts this
        class on <html> for admin pages, and master.blade.php already sends it
        with any /admin address, so the first paint is right too. */
@@ -127,7 +143,8 @@
     .modal-active > div { @apply sm:!my-5 }
     .canvas-active { @apply !opacity-100 !visible }
     .canvas-active > div { @apply !translate-x-0 }
-    .search-active { @apply !scale-y-100 }
+    /* .search-active is only ever put on the phone search sheet; what it shows
+       now is the .sf-pop rule further down (fade + 8px rise, no scaleY squash). */
     .language-toggle.active i { @apply ltr:rotate-180 rtl:-rotate-180  }
     .filter-btn.active i { @apply rotate-180 }
     .tab-btn { @apply transition-all duration-500 }
@@ -1872,6 +1889,187 @@ input[type="search"]::-webkit-search-results-decoration { display: none; }
     100% { transform: scale(1); }
 }
 
+/* The heart swells and settles when a product is saved. It was a scoped rule
+   inside the listing card, so the product page's own favourite button - the
+   same action, one tap later - just swapped its glyph. One definition here for
+   both (2026-11-12). Transform only, and the global reduced-motion block at the
+   end of this file stops it. */
+.heart-pop {
+    animation: heart-pop 0.45s var(--ease-spring);
+}
+
+@keyframes heart-pop {
+    0% { transform: scale(1); }
+    40% { transform: scale(1.35); }
+    100% { transform: scale(1); }
+}
+
+/* Panels that drop open: the phone search sheet, the header's language menu
+   and the account action menus. They animated scaleY from 0, which scales the
+   text and the icons inside them vertically while it runs - the sheet's logo,
+   input and suggestion list were visibly squashed for 300-500 ms - and they
+   opened on `group-hover`, which a tap latches on a touch screen. Fade plus an
+   8px rise instead, on the shared tokens (2026-11-12). visibility is held back
+   on the way OUT only, so the panel is clickable the instant it opens and
+   stays out of the tab order while closed, which scale-y-0 did not. */
+.storefront-shell .sf-pop {
+    opacity: 0;
+    transform: translateY(-8px);
+    visibility: hidden;
+    transition: opacity var(--dur-ui) var(--ease-out), transform var(--dur-ui) var(--ease-out), visibility 0s linear var(--dur-ui);
+}
+
+.storefront-shell .sf-pop.search-active,
+.storefront-shell .group:focus-within > .sf-pop {
+    opacity: 1;
+    transform: none;
+    visibility: visible;
+    transition-delay: 0s;
+}
+
+/* Only where there is a real pointer, as .card-shine already does: a tap on a
+   touch screen used to leave these menus latched open. The :focus-within rule
+   above is what opens them by tap and by keyboard. */
+@media (hover: hover) and (pointer: fine) {
+    .storefront-shell .group:hover > .sf-pop {
+        opacity: 1;
+        transform: none;
+        visibility: visible;
+        transition-delay: 0s;
+    }
+
+    /* The product card's lift and its photo zoom. They used to hang off `sm:`
+       (a 640px breakpoint, not a pointer), so a tap on a tablet or a large
+       Android in landscape latched :hover and left the card lifted and the
+       photo zoomed - often still so on the way back from the product page.
+       The shadow is the `hover` token of tailwind.config.js. */
+    .storefront-shell .card-lift { transition: transform var(--dur-ui) var(--ease-out), box-shadow var(--dur-ui) var(--ease-out); }
+    .storefront-shell .card-lift:hover { transform: translateY(-4px); box-shadow: 0px 8px 40px rgba(23, 31, 70, 0.08); }
+    .storefront-shell .card-lift:hover .card-zoom { transform: scale(1.05); }
+    .storefront-shell .card-zoom { transition: transform var(--dur-panel) var(--ease-out); }
+}
+
+/* Add to Cart and Buy Now, wherever they are. `cart-btn` and `buy-btn` were
+   names in the markup with no rule anywhere behind them, so every copy of the
+   pair re-stated its own geometry: 40px pills on the product card, 48px
+   12px-radius buttons on the product page, 44px ones in its sticky bar, and
+   three different disabled styles. The hooks carry the shape now - one pill,
+   44px minimum (the phone tap-target floor) - and each copy sets only its
+   palette and its text size (2026-11-12). Press feedback lives here too, so
+   every copy answers a tap the same way. */
+.storefront-shell :is(.cart-btn, .buy-btn) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    min-height: 44px;
+    border-radius: 999px;
+    font-weight: 700;
+    line-height: 1.15;
+    transition: background-color var(--dur-ui) var(--ease-out), color var(--dur-ui) var(--ease-out), box-shadow var(--dur-ui) var(--ease-out), transform var(--dur-press) var(--ease-out);
+}
+
+.storefront-shell :is(.cart-btn, .buy-btn):active:not(:disabled) { transform: scale(0.98); }
+
+.storefront-shell :is(.cart-btn, .buy-btn):disabled {
+    opacity: .5;
+    cursor: not-allowed;
+    box-shadow: none;
+}
+
+/* ONE style for the schema-backed FAQ blocks (seo:generate writes the same
+   kind of content into all three). The product page and the collection pages
+   each carried their own scoped copy of these rules as `.cseo-q`, and the home
+   page used the browser's own triangle marker, a different weight and a
+   different border - the same block, looking like two components (2026-11-12).
+   `.cseo-q` stays as an alias so that markup, and tests/js/productSeoBlocks.js,
+   need no change. The home page's copy is reached through its own landmark:
+   components/frontend/home/** belongs to the home-speed release.
+   Deliberately NOT animated open and closed: a height or grid-template-rows
+   transition animates layout. The plus that turns into a minus is the whole
+   affordance. */
+.storefront-shell :is(.faq-q, .cseo-q, [aria-labelledby="homepage-faq-heading"] details) {
+    border-bottom: 1px solid rgb(var(--cream-deep));
+}
+
+.storefront-shell :is(.faq-q, .cseo-q, [aria-labelledby="homepage-faq-heading"] details) summary {
+    position: relative;
+    padding: 14px 32px 14px 0;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.45;
+    color: rgb(var(--heading));
+    list-style: none;
+    cursor: pointer;
+}
+
+.storefront-shell :is(.faq-q, .cseo-q, [aria-labelledby="homepage-faq-heading"] details) summary::-webkit-details-marker {
+    display: none;
+}
+
+/* A plus that turns into a minus. */
+.storefront-shell :is(.faq-q, .cseo-q, [aria-labelledby="homepage-faq-heading"] details) summary::before,
+.storefront-shell :is(.faq-q, .cseo-q, [aria-labelledby="homepage-faq-heading"] details) summary::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    width: 12px;
+    height: 2px;
+    border-radius: 2px;
+    background: rgb(var(--primary));
+    transition: transform var(--dur-ui) var(--ease-out);
+}
+
+.storefront-shell :is(.faq-q, .cseo-q, [aria-labelledby="homepage-faq-heading"] details) summary::after {
+    transform: rotate(90deg);
+}
+
+.storefront-shell :is(.faq-q[open], .cseo-q[open], [aria-labelledby="homepage-faq-heading"] details[open]) summary::after {
+    transform: rotate(0deg);
+}
+
+.storefront-shell :is(.faq-q, .cseo-q, [aria-labelledby="homepage-faq-heading"] details) p {
+    max-width: 820px;
+    margin: 0;
+    padding: 0 32px 16px 0;
+    font-size: 14.5px;
+    line-height: 1.7;
+    color: rgb(var(--text));
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .storefront-shell :is(.faq-q, .cseo-q, [aria-labelledby="homepage-faq-heading"] details) summary:hover {
+        color: rgb(var(--primary));
+    }
+}
+
+/* One short pop of the quantity stepper when the number really changes, so a
+   tap on + or - is answered where the shopper is looking instead of a beat
+   later (2026-11-12). On the box, never on the <input>, so the caret is left
+   alone; transform only, so the row around it does not reflow. */
+.storefront-shell .qty-pop { animation: qty-pop 180ms var(--ease-spring); }
+
+@keyframes qty-pop {
+    0% { transform: scale(1); }
+    45% { transform: scale(1.18); }
+    100% { transform: scale(1); }
+}
+
+/* The tick draws itself on an Add to Cart button's "Added" state. It was a
+   scoped rule inside ProductListComponent, so the product page's own button
+   could not use it; one definition here serves both (2026-11-12). */
+.cart-btn-tick path {
+    stroke-dasharray: 24;
+    stroke-dashoffset: 24;
+    animation: cart-tick 0.35s ease-out forwards;
+}
+
+@keyframes cart-tick {
+    to { stroke-dashoffset: 0; }
+}
+
 /* Skip layout and paint entirely for sections that are still offscreen. This
    is the one change here that makes the page measurably faster rather than
    merely cheaper: the browser stops laying out content nobody can see.
@@ -1903,7 +2101,9 @@ input[type="search"]::-webkit-search-results-decoration { display: none; }
     padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
 }
 
-.storefront-shell :is(a, button, input, select, textarea):focus-visible {
+/* `summary` included: the FAQ rows of the product and collection pages are
+   <summary> elements and fell back to the browser's own focus ring. */
+.storefront-shell :is(a, button, summary, input, select, textarea):focus-visible {
     outline: 2px solid rgb(var(--primary));
     outline-offset: 4px;
 }

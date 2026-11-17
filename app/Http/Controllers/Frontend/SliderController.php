@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Frontend;
 
+use App\Support\PublicErrorMessage;
 use App\Http\Resources\SliderResource;
 use Exception;
 use App\Services\SliderService;
@@ -22,7 +23,7 @@ class SliderController extends Controller
         try {
             return SliderResource::collection($this->sliderService->list($request));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 }

@@ -154,16 +154,19 @@ class BrandMetaResolver
         $count = (clone $products)->count();
 
         $sample = (clone $products)
-            ->with('variations')
-            ->select(['id', 'name', 'slug', 'selling_price', 'variation_price', 'discount', 'offer_start_date', 'offer_end_date'])
+            // select() BEFORE withSum(): select() replaces the column list,
+            // so the stock sum's subquery would be thrown away the other way
+            // round and every row would report "out of stock".
+            ->select(['id', 'name', 'slug', 'selling_price', 'variation_price', 'discount', 'offer_start_date',
+                'offer_end_date', 'product_brand_id', 'can_purchasable', 'show_stock_out'])
+            // media/brand and the stock sum for SeoSchema::sampleRow: three
+            // queries for the page, none per product, cached for 30 minutes.
+            ->with(['media', 'brand', 'variations'])
+            ->withSum('stockItems', 'quantity')
             ->orderByDesc('id')
             ->limit(self::SAMPLE_PRODUCTS)
             ->get()
-            ->map(fn ($product) => [
-                'name'  => SeoSchema::cleanName($product->name),
-                'url'   => rtrim((string) config('app.url'), '/') . '/product/' . rawurlencode($product->slug),
-                'price' => SeoSchema::pricing($product)['current'],
-            ])
+            ->map(fn ($product) => SeoSchema::sampleRow($product))
             ->all();
 
         [$min, $max, $cheapest, $dearest] = CollectionSeo::prices($products);
@@ -209,6 +212,9 @@ class BrandMetaResolver
             'url'         => self::url($slug),
             'count'       => $count,
             'price_range' => CollectionSeo::range($min, $max),
+            // When anything on this page last changed, for the CollectionPage
+            // dateModified. One aggregate query, behind the 30-minute cache.
+            'updated_at'  => $count > 0 ? SeoSchema::highWaterMark($products) : null,
             'products'    => $sample,
             'content'     => $content,
             // The owner's first paragraph about the brand, for llms.txt.
@@ -285,6 +291,12 @@ class BrandMetaResolver
             'breadcrumb'  => ['@id' => $meta['url'] . '#breadcrumb'],
         ];
 
+        // When a product on this page last changed - the same timestamp the
+        // sitemap publishes for it.
+        if ($modified = SeoSchema::isoDate($meta['updated_at'] ?? null)) {
+            $collection['dateModified'] = $modified;
+        }
+
         if (!empty($meta['products'])) {
             $collection['mainEntity'] = ['@id' => $meta['url'] . '#products'];
         }
@@ -324,12 +336,7 @@ class BrandMetaResolver
                 'name'            => $meta['name'] . ' products',
                 'numberOfItems'   => $meta['count'],
                 'itemListElement' => array_values(array_map(
-                    fn ($product, $index) => [
-                        '@type'    => 'ListItem',
-                        'position' => $index + 1,
-                        'name'     => $product['name'],
-                        'url'      => $product['url'],
-                    ],
+                    fn ($product, $index) => SeoSchema::listItem($product, $index + 1),
                     $meta['products'],
                     array_keys($meta['products'])
                 )),

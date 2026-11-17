@@ -22,7 +22,7 @@
                 <button
                     type="button"
                     @click.prevent="startAdd"
-                    class="address-action bg-primary-slate text-primary"
+                    class="address-action bg-primary-slate text-primary-dark"
                 >
                     <i class="lab-fill-circle-plus"></i>
                     <span>{{ $t("button.add_new") }}</span>
@@ -69,7 +69,7 @@
                         <b>{{ address.full_name }}</b>
                         <span v-if="address.phone" dir="ltr">{{ phoneText(address.phone, address.country_code) }}</span>
                         <span v-if="address.address">{{ address.address }}</span>
-                        <span v-if="address.state" class="addr-district">{{ address.state }}</span>
+                        <span v-if="address.state" class="addr-district">{{ address.city ? address.city + ', ' : '' }}{{ address.state }}</span>
                     </span>
                 </button>
             </div>
@@ -115,6 +115,25 @@ export default {
         },
         formVisible: function () {
             return this.formOpen || (this.loaded && this.addresses.length === 0);
+        },
+    },
+    watch: {
+        // A delivery address saved before the thana box existed: its form
+        // opens by itself with the thana marked, so the customer adds it
+        // before paying instead of the courier guessing.
+        selected: {
+            immediate: true,
+            handler: function (address) {
+                if (this.slug !== "shipping" || !this.show || this.formOpen || !address || !address.id) {
+                    return;
+                }
+                const form = deliveryFormService.fromAddress(address);
+                const errors = deliveryFormService.validate(form, this.$t);
+                if (errors.city) {
+                    this.startEdit(address);
+                    this.errors.city = errors.city;
+                }
+            },
         },
     },
     methods: {

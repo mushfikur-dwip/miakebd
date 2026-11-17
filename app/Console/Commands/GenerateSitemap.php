@@ -48,17 +48,18 @@ class GenerateSitemap extends Command
         $writer->writeAttribute('xmlns:image', 'http://www.google.com/schemas/sitemap-image/1.1');
 
         $count = 0;
-        $this->writeUrl($writer, "{$baseUrl}/", now(), 'daily', '1.0');
-        $this->writeUrl($writer, "{$baseUrl}/product", now(), 'daily', '0.8');
+        // The real high-water mark of the catalogue, not the time of this
+        // run. Restamping 42 unchanged pages every night is how a site
+        // teaches Google to ignore its lastmod altogether - which would waste
+        // the accurate per-product dates on the other 1,689 URLs.
+        $catalogue = \App\Support\SeoSchema::highWaterMark($this->storefrontProducts()) ?: now();
+        $this->writeUrl($writer, "{$baseUrl}/", $catalogue, 'daily', '1.0');
+        $this->writeUrl($writer, "{$baseUrl}/product", $catalogue, 'daily', '0.8');
         $count += 2;
 
-        Product::query()
+        $this->storefrontProducts()
             ->select(['id', 'slug', 'updated_at'])
             ->with('media')
-            ->where('status', Status::ACTIVE)
-            ->storefront()
-            ->whereNotNull('slug')
-            ->where('slug', '<>', '')
             ->orderBy('id')
             ->chunkById(500, function ($products) use ($writer, $baseUrl, &$count): void {
                 foreach ($products as $product) {
@@ -93,18 +94,38 @@ class GenerateSitemap extends Command
 
         // Product-type and concern pages: only the published ones (enough
         // products, not a category's topic). See CollectionMetaResolver.
-        foreach ([\App\Support\CollectionMetaResolver::ORIGIN, \App\Support\CollectionMetaResolver::TYPE, \App\Support\CollectionMetaResolver::CONCERN] as $kind) {
+        // PAIR is /best/{type}-for-{concern}, published on the same rule.
+        foreach ([\App\Support\CollectionMetaResolver::ORIGIN, \App\Support\CollectionMetaResolver::TYPE,
+            \App\Support\CollectionMetaResolver::CONCERN, \App\Support\CollectionMetaResolver::PAIR] as $kind) {
             foreach (\App\Support\CollectionMetaResolver::all($kind) as $page) {
-                $this->writeUrl($writer, $page['url'], now(), 'weekly', '0.8');
+                // The resolver's own high-water mark - the same date the
+                // page's CollectionPage markup states as dateModified.
+                $this->writeUrl($writer, $page['url'], $page['updated_at'] ?? $catalogue, 'weekly', '0.8');
                 $count++;
             }
         }
 
-        // The Rangpur store page: always there (App\Support\StoresPage).
-        $this->writeUrl($writer, "{$baseUrl}/stores", now(), 'weekly', '0.8');
-        $this->writeUrl($writer, "{$baseUrl}/offers", now(), 'daily', '0.7');
-        $this->writeUrl($writer, "{$baseUrl}/most-popular", now(), 'daily', '0.7');
-        $count += 3;
+        // The fashion department's front page (App\Support\FashionPage), once
+        // it sells something - an empty one is noindex. The same date its
+        // CollectionPage markup states.
+        $fashion = \App\Support\FashionPage::build();
+        if ($fashion !== null && $fashion['count'] > 0) {
+            $this->writeUrl($writer, $fashion['url'], $fashion['updated_at'] ?? $catalogue, 'daily', '0.9');
+            $count++;
+        }
+
+        // The Rangpur store page: always there (App\Support\StoresPage). Its
+        // text lists the brands in stock, so the catalogue's date is the best
+        // one it has - as it is for the two hubs that list products.
+        $this->writeUrl($writer, "{$baseUrl}/stores", $catalogue, 'weekly', '0.8');
+        $this->writeUrl($writer, "{$baseUrl}/offers", $this->offersUpdatedAt() ?: $catalogue, 'daily', '0.7');
+        $this->writeUrl($writer, "{$baseUrl}/most-popular", $catalogue, 'daily', '0.7');
+        // The brand directory, which links all 118 brand pages, and the flash
+        // sale: both indexable (RootController::brands/flashSale) and neither
+        // was ever advertised, so they depended on client-rendered links.
+        $this->writeUrl($writer, "{$baseUrl}/brands", $catalogue, 'weekly', '0.8');
+        $this->writeUrl($writer, "{$baseUrl}/flash-sale", $catalogue, 'daily', '0.7');
+        $count += 5;
 
         Page::query()
             ->select(['id', 'slug', 'updated_at', 'status'])
@@ -128,7 +149,9 @@ class GenerateSitemap extends Command
         // Blog. The index changes as often as posts are added; articles are
         // advertised at 0.7 — below products, since they earn traffic rather
         // than revenue directly, but above CMS pages.
-        $this->writeUrl($writer, "{$baseUrl}/blog", now(), 'daily', '0.8');
+        $this->writeUrl($writer, "{$baseUrl}/blog", BlogPost::query()->published()->max('updated_at')
+            ? \Illuminate\Support\Carbon::parse(BlogPost::query()->published()->max('updated_at'))
+            : $catalogue, 'daily', '0.8');
         $count++;
 
         BlogCategory::query()
@@ -201,6 +224,28 @@ class GenerateSitemap extends Command
         $this->info("Generated {$count} URLs at {$path}");
 
         return self::SUCCESS;
+    }
+
+    /** Active, on the website, with a slug: the products every page is built from. */
+    private function storefrontProducts(): \Illuminate\Database\Eloquent\Builder
+    {
+        return Product::query()
+            ->where('status', Status::ACTIVE)
+            ->storefront()
+            ->whereNotNull('slug')
+            ->where('slug', '<>', '');
+    }
+
+    /** When an offer on the /offers page last changed. */
+    private function offersUpdatedAt(): ?\Illuminate\Support\Carbon
+    {
+        $now = now();
+
+        return \App\Support\SeoSchema::highWaterMark(
+            $this->storefrontProducts()
+                ->where('offer_start_date', '<=', $now)
+                ->where('offer_end_date', '>=', $now)
+        );
     }
 
     private function writeUrl(

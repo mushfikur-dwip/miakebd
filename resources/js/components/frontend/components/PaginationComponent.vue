@@ -17,7 +17,7 @@
             <!-- Mobile only. The numbered buttons above are `hidden sm:block`,
                  so on a phone the control was just Previous/Next with nothing
                  saying where you were — unusable on the 14-page listings. -->
-            <span class="sm:hidden h-10 leading-10 px-3 rounded-full font-medium text-sm bg-primary-slate text-primary whitespace-nowrap">
+            <span class="sm:hidden h-10 leading-10 px-3 rounded-full font-medium text-sm bg-primary-slate text-primary-dark whitespace-nowrap">
                 {{ slotProps.computed.currentPage }} / {{ lastPage(slotProps.computed) }}
             </span>
 

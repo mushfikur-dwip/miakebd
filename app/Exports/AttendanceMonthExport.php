@@ -16,6 +16,12 @@ use Maatwebsite\Excel\Concerns\WithHeadings;
  * AppServiceProvider), and declaring a binder here would replace it for every
  * column - an employee name or a note starting with "=" would then reach the
  * owner's Excel as a live formula.
+ *
+ * It sits in app/Exports rather than beside the others in app/Http/Exports:
+ * that folder is a composer `classmap` entry, so a class added there is
+ * invisible until `composer dump-autoload` runs, while App\Exports resolves
+ * through the `App\` PSR-4 prefix straight away - on a fresh checkout and on
+ * the server alike.
  */
 class AttendanceMonthExport implements FromArray, WithHeadings
 {

@@ -6,6 +6,7 @@ use App\Models\Barcode;
 use App\Models\Product;
 use App\Models\ProductBrand;
 use App\Libraries\AppEnum;
+use App\Support\HtmlSanitizer;
 use Illuminate\Support\Str;
 use App\Libraries\AppLibrary;
 use Illuminate\Validation\Rule;
@@ -47,7 +48,10 @@ class ProductImport implements ToModel, WithHeadingRow, WithValidation, SkipsOnF
             'name'                       => $this->sanitizeInput($row['name']),
             'slug'                       => Str::slug($this->sanitizeInput($row['name'])) . rand(1, 1000),
             'sku'                        => AppLibrary::sku($sku),
-            'description'                => $this->sanitizeInput($row['description'] ?? null),
+            // The storefront prints this column with v-html, so a sheet's
+            // description is cleaned exactly as the product form cleans it
+            // (ProductRequest -> HtmlSanitizer), not just re-encoded.
+            'description'                => HtmlSanitizer::clean($this->sanitizeInput($row['description'] ?? null)),
             'product_category_id'        => AppEnum::getCategoryId($row['category']),
             // The sheet has no brand column and brand is required on the form,
             // so imported rows land on the placeholder rather than becoming the

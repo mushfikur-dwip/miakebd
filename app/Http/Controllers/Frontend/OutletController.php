@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Frontend;
 
+use App\Support\PublicErrorMessage;
 use Exception;
 use App\Http\Controllers\Admin\AdminController;
 use App\Services\OutletService;
@@ -25,7 +26,7 @@ class OutletController extends AdminController
         try {
             return OutletResource::collection($this->outletService->list($request));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 }

@@ -2,8 +2,9 @@ import i18n from "../../../i18n";
 
 /**
  * Wording for putting a POS sale right - Reverse and Change payment method -
- * in English and Bangla. Kept beside the POS order pages rather than in
- * languages/*.json, which ship with the storefront.
+ * and for the history of its receipt link, in English and Bangla. Kept beside
+ * the POS order pages rather than in languages/*.json, which ship with the
+ * storefront.
  */
 const text = {
     en: {
@@ -28,6 +29,21 @@ const text = {
         by: "By",
         locked_note: "Both need a PIN. Every change is recorded with your name and sent to the owner.",
         split_incomplete: "Type the parts so they add up to the sale's total.",
+        // The private receipt link in the customer's SMS (posReceiptLink.js).
+        receipt_title: "Receipt link (SMS)",
+        receipt_state_open: "Open",
+        receipt_state_destroyed: "Destroyed",
+        receipt_state_failed: "SMS not sent",
+        receipt_sent: "SMS sent {at} to {phone}",
+        receipt_not_sent: "The SMS could not be sent, so the link was destroyed at once.",
+        receipt_refused: "The SMS company's answer: {answer}",
+        receipt_opens_until: "Opens until {at}, then destroys itself",
+        receipt_closed: "Destroyed {at}; it can never be opened again",
+        receipt_opened: "Opened {n} time(s), last {at}",
+        receipt_not_opened_yet: "Not opened yet",
+        receipt_never_opened: "Never opened",
+        receipt_note: "The customer's link shows this sale only and opens for 3 days. The link itself is kept nowhere, not even here; this record and the sale stay.",
+        receipt_link_hint: "the customer's private receipt page with every product and quantity; it destroys itself after 3 days",
     },
     bn: {
         reverse_sale: "বিক্রি রিভার্স",
@@ -51,6 +67,20 @@ const text = {
         by: "করেছেন",
         locked_note: "দুটোতেই পিন লাগে। প্রতিটি পরিবর্তন আপনার নামে রেকর্ড হয় আর মালিকের কাছে যায়।",
         split_incomplete: "অংশগুলো এমনভাবে লিখুন যেন মোট বিক্রির সমান হয়।",
+        receipt_title: "রিসিট লিংক (SMS)",
+        receipt_state_open: "চালু",
+        receipt_state_destroyed: "মুছে গেছে",
+        receipt_state_failed: "SMS যায়নি",
+        receipt_sent: "SMS গেছে {at}, নম্বর {phone}",
+        receipt_not_sent: "SMS পাঠানো যায়নি, তাই লিংকটি সাথে সাথেই মুছে ফেলা হয়েছে।",
+        receipt_refused: "SMS কোম্পানির উত্তর: {answer}",
+        receipt_opens_until: "{at} পর্যন্ত খুলবে, তারপর নিজে থেকেই মুছে যাবে",
+        receipt_closed: "মুছে গেছে {at}; আর কখনো খুলবে না",
+        receipt_opened: "{n} বার খোলা হয়েছে, শেষবার {at}",
+        receipt_not_opened_yet: "এখনো খোলা হয়নি",
+        receipt_never_opened: "কখনো খোলা হয়নি",
+        receipt_note: "কাস্টমারের লিংকে শুধু এই বিক্রিটিই দেখা যায় এবং ৩ দিন খোলা থাকে। লিংকটি কোথাও রাখা হয় না, এখানেও না; এই রেকর্ড আর বিক্রিটি থেকে যায়।",
+        receipt_link_hint: "কাস্টমারের নিজস্ব রিসিট পেজ, সব পণ্য ও পরিমাণসহ; ৩ দিন পর নিজে থেকেই মুছে যায়",
     },
 };
 

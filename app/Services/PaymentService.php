@@ -34,6 +34,26 @@ class PaymentService
     {
         try {
             DB::transaction(function () use ($order, $gatewaySlug, $transactionNo) {
+                // A gateway's success callback sits in the customer's browser
+                // history and gets reloaded (and re-shared), and nothing above
+                // here refused a replay: the order was saved again and all six
+                // notifications fired again - two mails, two billable SMS and
+                // two pushes, to the customer and to the shop.
+                //
+                // Settled means BOTH a payment row and a paid order: a
+                // settlement that crashed half way through (a payment row but
+                // the order not saved, or its stock rows left provisional) must
+                // still be completed by a retry, so one condition alone is not
+                // enough. Locked and re-read, so two callbacks racing with the
+                // same payment cannot both pass this.
+                $locked   = Order::whereKey($order->id)->lockForUpdate()->first();
+                $settled  = Transaction::where('order_id', $order->id)->where('type', 'payment')->first();
+                if ($settled && $locked && (int) $locked->payment_status === PaymentStatus::PAID) {
+                    $this->transaction = $settled;
+
+                    return;
+                }
+
                 $transaction = Transaction::where(['order_id' => $order->id])->first();
                 if (!$transaction) {
                     $user = User::find($order->user_id);

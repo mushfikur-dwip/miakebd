@@ -23,9 +23,11 @@ use App\Models\PaymentGateway;
 use App\Models\Stock;
 use App\Models\ThemeSetting;
 use App\Services\PaymentManagerService;
+use App\Support\OrderSettled;
 use App\Services\StockGuard;
 use App\Support\OnlinePacking;
 use App\Support\PaymentLink;
+use App\Support\VerifiedGateways;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
 use Dipokhalder\Settings\Facades\Settings;
@@ -50,6 +52,13 @@ class PaymentController extends Controller
             PaymentLink::grant($request, $order->id);
         } elseif (!PaymentLink::granted($request, $order->id)) {
             return redirect()->route('home');
+        }
+
+        // Already paid, or already placed as cash on delivery: nothing left to
+        // pay, so the form is not offered again - see OrderSettled. Before the
+        // settings reads below, so a placed order never depends on them.
+        if (OrderSettled::check($order)) {
+            return redirect()->route('payment.successful', ['order' => $order]);
         }
 
         $credit          = false;
@@ -97,8 +106,9 @@ class PaymentController extends Controller
         // A paid order has nothing left to pay. index() refuses to show the
         // page for one, but a browser that opened it earlier could post the
         // form again: the wallet gateway debited the balance once more each
-        // time, and an online gateway would start a second charge.
-        if ((int) $order->payment_status === PaymentStatus::PAID || !blank($order->transaction)) {
+        // time, and an online gateway would start a second charge. A placed
+        // cash-on-delivery order counts as settled too (OrderSettled).
+        if (OrderSettled::check($order) || !blank($order->transaction)) {
             return redirect()->route('payment.successful', ['order' => $order]);
         }
 
@@ -107,6 +117,21 @@ class PaymentController extends Controller
             PaymentManagerService::gatewayClass((string) $request->paymentMethod);
         } catch (\InvalidArgumentException $e) {
             return redirect()->back()->with('error', trans('all.message.payment_gateway_disable'));
+        }
+
+        // And only a gateway whose callback can be trusted to settle - see
+        // VerifiedGateways. Refusing here as well as on the callback means a
+        // gateway switched on in admin by mistake cannot even be started.
+        if (!VerifiedGateways::allows($request->paymentMethod)) {
+            Log::warning('Payment refused for an unverified gateway.', [
+                'order_id' => $order->id,
+                'gateway'  => (string) $request->paymentMethod,
+            ]);
+
+            return redirect()->route('payment.index', ['paymentGateway' => $request->paymentMethod, 'order' => $order])->with(
+                'error',
+                trans('all.message.payment_gateway_disable')
+            );
         }
 
         if ($this->paymentManagerService->gateway($request->paymentMethod)->status()) {
@@ -129,6 +154,23 @@ class PaymentController extends Controller
         // settle orders. Close it.
         if ($paymentGateway->status != Activity::ENABLE) {
             return redirect()->route('payment.fail', ['paymentGateway' => $paymentGateway->slug, 'order' => $order])->with(
+                'error',
+                trans('all.message.payment_gateway_disable')
+            );
+        }
+
+        // Nine of the gateway classes settle an order from their callback query
+        // string alone - no verification with the provider, no amount check -
+        // and these URLs are public with CSRF excluded. Only a gateway that
+        // verifies and binds its payment may settle; the rest are turned away
+        // before their class is built. See VerifiedGateways.
+        if (!VerifiedGateways::allows($paymentGateway->slug)) {
+            Log::warning('Callback refused for an unverified gateway.', [
+                'order_id' => $order->id,
+                'gateway'  => $paymentGateway->slug,
+            ]);
+
+            return redirect()->route('payment.index', ['paymentGateway' => $paymentGateway->slug, 'order' => $order])->with(
                 'error',
                 trans('all.message.payment_gateway_disable')
             );

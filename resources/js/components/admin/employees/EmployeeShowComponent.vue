@@ -18,7 +18,7 @@
                         <span>{{ $t('label.sales') }}: <b>{{ employee.sales_count }}</b></span>
                         <span>{{ $t('label.sales_amount') }}: <b>{{ employee.sales_currency_amount }}</b></span>
                     </div>
-                    <form @submit.prevent="saveImage">
+                    <form @submit.prevent="saveImage" v-if="permissionChecker('employees_edit')">
                         <div class="flex gap-3 md:gap-4">
                             <label for="photo"
                                 class="db-btn relative cursor-pointer h-[38px] shadow-[0px_6px_10px_rgba(255,_0,_107,_0.24)] bg-primary text-white">
@@ -51,7 +51,7 @@
                 <i class="lab lab-line-user"></i>
                 <span class="capitalize text-sm">{{ $t("button.profile") }}</span>
             </button>
-            <button type="button" @click="handleTab($event, '#security', '.profile-tabBtn', '.profile-tabDiv', 'active')"
+            <button v-if="permissionChecker('employees_edit')" type="button" @click="handleTab($event, '#security', '.profile-tabBtn', '.profile-tabDiv', 'active')"
                 class="profile-tabBtn w-full justify-start sm:w-fit inline-flex items-center sm:justify-center gap-2 h-[38px] py-2 px-4 rounded-md text-[#6E7191] stroke-[#6E7191]">
                 <i class="lab lab-line-unlock"></i>
                 <span class="capitalize text-sm">{{ $t("button.security") }}</span>
@@ -131,7 +131,7 @@
                 </div>
             </div>
         </div>
-        <div id="security" class="profile-tabDiv">
+        <div id="security" class="profile-tabDiv" v-if="permissionChecker('employees_edit')">
             <div class="db-card">
                 <div class="db-card-header">
                     <h3 class="db-card-title">{{ $t("label.change_password") }}</h3>
@@ -333,6 +333,9 @@ export default {
         this.orderLists();
     },
     methods: {
+        permissionChecker: function (e) {
+            return appService.permissionChecker(e);
+        },
         loadEmployee: function () {
             this.loading.isActive = true;
             return this.$store.dispatch("employee/show", { id: this.$route.params.id, search: this.salesMonth }).then((res) => {

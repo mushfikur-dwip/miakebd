@@ -327,6 +327,63 @@ class ProductTypes
         return $found;
     }
 
+    /**
+     * Every concern a longer piece of text states, in registry order.
+     *
+     * `seo:generate` uses this over a haystack of the product's name, the SEO
+     * description a PERSON wrote for it, its category and its type, because a
+     * name alone said the concern for only a few dozen products in a catalogue
+     * of fifteen hundred. The name-only matchConcerns() above stays as it is:
+     * everything that renders a live page reads that one.
+     *
+     * A match the sentence rules out ("non-acne", "not for acne-prone skin",
+     * "without salicylic acid", "acne-free") does not count.
+     */
+    public static function matchConcernsIn(string $haystack): array
+    {
+        $haystack = SeoSchema::cleanName($haystack);
+        $found    = [];
+
+        foreach (array_keys(self::CONCERNS) as $slug) {
+            $regex = self::regex('concern', $slug, self::CONCERNS[$slug]['patterns']);
+
+            if (!preg_match_all($regex, $haystack, $matches, PREG_OFFSET_CAPTURE)) {
+                continue;
+            }
+
+            foreach ($matches[0] as $match) {
+                if (!self::ruledOut($haystack, (int) $match[1], strlen((string) $match[0]))) {
+                    $found[] = $slug;
+                    break;
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /** Is this match inside a phrase that denies it? */
+    private static function ruledOut(string $haystack, int $offset, int $length): bool
+    {
+        // "not for acne", "non-acne", "without salicylic", "free of tea tree":
+        // the negation, then at most one filler word, then the match.
+        $before = substr($haystack, max(0, $offset - 40), min($offset, 40));
+
+        if (preg_match('/\b(?:not|non|no|never|without|avoid|avoids|except|excluding)\b[\s\-–—]*(?:of|from|for|to|the|a|an|any|suitable|recommended)?[\s\-–—]*$/iu', $before)) {
+            return true;
+        }
+
+        // "free OF tea tree", "free FROM salicylic acid" deny the ingredient;
+        // "fragrance free FOR sensitive skin" states who the product is for,
+        // which is the commonest sentence in the catalogue.
+        if (preg_match('/\bfree\b[\s\-–—]*(?:of|from)[\s\-–—]*$/iu', $before)) {
+            return true;
+        }
+
+        // "acne-free", "oil free".
+        return (bool) preg_match('/^[\s\-–—]*free\b/iu', substr($haystack, $offset + $length, 10));
+    }
+
     /** ",acne,soothing," for the products.seo_concerns column; null for none. */
     public static function encodeConcerns(array $slugs): ?string
     {

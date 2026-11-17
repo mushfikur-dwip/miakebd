@@ -109,12 +109,15 @@
                             <span class="text-base font-medium whitespace-nowrap text-text">
                                 {{ (product.rating_star / product.rating_star_count).toFixed(1) }}
                             </span>
-                            <span
-                                class="text-base font-medium whitespace-nowrap text-text hover:text-primary cursor-pointer">
+                            <!-- It already looked tappable (hover + pointer) but
+                                 had no handler: reviews are the page's strongest
+                                 trust signal and sat unnoticed in the third tab. -->
+                            <button type="button" @click.prevent="openReviews"
+                                class="text-base font-medium whitespace-nowrap text-text hover:text-primary cursor-pointer underline decoration-dotted">
                                 ({{
                                     product.rating_star_count
                                 }} {{ product.rating_star_count > 1 ? $t('label.reviews') : $t('label.review') }})
-                            </span>
+                            </button>
                         </div>
                     </div>
 
@@ -133,19 +136,22 @@
                                 :aria-label="$t('button.favorite')" :title="$t('button.favorite')" :aria-pressed="!!product.wishlist"
                                 :class="product.wishlist ? 'bg-primary-dark' : 'bg-primary hover:bg-primary-dark'"
                                 class="shrink-0 w-12 h-12 rounded-xl flex items-center justify-center text-white text-xl transition-colors duration-300">
-                                <i :class="product.wishlist ? 'lab-fill-heart' : 'lab-line-heart'"></i>
+                                <i :class="[product.wishlist ? 'lab-fill-heart' : 'lab-line-heart', popped ? 'heart-pop' : '']"></i>
                             </button>
-                            <!-- Thumb-sized: the - and + were 18px targets. -->
-                            <div class="flex items-center gap-1 w-32 h-12 px-1 rounded-xl border border-line bg-white">
+                            <!-- Thumb-sized: the - and + were 18px targets. The
+                                 box pops once when the number really changes;
+                                 the buttons press under the thumb. -->
+                            <div class="flex items-center gap-1 w-32 h-12 px-1 rounded-xl border border-line bg-white"
+                                :class="bumped ? 'qty-pop' : ''">
                                 <button @click.prevent="quantityDecrement" type="button" :aria-label="$t('label.quantity') + ' -'"
                                     :class="temp.quantity === 1 ? 'cursor-not-allowed' : ''"
-                                    class="lab-fill-circle-minus w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-full text-xl leading-none text-primary transition-all duration-300 hover:text-primary-dark"></button>
+                                    class="lab-fill-circle-minus w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-full text-xl leading-none text-primary transition-transform duration-press ease-out-soft hover:text-primary-dark active:scale-90"></button>
                                 <input type="number" v-model.number="temp.quantity" v-on:keypress="onlyNumber($event)"
                                     v-on:keyup="quantityUp" v-on:blur="quantityUp" :aria-label="$t('label.quantity')"
                                     class="text-center w-full min-w-0 h-9 text-base font-medium bg-transparent">
                                 <button @click.prevent="quantityIncrement" type="button" :aria-label="$t('label.quantity') + ' +'"
                                     :class="quantityAtLimit(temp) ? 'cursor-not-allowed' : ''"
-                                    class="lab-fill-circle-plus w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-full text-xl leading-none text-primary transition-all duration-300 hover:text-primary-dark"></button>
+                                    class="lab-fill-circle-plus w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-full text-xl leading-none text-primary transition-transform duration-press ease-out-soft hover:text-primary-dark active:scale-90"></button>
                             </div>
                             <div v-if="!initialVariations.length || selectedVariation != null" class="ms-3">
                                 <p v-if="stockShown.kind === 'count'" class="capitalize">
@@ -180,20 +186,77 @@
                          Buy Now in its rose (straight to checkout with this
                          quantity and variation). The labels wrap rather than
                          spill on a 320 px phone. -->
-                    <div :ref="watchCartButtons" class="grid grid-cols-2 gap-3 max-w-md mb-10" :aria-busy="cartSubmitting">
-                        <button @click.prevent="addToCart()" :disabled="enableAddToCardButton || cartSubmitting" type="button"
-                            class="w-full h-12 px-2 sm:px-4 rounded-xl bg-primary-light text-primary-dark font-bold text-sm sm:text-base leading-tight flex items-center justify-center gap-1.5 sm:gap-2 transition-all duration-300 hover:bg-primary hover:text-white disabled:opacity-50 disabled:cursor-not-allowed">
-                            <i class="lab-line-bag text-lg sm:text-xl"></i>
-                            <span class="text-center">{{ $t("button.add_to_cart") }}</span>
+                    <!-- A shade or size product greys both buttons until an
+                         option is picked. It used to say nothing, so the product
+                         read as unavailable: now the buttons stay tappable and
+                         take the shopper to the picker, exactly as the phone
+                         sticky bar below already does. Out of stock stays a
+                         real refusal. -->
+                    <div :ref="watchCartButtons" class="grid grid-cols-2 gap-3 max-w-md mb-3" :aria-busy="cartSubmitting">
+                        <!-- The same confirmation the product card gives: the
+                             button itself turns green and says "Added" for a
+                             moment. The toast is top-right, nowhere near the
+                             thumb on a phone, so the tap read as ignored. -->
+                        <button @click.prevent="needsOption ? scrollToCartButtons() : addToCart()"
+                            :disabled="cartSubmitting || (enableAddToCardButton && !needsOption)"
+                            :aria-disabled="needsOption ? 'true' : null" type="button"
+                            :aria-label="added ? $t('label.added') : $t('button.add_to_cart')"
+                            :class="[needsOption ? 'opacity-50' : '', added ? 'bg-success text-white' : 'bg-primary-light text-primary-dark hover:bg-primary hover:text-white']"
+                            class="cart-btn px-2 sm:px-4 text-sm sm:text-base">
+                            <template v-if="added">
+                                <svg class="cart-btn-tick w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                     stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M20 6 9 17l-5-5" />
+                                </svg>
+                                <span class="text-center">{{ $t('label.added') }}</span>
+                            </template>
+                            <template v-else>
+                                <i class="lab-line-bag text-lg sm:text-xl"></i>
+                                <span class="text-center">{{ $t("button.add_to_cart") }}</span>
+                            </template>
                         </button>
-                        <button @click.prevent="buyNow" :disabled="enableAddToCardButton || cartSubmitting" type="button"
-                            class="w-full h-12 px-2 sm:px-4 rounded-xl bg-primary text-white font-bold text-sm sm:text-base leading-tight flex items-center justify-center gap-1.5 sm:gap-2 shadow-btn-primary transition-all duration-300 hover:bg-primary-dark disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none">
+                        <button @click.prevent="needsOption ? scrollToCartButtons() : buyNow()"
+                            :disabled="cartSubmitting || (enableAddToCardButton && !needsOption)"
+                            :aria-disabled="needsOption ? 'true' : null" :class="needsOption ? 'opacity-50' : ''" type="button"
+                            class="buy-btn px-2 sm:px-4 bg-primary text-white text-sm sm:text-base shadow-btn-primary hover:bg-primary-dark">
                             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                                 <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
                             </svg>
                             <span class="text-center">{{ $t('button.buy_now') }}</span>
                         </button>
                     </div>
+                    <p v-if="needsOption" class="max-w-md mb-6 text-sm font-medium text-primary-dark">
+                        {{ $t('message.choose_an_option_first') }}
+                    </p>
+
+                    <!-- What the shop promises, where the decision is made. All
+                         of it used to live in the fourth tab, far below the
+                         gallery on a phone. No charge and no day count here: the
+                         exact figures belong to checkout and to the policy tab
+                         (the third line opens it). -->
+                    <ul class="max-w-md mb-8 p-4 rounded-2xl bg-primary-light text-sm leading-relaxed">
+                        <li v-if="cashOnDeliveryOffered" class="flex items-start gap-2">
+                            <svg class="w-4 h-4 mt-1 shrink-0 text-primary" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z" />
+                            </svg>
+                            <span>{{ $t('message.fact_cash_on_delivery') }}</span>
+                        </li>
+                        <li class="flex items-start gap-2">
+                            <svg class="w-4 h-4 mt-1 shrink-0 text-primary" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z" />
+                            </svg>
+                            <span>{{ $t('message.fact_home_delivery') }}</span>
+                        </li>
+                        <li class="flex items-start gap-2">
+                            <svg class="w-4 h-4 mt-1 shrink-0 text-primary" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z" />
+                            </svg>
+                            <button type="button" @click.prevent="openShippingAndReturn"
+                                class="font-semibold text-primary-dark underline decoration-dotted ltr:text-left rtl:text-right">
+                                {{ $t('label.delivery_and_return_details') }}
+                            </button>
+                        </li>
+                    </ul>
 
                     <!-- Order-by-chat, directly under the cart buttons. Sends
                          the product, its SKU, the chosen quantity and the page
@@ -227,12 +290,12 @@
                             <div class="grid grid-cols-2 gap-2 shrink-0 w-[248px] max-w-[76%]">
                                 <button type="button" @click.prevent="enableAddToCardButton ? scrollToCartButtons() : addToCart()"
                                     :disabled="cartSubmitting"
-                                    class="w-full h-11 px-1.5 rounded-xl bg-primary-light text-primary-dark font-bold text-[13px] leading-tight text-center transition-all duration-300 disabled:opacity-50">
+                                    class="cart-btn px-1.5 bg-primary-light text-primary-dark text-[13px] text-center">
                                     {{ $t('button.add_to_cart') }}
                                 </button>
                                 <button type="button" @click.prevent="enableAddToCardButton ? scrollToCartButtons() : buyNow()"
                                     :disabled="cartSubmitting"
-                                    class="w-full h-11 px-1.5 rounded-xl bg-primary text-white font-bold text-[13px] leading-tight text-center shadow-btn-primary transition-all duration-300 disabled:opacity-50">
+                                    class="buy-btn px-1.5 bg-primary text-white text-[13px] text-center shadow-btn-primary">
                                     {{ $t('button.buy_now') }}
                                 </button>
                             </div>
@@ -262,12 +325,16 @@
                                 {{ $t('label.videos') }}
                             </button>
 
-                            <button type="button"
+                            <!-- refs: the rating count and the facts strip open
+                                 these tabs by clicking them, which reuses the
+                                 existing multiTargets handler (it reads
+                                 event.currentTarget). -->
+                            <button type="button" ref="reviewsTab"
                                 @click.prevent="multiTargets($event, 'tab-btn', 'tab-div', 'tab_reviews')"
                                 class="tab-btn text-sm sm:text-base font-bold leading-5 capitalize py-2 sm:py-3.5 px-5 sm:px-8 rounded-full border border-line">
                                 {{ $t('label.reviews') }}
                             </button>
-                            <button type="button"
+                            <button type="button" ref="shippingTab"
                                 @click.prevent="multiTargets($event, 'tab-btn', 'tab-div', 'tab_shipping_and_return')"
                                 class="tab-btn text-sm sm:text-base font-bold leading-5 capitalize py-2 sm:py-3.5 px-5 sm:px-8 rounded-full border border-line">
                                 {{ $t('label.shipping_and_return') }}
@@ -423,6 +490,7 @@ import OrderHelpComponent from "../components/OrderHelpComponent.vue";
 import RateProductComponent from "../components/RateProductComponent.vue";
 import { normalizeQuantity, quantityAtLimit } from "../components/quantityControl";
 import { stockLine } from "../../../services/storefrontStockLine";
+import ActivityEnum from "../../../enums/modules/activityEnum";
 
 export default {
     name: "ProductDetailsComponent",
@@ -458,6 +526,19 @@ export default {
             },
             enableAddToCardButton: true,
             cartSubmitting: false,
+            // The short "Added" state on the page's own Add to Cart button.
+            added: false,
+            addedTimer: null,
+            // One pop of the quantity stepper when the number changes.
+            bumped: null,
+            bumpTimer: null,
+            // One pop of the heart when the product is saved - the same
+            // feedback the listing card gives for the same action.
+            popped: false,
+            popTimer: null,
+            // Stamps each load of this page: only the newest one's answers may
+            // paint anything (see show()).
+            loadTicket: 0,
             // Whether the page's own Add to Cart row is on screen; the phone's
             // sticky bar shows while it is not. Starts true so the bar never
             // flashes up before the row has been measured.
@@ -507,11 +588,37 @@ export default {
         setting: function () {
             return this.$store.getters['frontendSetting/lists'];
         },
+        // Only what the shop has switched on, never a promise of our own.
+        cashOnDeliveryOffered: function () {
+            const setting = this.setting || {};
+
+            return typeof setting.site_cash_on_delivery !== "undefined"
+                && Number(setting.site_cash_on_delivery) === ActivityEnum.ENABLE;
+        },
+        // The buy buttons are greyed for two different reasons: a shade is
+        // still to be picked (this one - recoverable, so say so and take her
+        // to the picker) or the product has no stock (a real refusal).
+        needsOption: function () {
+            return this.initialVariations.length > 0 && !this.selectedVariation;
+        },
         categories: function () {
             return this.$store.getters["frontendProductCategory/ancestorsAndSelf"];
         },
+        // Only the shades of the product on screen. The store holds whichever
+        // variation request answered last, which on a slow connection can be
+        // the product the shopper has already left - and those shades would
+        // both block this product's Add to Cart and, if one were picked, go
+        // into the cart with this product's id.
         initialVariations: function () {
-            return this.$store.getters["frontendProductVariation/initialVariation"];
+            const list = this.$store.getters["frontendProductVariation/initialVariation"] || [];
+            const owner = this.$store.getters["frontendProductVariation/initialVariationProductId"];
+            const shown = (this.product || {}).id;
+
+            if (owner && shown && Number(owner) !== Number(shown)) {
+                return [];
+            }
+
+            return list;
         },
         product: function () {
             return this.$store.getters["frontendProduct/show"];
@@ -574,6 +681,9 @@ export default {
     },
     beforeUnmount() {
         this.destroyGallery();
+        clearTimeout(this.addedTimer);
+        clearTimeout(this.bumpTimer);
+        clearTimeout(this.popTimer);
         if (this.cartButtonsObserver) {
             this.cartButtonsObserver.disconnect();
         }
@@ -685,7 +795,38 @@ export default {
         multiTargets: function (event, commonBtnClass, commonDivClass, targetID) {
             targetService.multiTargets(event, commonBtnClass, commonDivClass, targetID)
         },
+        // Clicking the tab's own button reuses the handler above, so the tab
+        // opens exactly as it does when the shopper taps it herself.
+        openTab: function (ref) {
+            const button = this.$refs[ref];
+
+            if (!button || typeof button.click !== "function") {
+                return;
+            }
+
+            button.click();
+
+            if (typeof button.scrollIntoView === "function") {
+                button.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+        },
+        openReviews: function () {
+            this.openTab("reviewsTab");
+        },
+        openShippingAndReturn: function () {
+            this.openTab("shippingTab");
+        },
         wishlist: function (toggle) {
+            // Saving pops the heart, as it does on the listing card; removing
+            // one does not (nothing is being added).
+            if (toggle) {
+                this.popped = true;
+                clearTimeout(this.popTimer);
+                this.popTimer = setTimeout(() => {
+                    this.popped = false;
+                }, 450);
+            }
+
             this.$store.dispatch("frontendWishlist/toggle", {
                 product_id: this.product.id,
                 toggle: toggle
@@ -730,7 +871,16 @@ export default {
                 this.variationComponent = false;
                 this.loading.isActive = true;
                 this.props.search.slug = this.$route.params.slug;
+                // Product-to-product navigation starts another load while this
+                // one is still in flight, and the slowest answer used to win:
+                // every callback below belongs to this ticket only.
+                const ticket = ++this.loadTicket;
+                const slug = this.$route.params.slug;
+                const stale = () => this.loadTicket !== ticket || this.$route.params.slug !== slug;
                 this.$store.dispatch("frontendProduct/show", this.props.search).then((res) => {
+                    if (stale()) {
+                        return;
+                    }
                     // The event an ad click is retargeted from: it tells Meta
                     // which product this visitor looked at, which is what
                     // catalogue ads and "viewed but did not buy" audiences are
@@ -770,12 +920,23 @@ export default {
                     };
 
                     this.$store.dispatch("frontendProductCategory/ancestorsAndSelf", res.data.data.category_slug).then((categoryRes) => {
+                        if (stale()) {
+                            return;
+                        }
                         this.loading.isActive = false;
                     }).catch((err) => {
+                        if (stale()) {
+                            return;
+                        }
                         this.loading.isActive = false;
                     });
 
                     this.$store.dispatch("frontendProductVariation/initialVariation", res.data.data.id).then((initVariationRes) => {
+                        // The shades of a product the shopper has left must not
+                        // open this product's picker (nor block its button).
+                        if (stale()) {
+                            return;
+                        }
                         if (initVariationRes.data.data.length > 0) {
                             this.variationComponent = true;
                         }
@@ -785,11 +946,17 @@ export default {
                         }
                         this.loading.isActive = false;
                     }).catch((err) => {
+                        if (stale()) {
+                            return;
+                        }
                         this.loading.isActive = false;
                     });
 
                     this.updateSeoHead(res.data.data);
                 }).catch((err) => {
+                    if (stale()) {
+                        return;
+                    }
                     this.loading.isActive = false;
                     // A removed product (an old Facebook link, say): show the
                     // shop's "not found" screen at the same address - the
@@ -922,12 +1089,29 @@ export default {
             this.totalPriceSetup();
         },
         quantityIncrement: function () {
-            this.temp.quantity = normalizeQuantity(normalizeQuantity(this.temp.quantity) + 1, this.temp);
-            this.totalPriceSetup();
+            this.stepQuantity(normalizeQuantity(normalizeQuantity(this.temp.quantity) + 1, this.temp));
         },
         quantityDecrement: function () {
-            this.temp.quantity = normalizeQuantity(normalizeQuantity(this.temp.quantity) - 1, this.temp);
+            this.stepQuantity(normalizeQuantity(normalizeQuantity(this.temp.quantity) - 1, this.temp));
+        },
+        /**
+         * Sets the stepper's value and pops the box once if it really moved -
+         * at the shelf's limit the number stays put, so nothing should pop.
+         */
+        stepQuantity: function (quantity) {
+            const moved = quantity !== Number(this.temp.quantity);
+            this.temp.quantity = quantity;
             this.totalPriceSetup();
+            if (moved) {
+                this.popQuantity(true);
+            }
+        },
+        popQuantity: function (key) {
+            clearTimeout(this.bumpTimer);
+            this.bumped = key;
+            this.bumpTimer = setTimeout(() => {
+                this.bumped = null;
+            }, 220);
         },
         totalPriceSetup: function () {
             this.temp.totalPrice = (this.temp.price * this.temp.quantity);
@@ -947,6 +1131,9 @@ export default {
             // Snapshot the selected price, variation and quantity before the lookup.
             const line = {
                 name: this.temp.name,
+                // Lets the cart row link back here and lets the cart re-read
+                // this line's price later (frontendCart/sync).
+                slug: slug,
                 product_id: this.temp.productId,
                 image: this.temp.image,
                 variation_names: '',
@@ -995,6 +1182,11 @@ export default {
                     await this.$router.push({ name: 'frontend.checkout.checkout' });
                 } else {
                     alertService.success(this.$t('message.add_to_cart'));
+                    this.added = true;
+                    clearTimeout(this.addedTimer);
+                    this.addedTimer = setTimeout(() => {
+                        this.added = false;
+                    }, 1600);
                 }
                 return true;
             } finally {

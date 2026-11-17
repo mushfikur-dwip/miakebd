@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Frontend;
 
 
+use App\Support\PublicErrorMessage;
 use Exception;
 use App\Models\Product;
 use Illuminate\Http\Request;
@@ -26,7 +27,7 @@ class ProductVariationController extends Controller
         try {
             return SimpleProductVariationResource::collection($this->productVariationService->initialVariation($product));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -35,7 +36,7 @@ class ProductVariationController extends Controller
         try {
             return SimpleProductVariationResource::collection($this->productVariationService->childrenVariation($productVariation));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -44,7 +45,7 @@ class ProductVariationController extends Controller
         try {
             return response(['data' => $this->productVariationService->ancestorsToString($productVariation)], 200);
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -53,7 +54,7 @@ class ProductVariationController extends Controller
         try {
             return ProductAllVariationResource::collection($this->productVariationService->allVariation($product));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 }

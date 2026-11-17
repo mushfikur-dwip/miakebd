@@ -54,8 +54,8 @@
                         <div class="font-semibold text-base truncate">{{ employee.name }}</div>
                         <div class="text-sm" :class="stateClass(employee)">
                             <template v-if="employee.locked">{{ lockedText(employee) }}</template>
-                            <template v-else-if="employee.state === 'present'">{{ tr('signed_in_at', { t: at(employee.time) }) }}</template>
-                            <template v-else-if="employee.state === 'waiting'">{{ tr('waiting') }}</template>
+                            <template v-else-if="employee.state === 'present'">{{ presentText(employee) }}</template>
+                            <template v-else-if="employee.state === 'waiting'">{{ waitingTextFor(employee) }}</template>
                             <template v-else>{{ stateName(employee.state) }}</template>
                             <span v-if="employee.by_admin" class="ml-1 text-xs text-gray-500">({{ tr('by_admin_note') }})</span>
                         </div>
@@ -71,7 +71,7 @@
         </div>
 
         <AttendancePinPadComponent v-if="pad" :employee="pad.employee" :max-tries="maxTries" :busy="pad.busy"
-            :message="pad.message" :tries-left="pad.triesLeft" @submit="signIn" @close="pad = null" />
+            :message="pad.message" @submit="signIn" @close="pad = null" />
 
         <AttendanceAdminComponent v-if="adminOpen" :today="boardData ? boardData.date : ''" :max-tries="maxTries"
             @close="closeAdmin" />
@@ -84,7 +84,7 @@ import LoadingComponent from "../components/LoadingComponent";
 import AttendancePinPadComponent from "./AttendancePinPadComponent";
 import AttendanceAdminComponent from "./AttendanceAdminComponent";
 import { tr, at, weekday, stateName, reasonText, meridiem } from "./attendanceText";
-import { addSeconds, clockText, dateOf, windowState, parseYmd } from "./attendanceTime";
+import { addSeconds, clockText, dateOf, reached, passed, parseYmd } from "./attendanceTime";
 import { get, post } from "./attendanceHttp";
 
 // The board is read again often enough that a day closed by someone else, or
@@ -188,21 +188,17 @@ export default {
 
             return "bg-amber-50 text-amber-800";
         },
-        // Sign-in is possible at all: a working day, inside the window, and
-        // this browser allowed to.
-        openForSignIn: function () {
-            if (!this.boardData) {
-                return false;
-            }
-            const device = this.boardData.device;
-            if (device.required && !device.approved) {
-                return false;
-            }
-
-            return this.boardData.day.kind === "working" && this.boardData.window.state === "open";
-        },
         employees: function () {
             return this.boardData ? this.boardData.employees : [];
+        },
+        // Under a name with no record yet. On an off day or a closed day
+        // nobody is expected, so "Not signed in" would read as a fault.
+        waitingText: function () {
+            if (!this.boardData || this.boardData.day.kind === "working") {
+                return tr("waiting");
+            }
+
+            return this.boardData.day.kind === "off" ? tr("off_day_row") : tr("closed_day_row");
         },
     },
     mounted() {
@@ -226,7 +222,7 @@ export default {
             this.boardData = data;
             this.elapsed = 0;
             this.receivedAt = Date.now();
-            this.lastState = windowState(data.now, data.window.opens_at, data.window.last_time);
+            this.lastState = this.phase(data.now);
         },
         load: function () {
             this.updating = true;
@@ -271,7 +267,7 @@ export default {
                 return;
             }
             const now = this.now;
-            const state = windowState(now, this.boardData.window.opens_at, this.boardData.window.last_time);
+            const state = this.phase(now);
 
             if (state !== this.lastState || dateOf(now) !== this.boardData.date) {
                 this.lastState = state;
@@ -315,13 +311,69 @@ export default {
 
             return Number(minutes) === 1 ? tr("locked_row_one") : tr("locked_row", { n: minutes });
         },
-        /** This row may sign in now. */
+        /**
+         * What the board says after a sign-in went through. A Present the
+         * admin set has no sign-in time, so that one is not "signed in at".
+         */
+        signedInText: function (row, already) {
+            if (!row.time) {
+                return tr("already_plain", { name: row.name });
+            }
+
+            return tr(already ? "already_ok" : "signed_in_ok", { name: row.name, t: at(row.time) });
+        },
+        /** "Present 9:05 AM", or plain "Present" when the admin set it and no time was typed. */
+        presentText: function (employee) {
+            return employee.time ? tr("signed_in_at", { t: at(employee.time) }) : tr("present");
+        },
+        /**
+         * This row may sign in now. Each row carries its own window, because
+         * an employee can have a last time of their own (PINs tab): one may
+         * still be open after the shop's time, another shut before it.
+         */
         canSignIn: function (employee) {
-            return !!(this.openForSignIn && employee && !employee.locked && employee.state === "waiting");
+            return !!(employee && this.rowOpen(employee) && !employee.locked && employee.state === "waiting");
+        },
+        /** A working day, this browser allowed to, and inside this row's window. */
+        rowOpen: function (employee) {
+            if (!this.boardData) {
+                return false;
+            }
+            const device = this.boardData.device;
+            if (device.required && !device.approved) {
+                return false;
+            }
+            if (this.boardData.day.kind !== "working") {
+                return false;
+            }
+
+            return (employee.window || this.boardData.window.state) === "open";
+        },
+        /**
+         * Which part of the day the clock is in, as a word that changes each
+         * time a boundary is crossed: the opening time, the end of the shop's
+         * last minute, and the end of each employee's own last minute.
+         */
+        phase: function (now) {
+            const board = this.boardData;
+            const lasts = [board.window.last_time].concat(board.employees.map((employee) => employee.last_time));
+            const gone = Array.from(new Set(lasts.filter(Boolean))).filter((time) => passed(now, time)).length;
+
+            return (reached(now, board.window.opens_at) ? "open" : "before") + ":" + gone;
+        },
+        /** Under a waiting name: plus "sign in by 2:00 PM" for someone with a time of their own. */
+        waitingTextFor: function (employee) {
+            const working = this.boardData && this.boardData.day.kind === "working";
+
+            if (working && employee.own_time && employee.window !== "after") {
+                return this.waitingText + " · " + tr("sign_in_by", { t: at(employee.last_time) });
+            }
+
+            return this.waitingText;
         },
         openPad: function (employee) {
             this.notice = "";
-            this.pad = { employee: employee, busy: false, message: "", triesLeft: null };
+            this.pad = { employee: employee, busy: false, message: "" };
         },
         say: function (message) {
             this.notice = message;
@@ -348,20 +400,13 @@ export default {
                     const row = result.data.employee;
                     this.replace(row);
                     this.pad = null;
-                    this.say(result.data.already
-                        ? tr("already_ok", { name: row.name, t: at(row.time) })
-                        : tr("signed_in_ok", { name: row.name, t: at(row.time) }));
+                    this.say(this.signedInText(row, result.data.already));
                     return;
                 }
 
-                if (result.reason === "wrong_pin" || result.reason === "locked") {
+                // A wrong PIN stays in the pad, saying how many tries are left.
+                if (result.reason === "wrong_pin") {
                     this.pad.message = reasonText(result);
-                    this.pad.triesLeft = result.data.tries_left ?? null;
-                    if (result.reason === "locked") {
-                        this.pad = null;
-                        this.say(reasonText(result));
-                        this.load();
-                    }
                     return;
                 }
 

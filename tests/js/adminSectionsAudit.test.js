@@ -49,6 +49,7 @@ const AUDITED = [
     'resources/js/components/admin/attendance/AttendancePinsTab.vue',
     'resources/js/components/admin/attendance/AttendanceSettingsTab.vue',
     'resources/js/components/admin/attendance/AttendanceHistoryTab.vue',
+    'resources/js/components/admin/attendance/AttendancePinInput.vue',
 ];
 
 // The d-block check below runs over CHANGED only, but these screens are new
@@ -62,6 +63,7 @@ const NO_D_BLOCK = [
     'resources/js/components/admin/attendance/AttendancePinsTab.vue',
     'resources/js/components/admin/attendance/AttendanceSettingsTab.vue',
     'resources/js/components/admin/attendance/AttendanceHistoryTab.vue',
+    'resources/js/components/admin/attendance/AttendancePinInput.vue',
 ];
 
 async function loadScript(file) {

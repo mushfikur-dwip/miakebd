@@ -190,10 +190,12 @@ export default {
                 return tr("set_by_pin", { t: at(detail.time) });
             }
             if (detail.source === "auto") {
-                return tr("set_by_auto") + " " + tr("set_at", { t: at(detail.at) });
+                return tr("set_by_auto");
             }
 
-            return tr("set_by_admin", { by: detail.by || tr("system") }) + " " + tr("set_at", { t: at(detail.at) });
+            // The day it was set as well as the time: a correction is often
+            // made days after the date it is about.
+            return tr("set_by_admin_on", { by: detail.by || tr("system"), d: dmy(detail.at), t: at(detail.at) });
         },
     },
     mounted() {

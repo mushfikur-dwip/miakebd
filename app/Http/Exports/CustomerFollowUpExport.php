@@ -4,11 +4,11 @@ namespace App\Exports;
 
 use App\Libraries\AppLibrary;
 use App\Services\CustomerFollowUpService;
+use App\Support\SafeExcelValueBinder;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithColumnFormatting;
 use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
 use Maatwebsite\Excel\Concerns\WithHeadings;
-use Maatwebsite\Excel\DefaultValueBinder;
 use PhpOffice\PhpSpreadsheet\Cell\Cell;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
@@ -21,8 +21,15 @@ use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
  * default binder, and Excel then shows 8.80171E+12 - the owner could not
  * call anyone from the sheet. Only column B is forced; days and purchase
  * counts stay numbers so they still sort and sum.
+ *
+ * It extends the project's own SafeExcelValueBinder, not Maatwebsite's
+ * DefaultValueBinder. Declaring WithCustomValueBinder replaces the
+ * application-wide binder (AppServiceProvider) for this export, so extending
+ * the plain default made every column but B a formula again - and the Name and
+ * Last note columns carry text the customer typed. See
+ * CustomerFollowUpExportFormulaTest.
  */
-class CustomerFollowUpExport extends DefaultValueBinder implements FromCollection, WithHeadings, WithColumnFormatting, WithCustomValueBinder
+class CustomerFollowUpExport extends SafeExcelValueBinder implements FromCollection, WithHeadings, WithColumnFormatting, WithCustomValueBinder
 {
     private const PHONE_COLUMN = 'B';
 
@@ -69,7 +76,8 @@ class CustomerFollowUpExport extends DefaultValueBinder implements FromCollectio
         return [self::PHONE_COLUMN => NumberFormat::FORMAT_TEXT];
     }
 
-    public function bindValue(Cell $cell, $value)
+    /** The parent's `: bool` has to be matched here too. */
+    public function bindValue(Cell $cell, $value): bool
     {
         if ($cell->getColumn() === self::PHONE_COLUMN) {
             $cell->setValueExplicit((string) $value, DataType::TYPE_STRING);

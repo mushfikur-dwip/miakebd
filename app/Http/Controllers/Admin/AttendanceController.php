@@ -14,11 +14,10 @@ use App\Support\AttendanceException;
 use App\Support\AttendanceRules;
 use App\Support\BranchAccess;
 use Closure;
-use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
-use Illuminate\Validation\ValidationException;
+use Maatwebsite\Excel\Facades\Excel;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -41,6 +40,7 @@ class AttendanceController extends AdminController implements HasMiddleware
         private readonly AttendanceAdminService $adminService,
         private readonly AttendanceDayService $days,
         private readonly AttendancePinService $pins,
+        private readonly AttendanceSheetService $sheets,
         private readonly AttendanceEventLog $log
     ) {
         parent::__construct();
@@ -163,15 +163,21 @@ class AttendanceController extends AdminController implements HasMiddleware
         return $this->admin($request, function (AttendanceRules $rules, $now) use ($request) {
             $request->validate([
                 'employee_id' => ['required', 'integer'],
-                'action'      => ['required', 'in:set,remove'],
+                'action'      => ['required', 'in:set,remove,time'],
                 'new_pin'     => ['required_if:action,set'],
+                // The employee's own last time for sign-in; null = the shop's.
+                // With `set` it is optional: left out, the time is not touched.
+                'last_time'   => ['present_if:action,time', 'nullable', 'date_format:H:i'],
             ]);
 
-            if ($request->input('action') === 'set') {
-                $this->adminService->setPin($request->user(), (int) $request->input('employee_id'), $request->input('new_pin'), $now);
-            } else {
-                $this->adminService->removePin($request->user(), (int) $request->input('employee_id'));
-            }
+            $employeeId = (int) $request->input('employee_id');
+            $lastTime   = $request->input('last_time') === null ? null : (string) $request->input('last_time');
+
+            match ($request->input('action')) {
+                'set'   => $this->adminService->setPin($request->user(), $employeeId, $request->input('new_pin'), $now, $request->has('last_time'), $lastTime),
+                'time'  => $this->adminService->setTime($request->user(), $employeeId, $lastTime, $now),
+                default => $this->adminService->removePin($request->user(), $employeeId),
+            };
 
             return $this->state($request);
         });
@@ -188,6 +194,8 @@ class AttendanceController extends AdminController implements HasMiddleware
                 'max_tries'    => ['required', 'integer', 'min:1', 'max:10'],
                 'lock_minutes' => ['required', 'integer', 'min:1', 'max:1440'],
                 'devices_only' => ['required', 'boolean'],
+                // Left out (a page from before 2026-11-13) keeps what is saved.
+                'telegram_sign_in' => ['sometimes', 'boolean'],
             ]);
 
             $this->adminService->saveSettings($request->user(), [
@@ -197,6 +205,7 @@ class AttendanceController extends AdminController implements HasMiddleware
                 'max_tries'    => (int) $request->input('max_tries'),
                 'lock_minutes' => (int) $request->input('lock_minutes'),
                 'devices_only' => $request->boolean('devices_only'),
+                'telegram_sign_in' => $request->has('telegram_sign_in') ? $request->boolean('telegram_sign_in') : $rules->telegramSignIn,
             ], $now);
 
             return $this->state($request);
@@ -296,7 +305,16 @@ class AttendanceController extends AdminController implements HasMiddleware
         });
     }
 
-    /** @return mixed an array to wrap in {status, data}, or a ready response */
+    /**
+     * Only a refusal by the attendance rules is answered here. A validation
+     * error goes out as Laravel's own 422 {message, errors} with no reason
+     * code, and anything unexpected is left to the application's handler,
+     * which logs it and answers without the details: a database error's own
+     * message spells out the statement and its values, and on this page those
+     * values can be a PIN's hash.
+     *
+     * @return mixed an array to wrap in {status, data}, or a ready response
+     */
     private function answer(Closure $work)
     {
         try {
@@ -305,11 +323,6 @@ class AttendanceController extends AdminController implements HasMiddleware
             return $result instanceof Response ? $result : response(['status' => true, 'data' => $result]);
         } catch (AttendanceException $exception) {
             return $this->refuse($exception);
-        } catch (ValidationException $exception) {
-            // Laravel's own 422 {message, errors}, with no reason code.
-            throw $exception;
-        } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
         }
     }
 

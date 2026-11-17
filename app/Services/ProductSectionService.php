@@ -131,8 +131,15 @@ class ProductSectionService
                 ->orderBy('id', 'asc')
                 ->get()
                 ->map(function ($section) {
+                    // show_stock_out, can_purchasable and the stock sum are what
+                    // SimpleProductResource::listingStock() needs; without all
+                    // three it answers null by design and the card invented
+                    // stock 100, so an out-of-stock product looked buyable on
+                    // the home page and was only refused at Confirm Order.
+                    // maximum_purchase_quantity is the card's real limit.
                     $products = $section->products()
-                        ->select('products.id', 'products.name', 'products.sku', 'products.slug', 'products.selling_price', 'products.variation_price', 'products.add_to_flash_sale', 'products.offer_start_date', 'products.offer_end_date', 'products.discount', 'products.status')
+                        ->select('products.id', 'products.name', 'products.sku', 'products.slug', 'products.selling_price', 'products.variation_price', 'products.add_to_flash_sale', 'products.offer_start_date', 'products.offer_end_date', 'products.discount', 'products.status', 'products.show_stock_out', 'products.can_purchasable', 'products.maximum_purchase_quantity')
+                        ->withStockQuantity()
                         ->with(['wishlist' => fn($query) => $query->where('user_id', Auth::check() ? Auth::user()->id : 0)])
                         ->withReviewRating()
                         ->with('media', 'variations', 'taxes')

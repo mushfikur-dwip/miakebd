@@ -1,7 +1,13 @@
 <template>
-    <aside id="cart-canvas" @click="closeBackdrop" class="fixed inset-0 z-30 bg-black/50 duration-500 transition-all invisible opacity-0">
+    <!-- The backdrop fades and the panel slides, each on its own property and
+         on the shared motion tokens: `transition-all` for 500 ms made every
+         add-to-cart wait half a second before the lines could be read, and had
+         the browser watch every animatable property of a full-height panel.
+         `invisible` stays a discrete change (.canvas-active flips it), so the
+         drawer is interactive the moment it opens. -->
+    <aside id="cart-canvas" @click="closeBackdrop" class="fixed inset-0 z-30 bg-black/50 transition-opacity duration-ui ease-out-soft invisible opacity-0">
         <div
-            class="w-full max-w-md h-dvh overflow-x-hidden overflow-y-auto bg-white duration-500 transition-all ms-auto ltr:translate-x-full rtl:-translate-x-full">
+            class="w-full max-w-md h-dvh overflow-x-hidden overflow-y-auto bg-white transition-transform duration-panel ease-out-soft ms-auto ltr:translate-x-full rtl:-translate-x-full">
             <!-- Contents only from the first open, or once the page is idle after loading: see lazyPanel. -->
             <template v-if="panelReady">
                 <div class="py-5 flex items-center justify-between px-4 border-b border-slate-100">
@@ -11,18 +17,34 @@
                 </div>
 
                 <div v-if="carts.length === 0" class="h-[calc(100vh_-_218px)] flex flex-col items-center justify-center">
-                    <img class="w-52 art-float" :src="setting.image_cart" alt="empty">
+                    <img class="w-52 h-auto art-float" :src="setting.image_cart" alt="empty" width="420" height="420">
                     <p class="text-sm">{{ $t('message.empty_cart') }}</p>
+                    <!-- The drawer is what the phone bottom bar opens, and it
+                         was a dead end; the cart page already has this link. -->
+                    <router-link :to="{ name: 'frontend.product' }" v-on:click="closeCanvas('cart-canvas')"
+                                 class="mt-5 h-11 px-6 inline-flex items-center rounded-full bg-primary text-white text-sm font-bold transition-all duration-300 hover:bg-primary-dark">
+                        {{ $t('button.continue_shopping') }}
+                    </router-link>
                 </div>
 
                 <ul v-if="carts.length > 0" class="px-4 pt-4 pb-10 sm:pb-4 sm:h-[calc(100vh_-_218px)] sm:overflow-y-auto">
                     <li v-for="(cart, index) in carts"
                         class="flex items-start gap-3 pb-4 mb-4 border-b last:mb-0 last:pb-0 last:border-none border-gray-100">
-                        <img :src="cart.image" alt="products" class="w-28 rounded-lg flex-shrink-0" />
+                        <!-- Back to the product. Lines persisted before the
+                             slug was kept carry none and stay plain. -->
+                        <router-link v-if="cart.slug" :to="{ name: 'frontend.product.details', params: { slug: cart.slug } }"
+                                     v-on:click="closeCanvas('cart-canvas')" class="flex-shrink-0">
+                            <img :src="cart.image" alt="products" class="w-28 rounded-lg" />
+                        </router-link>
+                        <img v-else :src="cart.image" alt="products" class="w-28 rounded-lg flex-shrink-0" />
 
                         <div class="relative w-full overflow-hidden">
                             <h4 class="font-semibold capitalize whitespace-nowrap overflow-hidden text-ellipsis mb-1">
-                                {{ cart.name }}
+                                <router-link v-if="cart.slug" :to="{ name: 'frontend.product.details', params: { slug: cart.slug } }"
+                                             v-on:click="closeCanvas('cart-canvas')">
+                                    {{ cart.name }}
+                                </router-link>
+                                <template v-else>{{ cart.name }}</template>
                             </h4>
                             <div v-if="cart.variation_id > 0" class="flex flex-wrap mb-2">
                                 <span class="text-xs capitalize inline-flex items-center">{{ cart.variation_names }}</span>

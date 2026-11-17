@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Frontend;
 
 
+use App\Support\PublicErrorMessage;
 use App\Http\Resources\SimpleProductResource;
 use App\Models\Promotion;
 use App\Services\PromotionProductService;
@@ -25,7 +26,7 @@ class PromotionProductController extends Controller
         try {
             return SimpleProductResource::collection($this->promotionProductService->productWithPagination($request, $promotion));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 }

@@ -39,6 +39,8 @@ use App\Libraries\QueryExceptionLibrary;
 
 class FrontendOrderService
 {
+    /** How long a leftover draft is left alone in case its payment is still running. */
+    private const DRAFT_GRACE_MINUTES = 15;
 
     public object $order;
     protected array $frontendOrderFilter = [
@@ -104,7 +106,18 @@ class FrontendOrderService
     {
         try {
             DB::transaction(function () use ($request) {
-                $oldOrder     = Order::where(['user_id' => Auth::user()->id, 'active' => Status::INACTIVE]);
+                // A draft whose payment is still running is not an abandoned
+                // draft. Order has no soft deletes, so deleting it left the
+                // gateway's callback (which finds the order by id) with
+                // nothing to land on - and a gateway that takes the money
+                // before the redirect would then hold money with no order.
+                // A capture row covers the gateways that write one; the few
+                // minutes cover bKash/PayPal/SSLCommerz, which write none.
+                $oldOrder     = Order::where(['user_id' => Auth::user()->id, 'active' => Status::INACTIVE])
+                    ->whereNotExists(fn($query) => $query->selectRaw('1')->from('capture_payment_notifications')
+                        ->whereColumn('capture_payment_notifications.order_id', 'orders.id'))
+                    ->where(fn($query) => $query->whereNull('created_at')
+                        ->orWhere('created_at', '<=', now()->subMinutes(self::DRAFT_GRACE_MINUTES)));
                 $orderReplace = $oldOrder;
                 if (!blank($oldOrder->get())) {
                     $ids          = $oldOrder->pluck('id');

@@ -32,6 +32,10 @@ class FlushPublicResponses
 
         if (!in_array($request->method(), ['GET', 'HEAD', 'OPTIONS'], true) && $response->getStatusCode() < 400) {
             CachePublicResponse::flush();
+            // The fashion department's page is remembered on its own
+            // (App\Support\FashionPage): a product added to it, or a price
+            // changed, must show there on the next request as well.
+            \App\Support\FashionPage::forget();
         }
 
         return $response;

@@ -37,12 +37,17 @@
                         <td class="p-4 border-t border-gray-100">{{ order.total_currency_price }}</td>
                         <td class="p-4 border-t border-gray-100">
                             <div class="relative group w-fit">
-                                <button type="button">
+                                <!-- The menu opens on :focus-within (hover is
+                                     for real pointers only now), and Safari
+                                     does not focus a button when it is tapped:
+                                     the trigger puts the focus there itself so
+                                     a phone can open it. -->
+                                <button type="button" @click="$event.currentTarget.focus()">
                                     <i
                                         class="lab-fill-more-circle w-[30px] h-[30px] leading-[30px] text-center rounded-lg text-white bg-primary shadow-action lab-font-size-16"></i>
                                 </button>
                                 <nav
-                                    class="rounded-lg shadow-md absolute top-8 ltr:right-0 rtl:left-0 z-30 border border-gray-100 bg-white transition-all duration-300 origin-top scale-y-0 group-hover:scale-y-100">
+                                    class="sf-pop rounded-lg shadow-md absolute top-8 ltr:right-0 rtl:left-0 z-30 border border-gray-100 bg-white">
                                     <router-link
                                         :to="{ name: 'frontend.account.orderDetails', params: { id: order.id } }"
                                         class="block w-full text-left capitalize rounded-lg text-sm py-2 pl-3 pr-5 border-b last:border-b-0 border-gray-100 transition-all duration-500 hover:bg-gray-50 hover:text-primary">
@@ -62,7 +67,15 @@
                                     <div class="max-w-[300px] mx-auto mt-2">
                                         <img class="w-full h-full art-float" :src="setting.not_found" alt="Not Found">
                                     </div>
-                                    <span class="d-block mt-3 text-lg">{{ $t('message.no_data_found') }}</span>
+                                    <!-- "No Data Found!" is developer language,
+                                         and Bootstrap's d-block has no CSS in
+                                         this project, so on a span it did
+                                         nothing at all. -->
+                                    <span class="block mt-3 text-lg">{{ $t('message.no_orders_yet') }}</span>
+                                    <router-link :to="{ name: 'frontend.product' }"
+                                        class="mt-5 h-11 px-6 inline-flex items-center rounded-full bg-primary text-white text-sm font-bold transition-all duration-300 hover:bg-primary-dark">
+                                        {{ $t('button.continue_shopping') }}
+                                    </router-link>
                                 </div>
                             </td>
                         </tr>

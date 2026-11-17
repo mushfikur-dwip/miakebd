@@ -41,6 +41,12 @@ class AttendancePinService
     public const MIN_DIGITS = 4;
     public const MAX_DIGITS = 8;
 
+    /** How one try ended (see attempt()). */
+    private const RIGHT        = 'right';
+    private const WRONG        = 'wrong';
+    private const NOW_LOCKED   = 'now_locked';
+    private const STILL_LOCKED = 'still_locked';
+
     public function __construct(private readonly AttendanceEventLog $events)
     {
     }
@@ -60,11 +66,13 @@ class AttendancePinService
         return $pin !== null && preg_match('/^\d{' . self::MIN_DIGITS . ',' . self::MAX_DIGITS . '}$/', $pin) === 1;
     }
 
+    /**
+     * The starting PIN is "no row at all" (changeAdminPin() keeps it that
+     * way), so the page can be told without hashing anything on every answer.
+     */
     public function usingDefaultAdminPin(): bool
     {
-        $hash = $this->adminHash();
-
-        return $hash === null || Hash::check(self::DEFAULT_ADMIN_PIN, $hash);
+        return $this->adminHash() === null;
     }
 
     public function matchesAdmin(string $pin): bool
@@ -79,20 +87,9 @@ class AttendancePinService
     {
         $until = AttendanceLock::where('scope', $scope)->where('subject_id', $subjectId)->value('locked_until');
 
-        if (blank($until)) {
-            return ['locked' => false, 'minutes_left' => 0];
-        }
+        $minutes = blank($until) ? 0 : $this->minutesLeft((string) $until, $now);
 
-        $seconds = (int) $now->diffInSeconds(
-            Carbon::createFromFormat('Y-m-d H:i:s', (string) $until, AttendanceClock::ZONE),
-            false
-        );
-
-        if ($seconds <= 0) {
-            return ['locked' => false, 'minutes_left' => 0];
-        }
-
-        return ['locked' => true, 'minutes_left' => (int) ceil($seconds / 60)];
+        return ['locked' => $minutes > 0, 'minutes_left' => $minutes];
     }
 
     /**
@@ -139,7 +136,7 @@ class AttendancePinService
      *
      * @throws AttendanceException pin_format, pin_matches_admin
      */
-    public function setEmployeePin(int $employeeId, mixed $newPin, int $actorId, AttendanceRules $rules, Carbon $now): bool
+    public function setEmployeePin(int $employeeId, mixed $newPin, int $actorId, AttendanceRules $rules, Carbon $now, ?string $lastTime = null): bool
     {
         $pin = $this->requireFormat($newPin);
 
@@ -152,7 +149,9 @@ class AttendancePinService
 
         $trackedFrom = $existing?->tracked_from;
         if (blank($trackedFrom)) {
-            $trackedFrom = $rules->windowState($now) === AttendanceRules::AFTER
+            // "Already passed" is judged by the last time that will apply to
+            // this employee: their own, when one is given together with the PIN.
+            $trackedFrom = $rules->windowState($now, $rules->lastTimeFor($lastTime ?? $existing?->last_time)) === AttendanceRules::AFTER
                 ? $now->copy()->addDay()->format('Y-m-d')
                 : $now->format('Y-m-d');
         }
@@ -162,14 +161,24 @@ class AttendancePinService
             ['pin_hash' => Hash::make($pin), 'tracked_from' => $trackedFrom, 'set_by' => $actorId]
         );
 
+        // A lock guards the PIN that was being guessed. The admin has just
+        // given a new one, and it has to work the moment it is handed over.
+        $this->unlock(self::SCOPE_EMPLOYEE, $employeeId);
+
         $this->events->record('pin_set', $actorId, $employeeId, ['changed' => $changed]);
 
         return $changed;
     }
 
-    /** True when a PIN was there to remove. The records already made stay. */
+    /**
+     * True when a PIN was there to remove. The records already made stay; a
+     * lock on the removed PIN goes with it, or the next PIN given to this
+     * employee would be refused until the old lock ran out.
+     */
     public function removeEmployeePin(int $employeeId): bool
     {
+        $this->unlock(self::SCOPE_EMPLOYEE, $employeeId);
+
         return AttendancePin::where('user_id', $employeeId)->delete() > 0;
     }
 
@@ -184,6 +193,14 @@ class AttendancePinService
             if (Hash::check($pin, $hash)) {
                 throw new AttendanceException('pin_matches_employee', 'That PIN belongs to an employee.', 422);
             }
+        }
+
+        // Typing the starting PIN in again is going back to it: no row, so
+        // the page keeps warning that it has not been changed.
+        if (hash_equals(self::DEFAULT_ADMIN_PIN, $pin)) {
+            AttendancePin::where('user_id', self::ADMIN_ROW)->delete();
+
+            return;
         }
 
         AttendancePin::updateOrCreate(
@@ -207,9 +224,12 @@ class AttendancePinService
     // ------------------------------------------------------------ internals
 
     /**
+     * One try at one PIN, then the refusal that goes with how it ended.
+     *
      * The check order the spec fixes: locked first (so even the right PIN is
      * refused while a lock runs, or the lock would still let guesses through
-     * one by one), then the comparison, then the counted refusal.
+     * one by one), then the comparison, then the counted refusal. The work is
+     * done by attempt(), which has saved the try before anything is thrown.
      *
      * @throws AttendanceException
      */
@@ -223,90 +243,170 @@ class AttendancePinService
         Carbon $now,
         \Closure $matches
     ): void {
-        $admin = $scope === self::SCOPE_ADMIN;
-        $lock  = $this->lockState($scope, $subjectId, $now);
+        $admin   = $scope === self::SCOPE_ADMIN;
+        $outcome = $this->attempt($scope, $subjectId, $typed, $rules, $now, $matches);
 
-        if ($lock['locked']) {
-            throw new AttendanceException(
-                $admin ? 'admin_locked' : 'locked',
-                'That PIN is locked for ' . $lock['minutes_left'] . ' more minute(s).',
-                429,
-                ['minutes_left' => $lock['minutes_left']]
-            );
-        }
-
-        // A PIN that cannot be one is wrong without ever being hashed, so a
-        // 200-character body never reaches bcrypt.
-        if (self::validFormat($typed) && $matches($typed)) {
-            $this->unlock($scope, $subjectId);
-
+        if ($outcome['result'] === self::RIGHT) {
             return;
         }
 
-        $counted = $this->countWrongTry($scope, $subjectId, $rules, $now);
+        if ($outcome['result'] === self::STILL_LOCKED) {
+            throw new AttendanceException(
+                $admin ? 'admin_locked' : 'locked',
+                'That PIN is locked for ' . $outcome['minutes_left'] . ' more minute(s).',
+                429,
+                ['minutes_left' => $outcome['minutes_left']]
+            );
+        }
 
-        if ($counted['locked']) {
+        // The try that trips the lock is still a wrong try: the history shows
+        // both, so "wrong PINs since the admin area was last opened" counts
+        // the last one too.
+        $this->events->record($admin ? 'admin_wrong_pin' : 'wrong_pin', $actorId, $employeeId, ['tries_left' => $outcome['tries_left']]);
+
+        if ($outcome['result'] === self::NOW_LOCKED) {
             $this->events->record($admin ? 'admin_locked' : 'locked', $actorId, $employeeId, ['minutes' => $rules->lockMinutes]);
 
             throw new AttendanceException(
                 $admin ? 'admin_locked' : 'locked',
-                'That PIN is locked for ' . $counted['minutes_left'] . ' more minute(s).',
+                'That PIN is locked for ' . $outcome['minutes_left'] . ' more minute(s).',
                 429,
-                ['minutes_left' => $counted['minutes_left']]
+                ['minutes_left' => $outcome['minutes_left']]
             );
         }
 
-        $this->events->record($admin ? 'admin_wrong_pin' : 'wrong_pin', $actorId, $employeeId, ['tries_left' => $counted['tries_left']]);
-
         throw new AttendanceException(
             $admin ? 'admin_wrong_pin' : 'wrong_pin',
-            'Wrong PIN. ' . $counted['tries_left'] . ' try(s) left.',
+            'Wrong PIN. ' . $outcome['tries_left'] . ' try(s) left.',
             422,
-            ['tries_left' => $counted['tries_left']]
+            ['tries_left' => $outcome['tries_left']]
         );
     }
 
     /**
-     * Saves the wrong try and says where that leaves the PIN. Its own
-     * transaction, committed before the caller throws, so the count survives
-     * the failed request.
+     * Looks at the lock, compares the PIN and saves a wrong try - all while
+     * holding this PIN's row in `attendance_locks`.
+     *
+     * Holding the row is what makes "2 tries" mean two. Checked, compared and
+     * counted as three separate steps, a burst of guesses sent in the same
+     * instant would each read "not locked yet" and each be compared before
+     * the first of them was counted. Here every try on one PIN waits for the
+     * one before it, so the third guess always finds the lock, however fast
+     * it was sent. Other employees' PINs are other rows and never wait.
+     *
+     * The transaction commits before guard() throws, so the count survives
+     * the refused request.
+     *
+     * @return array{result: string, tries_left?: int, minutes_left?: int}
      */
-    private function countWrongTry(string $scope, int $subjectId, AttendanceRules $rules, Carbon $now): array
-    {
+    private function attempt(
+        string $scope,
+        int $subjectId,
+        string $typed,
+        AttendanceRules $rules,
+        Carbon $now,
+        \Closure $matches
+    ): array {
+        $key   = ['scope' => $scope, 'subject_id' => $subjectId];
         $today = $now->format('Y-m-d');
         $stamp = $now->format('Y-m-d H:i:s');
 
-        return DB::transaction(function () use ($scope, $subjectId, $rules, $now, $today, $stamp) {
-            $row = AttendanceLock::where('scope', $scope)
-                ->where('subject_id', $subjectId)
-                ->lockForUpdate()
-                ->first();
+        // The row to queue behind has to exist before anyone can wait on it.
+        // Made in a statement of its own, outside the transaction, so two
+        // first tries arriving together both find it there.
+        if (!AttendanceLock::where($key)->exists()) {
+            AttendanceLock::insertOrIgnore($this->freshLock($key));
+        }
 
-            // The count starts again on a new Dhaka day and once a lock has
-            // run out; a correct PIN and an admin unlock delete the row.
-            $expiredLock = $row && filled($row->locked_until) && (string) $row->locked_until <= $stamp;
-            $carried     = $row && (string) $row->failed_on === $today && !$expiredLock
+        return DB::transaction(function () use ($key, $typed, $rules, $now, $today, $stamp, $matches) {
+            $row = $this->heldRow($key);
+
+            if (filled($row->locked_until) && (string) $row->locked_until > $stamp) {
+                return [
+                    'result'       => self::STILL_LOCKED,
+                    'minutes_left' => $this->minutesLeft((string) $row->locked_until, $now),
+                ];
+            }
+
+            // A PIN that cannot be one is wrong without ever being hashed, so
+            // a 200-character body never reaches bcrypt.
+            if (self::validFormat($typed) && $matches($typed)) {
+                // A correct PIN leaves nothing behind: the count starts again.
+                $row->delete();
+
+                return ['result' => self::RIGHT];
+            }
+
+            // The count also starts again on a new Dhaka day and once a lock
+            // has run out (a lock still on the row here is one that has).
+            $carried = (string) $row->failed_on === $today && blank($row->locked_until)
                 ? (int) $row->failed_tries
                 : 0;
 
             $tries  = $carried + 1;
             $locked = $tries >= $rules->maxTries;
 
-            AttendanceLock::updateOrCreate(
-                ['scope' => $scope, 'subject_id' => $subjectId],
-                [
-                    'failed_tries' => $tries,
-                    'failed_on'    => $today,
-                    'locked_until' => $locked ? $now->copy()->addMinutes($rules->lockMinutes)->format('Y-m-d H:i:s') : null,
-                ]
-            );
+            $row->update([
+                'failed_tries' => $tries,
+                'failed_on'    => $today,
+                'locked_until' => $locked ? $now->copy()->addMinutes($rules->lockMinutes)->format('Y-m-d H:i:s') : null,
+            ]);
 
             return [
-                'locked'       => $locked,
+                'result'       => $locked ? self::NOW_LOCKED : self::WRONG,
                 'tries_left'   => max(0, $rules->maxTries - $tries),
                 'minutes_left' => $locked ? $rules->lockMinutes : 0,
             ];
-        });
+        }, 3);
+    }
+
+    /**
+     * This PIN's row, locked for the rest of the transaction.
+     *
+     * A correct PIN typed on another device, or an admin unlock, can take the
+     * row away between attempt()'s two statements. It is put back with
+     * insertOrIgnore and taken again: a plain create() here would meet a
+     * second request doing the same and fail on the unique key, which MySQL
+     * reports as a database error rather than as a wrong PIN. Nothing is
+     * compared unless the row is held.
+     */
+    private function heldRow(array $key): AttendanceLock
+    {
+        $row = AttendanceLock::where($key)->lockForUpdate()->first();
+
+        if (!$row) {
+            AttendanceLock::insertOrIgnore($this->freshLock($key));
+            $row = AttendanceLock::where($key)->lockForUpdate()->first();
+        }
+
+        if (!$row) {
+            throw new \RuntimeException('The attendance lock row could not be held.');
+        }
+
+        return $row;
+    }
+
+    /** A lock row with no tries on it yet. */
+    private function freshLock(array $key): array
+    {
+        return $key + [
+            'failed_tries' => 0,
+            'failed_on'    => null,
+            'locked_until' => null,
+            'created_at'   => now(),
+            'updated_at'   => now(),
+        ];
+    }
+
+    /** Whole minutes until a `Y-m-d H:i:s` Dhaka stamp, rounded up; 0 once it has passed. */
+    private function minutesLeft(string $until, Carbon $now): int
+    {
+        $seconds = (int) $now->diffInSeconds(
+            Carbon::createFromFormat('Y-m-d H:i:s', $until, AttendanceClock::ZONE),
+            false
+        );
+
+        return $seconds <= 0 ? 0 : (int) ceil($seconds / 60);
     }
 
     /**

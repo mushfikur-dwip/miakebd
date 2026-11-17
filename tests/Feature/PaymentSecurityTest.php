@@ -137,6 +137,26 @@ class PaymentSecurityTest extends TestCase
         $this->assertSame(PaymentStatus::UNPAID, (int) $second->fresh()->payment_status);
     }
 
+    public function test_a_replayed_bkash_callback_does_not_notify_the_shop_again(): void
+    {
+        $order = $this->order(5000);
+        $this->bkashSays(['amount' => '5000', 'merchantInvoiceNumber' => $order->order_serial_no, 'trxID' => 'TRX5']);
+
+        $this->bkashCallback($order);
+        $this->bkashCallback($order);
+
+        $this->assertSame(PaymentStatus::PAID, (int) $order->fresh()->payment_status);
+        $this->assertSame(1, Transaction::where('order_id', $order->id)->count());
+        // Two mails, two SMS (billable, to the customer and to the shop) and
+        // two pushes a replay: the callback URL is in the customer's history.
+        Event::assertDispatchedTimes(SendOrderMail::class, 1);
+        Event::assertDispatchedTimes(SendOrderSms::class, 1);
+        Event::assertDispatchedTimes(SendOrderPush::class, 1);
+        Event::assertDispatchedTimes(SendOrderGotMail::class, 1);
+        Event::assertDispatchedTimes(SendOrderGotSms::class, 1);
+        Event::assertDispatchedTimes(SendOrderGotPush::class, 1);
+    }
+
     // --- the payment page -------------------------------------------------
 
     public function test_the_payment_page_needs_the_order_token(): void

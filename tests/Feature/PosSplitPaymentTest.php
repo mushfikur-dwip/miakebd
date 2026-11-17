@@ -44,6 +44,7 @@ use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Feature\Concerns\StocksShelves;
+use Tests\Feature\Concerns\UnlocksCashFigures;
 use Tests\TestCase;
 
 /**
@@ -56,6 +57,7 @@ class PosSplitPaymentTest extends TestCase
 {
     use RefreshDatabase;
     use StocksShelves;
+    use UnlocksCashFigures;
 
     private Outlet $outlet;
     private Product $product;
@@ -91,6 +93,8 @@ class PosSplitPaymentTest extends TestCase
         $this->stockUp($this->product, $this->outlet);
 
         Sanctum::actingAs($this->owner);
+        // The figures open with the branch PIN, as on the page.
+        $this->unlockCashFigures($this->outlet);
     }
 
     // ------------------------------------------------------------ helpers

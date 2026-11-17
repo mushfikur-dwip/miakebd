@@ -147,6 +147,31 @@ test('the router knows the origin pages and the listing asks for that origin', a
     assert.equal(serum.requests.find(request => request.action === 'frontendProduct/categoryWiseProducts').payload.origin, null);
 });
 
+test('the router knows the /best pages and the listing asks for that collection', async () => {
+    const best = await routerFor('/best/sunscreen-for-oil-control');
+    assert.equal(best.currentRoute.value.name, 'frontend.best');
+    const listing = listingContext(best);
+
+    // Without this the intro was never fetched and the h1 read "Explore All
+    // Products" on a page titled "Best Sunscreen for Oil Control".
+    assert.equal(listing.context.seoType, 'best');
+    assert.equal(listing.context.seoSlug, 'sunscreen-for-oil-control');
+
+    const request = listing.requests.find(request => request.action === 'frontendProduct/categoryWiseProducts');
+    assert.equal(request.payload.type, 'sunscreen');
+    assert.equal(request.payload.concern, 'oil-control');
+
+    // The loaded collection heads the page, as on a type or concern page.
+    listing.context.onCollectionLoaded({ name: 'Best Sunscreen for Oil Control' });
+    assert.equal(listing.context.collectionName, 'Best Sunscreen for Oil Control');
+
+    // A category listing still heads itself.
+    const category = listingContext(await routerFor('/product-category/skin-care'));
+    assert.equal(category.context.seoType, 'category');
+    category.context.onCollectionLoaded({ name: 'Skin Care' });
+    assert.equal(category.context.collectionName, null);
+});
+
 test('the footer renders a Shop by type column from the collection API', async () => {
     const router = await routerFor('/');
     const app = Vue.createSSRApp({ render: () => Vue.h(footerComponent) });

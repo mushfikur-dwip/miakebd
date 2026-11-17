@@ -235,6 +235,12 @@ class Order extends Model
         return $this->hasOne(OrderOutletAddress::class);
     }
 
+    /** The order's parcel at Steadfast Courier, if it was ever sent or tried. */
+    public function steadfastParcel(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(SteadfastParcel::class);
+    }
+
     public function paymentMethod(): \Illuminate\Database\Eloquent\Relations\BelongsTo
     {
         return $this->belongsTo(PaymentGateway::class, 'payment_method');

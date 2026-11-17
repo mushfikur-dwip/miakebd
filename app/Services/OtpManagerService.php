@@ -159,7 +159,12 @@ class OtpManagerService
                 return true;
             }
 
-            $attemptKey = 'otp-verify|phone|' . $request->post('phone');
+            // Keyed on the number the SMS went to, not on the spelling that
+            // was typed: the cap is per phone, and "01712…", "1712…" and
+            // "8801712…" used to be three separate buckets of five guesses.
+            // The row is still looked up by the raw value - the codes already
+            // in flight are stored the way they were sent.
+            $attemptKey = 'otp-verify|phone|' . OtpSendLimit::destination($request->post('country_code'), $request->post('phone'));
             $this->assertAttemptsLeft($attemptKey);
 
             $match = fn() => DB::table('otps')->where([
@@ -209,6 +214,16 @@ class OtpManagerService
             ]);
             if ($verify->exists()) {
                 RateLimiter::clear($attemptKey);
+
+                // The same age limit phone codes have always had. Without it an
+                // abandoned reset's row still answered "verified" and handed out
+                // a proof, and register() stamps email_verified_at from nothing
+                // but a verified row.
+                $difference = (int) Carbon::now()->diffInSeconds($verify->first()->created_at, true);
+                if ($difference > (int) Settings::group('otp')->get('otp_expire_time') * 60) {
+                    throw new Exception(trans('all.message.code_is_expired'), 422);
+                }
+
                 $proof = OtpProof::issue();
                 DB::table('password_reset_tokens')->where([
                     ['email', $request->post('email')],

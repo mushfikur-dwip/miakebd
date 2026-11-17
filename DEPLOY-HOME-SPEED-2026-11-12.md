@@ -1,3 +1,5 @@
+> **DO NOT DEPLOY THIS ZIP (retired 2026-11-13).** It was replaced by PIXEL-LATE (built on it), and every later zip contains it. The zip itself is in `old-releases-do-not-deploy`. Deploying it would roll the site back. Deploy only the newest zip in the project folder (on 13 Nov: `suglow-ATTENDANCE-TELEGRAM-2026-11-13.zip`). The description below is kept as history.
+
 # Home page: nothing jumps while it loads — 12 November 2026
 
 Archive: `suglow-HOME-SPEED-2026-11-12.zip`, **built on WEBSITE-PACKING**: a clean copy of
@@ -60,27 +62,9 @@ answering 1.5 seconds late. The live build measured 0.26 - 0.36 on the same test
 - The Core Web Vitals box at the top of PageSpeed is a 28-day average of real visitors: its
   layout-shift number falls gradually over the four weeks after deploy.
 
-## Deploy on the existing server
+## Deploy
 
-One click:
-
-```
-cd ~/domains/suglow.com/public_html && php artisan down --retry=60 && unzip -o suglow-HOME-SPEED-2026-11-12.zip && rm suglow-HOME-SPEED-2026-11-12.zip && composer dump-autoload && php artisan optimize:clear && php artisan route:cache && php artisan view:cache ; php artisan up
-```
-
-Line by line:
-
-```
-cd ~/domains/suglow.com/public_html
-php artisan down --retry=60
-unzip -o suglow-HOME-SPEED-2026-11-12.zip
-rm suglow-HOME-SPEED-2026-11-12.zip
-composer dump-autoload
-php artisan optimize:clear
-php artisan route:cache
-php artisan view:cache
-php artisan up
-```
+Retired: no commands here. Deploy only the newest zip in the project folder.
 
 ## After deploy
 

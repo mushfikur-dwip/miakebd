@@ -36,6 +36,13 @@ async function loadPage(network) {
             if (name === 'manualOrderRules') return rules;
             if (name === 'phoneService') return esm(phoneService);
             if (name === 'bdDistricts') return esm([{ name: 'Rangpur', bn_name: 'রংপুর' }]);
+            if (name === 'bdThanas') {
+                const all = { Rangpur: [['Kotwali', 'কোতোয়ালী'], ['Rangpur Sadar', 'রংপুর সদর']], Dhaka: [['Mirpur', 'মিরপুর']] };
+                return {
+                    thanasOf: district => (all[district] || []).map(pair => pair[0]),
+                    thanaOptions: district => (all[district] || []).map(([name, bn]) => ({ name, bn_name: bn, label: name + ' (' + bn + ')' })),
+                };
+            }
             if (name === 'orderTypeEnum') return esm(orderTypeEnum);
             if (name === 'sourceEnum') return esm(sourceEnum);
             if (name === 'statusEnum') return esm(statusEnum);
@@ -113,6 +120,10 @@ test('Place order waits for everything it needs, then sends what the server will
 
     form.setDistrict('Rangpur');
     form.form.address = 'House 12, Dhap';
+    assert.equal(form.missing, 'manual_order.need_address', 'a district without its thana is not an address yet');
+    assert.deepEqual([...form.thanas], ['Kotwali', 'Rangpur Sadar'], 'the Thana box lists the thanas of the chosen district');
+    assert.deepEqual(form.thanaOptions.map(option => option.label), ['Kotwali (কোতোয়ালী)', 'Rangpur Sadar (রংপুর সদর)'], 'each with its Bangla name, as the District box shows it');
+    form.setThana('Rangpur Sadar');
     assert.equal(form.missing, 'manual_order.need_products');
 
     form.pickItem(toner({ price: 150 }));
@@ -123,7 +134,7 @@ test('Place order waits for everything it needs, then sends what the server will
     runTimers(net);
     await flush();
     assert.deepEqual(net.quotes.at(-1), {
-        order_type: 5, outlet_id: 4, state: 'Rangpur', lines: [{ product_id: 1, variation_id: null, quantity: 2 }],
+        order_type: 5, outlet_id: 4, state: 'Rangpur', thana: 'Rangpur Sadar', lines: [{ product_id: 1, variation_id: null, quantity: 2 }],
     });
     assert.equal(form.lines[0].price, 135, 'the quoted price replaces the search price');
     assert.equal(form.form.shipping_charge, 60, 'the delivery charge follows the district');
@@ -137,12 +148,29 @@ test('Place order waits for everything it needs, then sends what the server will
     assert.equal(net.saved[0].url, 'admin/online-order');
     assert.deepEqual(net.saved[0].body, {
         source: 30, outlet_id: 4, order_type: 5, phone: '01712345678', full_name: 'Rima', state: 'Rangpur',
-        address: 'House 12, Dhap', lines: [{ product_id: 1, variation_id: null, quantity: 2 }],
+        thana: 'Rangpur Sadar', address: 'House 12, Dhap', lines: [{ product_id: 1, variation_id: null, quantity: 2 }],
         discount: 20, shipping_charge: 60, paid: false, note: '', total: 310,
     });
     // Made inside the sandbox, so compared as plain data.
     assert.deepEqual(JSON.parse(JSON.stringify(net.routes)), [{ name: 'admin.order.show', params: { id: 42 } }]);
     assert.deepEqual(net.alerts, [['success', 'manual_order.placed']]);
+});
+
+test('another district drops the thana picked before; an old address without one leaves the box empty', async () => {
+    const net = network({ subtotal: 0, tax: 0, shipping_charge: 0, lines: [] });
+    const form = page(await loadPage(net), net);
+
+    form.setDistrict('Rangpur');
+    form.setThana('Kotwali');
+    form.setDistrict('Dhaka');
+    assert.equal(form.form.thana, null, 'Kotwali of Rangpur is not a thana of Dhaka');
+
+    form.useAddress({ full_name: 'Rima', state: 'Rangpur', thana: 'Rangpur Sadar', address: 'House 1' });
+    assert.equal(form.form.thana, 'Rangpur Sadar', 'a previous address brings its thana');
+
+    form.useAddress({ full_name: 'Rima', state: 'Rangpur', thana: '', address: 'House 2' });
+    assert.equal(form.form.thana, null);
+    assert.equal(form.form.address, 'House 2');
 });
 
 test('a short line blocks Place order while the switch is on, and a typed charge is kept', async () => {
@@ -151,7 +179,7 @@ test('a short line blocks Place order while the switch is on, and a typed charge
         lines: [{ product_id: 1, variation_id: null, price: 135, stock: 3, counted: true, stock_limited: true }],
     });
     const form = page(await loadPage(net), net);
-    Object.assign(form.form, { source: 25, outlet_id: 4, phone: '01712345678', full_name: 'Rima', state: 'Dhaka', address: 'Road 1' });
+    Object.assign(form.form, { source: 25, outlet_id: 4, phone: '01712345678', full_name: 'Rima', state: 'Dhaka', thana: 'Mirpur', address: 'Road 1' });
 
     form.form.shipping_charge = 50;
     form.shippingTouched = true;
@@ -175,7 +203,7 @@ test('a refusal from the server is shown and the figures are fetched again', asy
     });
     net.save = () => Promise.reject({ response: { status: 422, data: { status: false, message: 'Not enough stock of Rose Toner at RAMC: only 0 left.' } } });
     const form = page(await loadPage(net), net);
-    Object.assign(form.form, { source: 25, outlet_id: 4, phone: '01712345678', full_name: 'Rima', state: 'Rangpur', address: 'Road 1' });
+    Object.assign(form.form, { source: 25, outlet_id: 4, phone: '01712345678', full_name: 'Rima', state: 'Rangpur', thana: 'Kotwali', address: 'Road 1' });
     form.pickItem(toner());
     runTimers(net);
     await flush();

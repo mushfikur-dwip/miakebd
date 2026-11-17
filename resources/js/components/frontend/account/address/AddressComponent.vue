@@ -8,10 +8,14 @@
                     <div class="flex items-center justify-between mb-1">
                         <h3 class="text-sm font-medium capitalize whitespace-nowrap overflow-hidden text-ellipsis">
                             {{ address.full_name }}</h3>
-                        <div class="group relative"><button type="button"
+                        <!-- The menu opens on :focus-within (hover is for real
+                             pointers only now), and Safari does not focus a
+                             button when it is tapped: the trigger puts the
+                             focus there itself so a phone can open it. -->
+                        <div class="group relative"><button type="button" @click="$event.currentTarget.focus()"
                                 class="lab-line-circle-more text-primary"></button>
                             <nav
-                                class="w-20 rounded-lg shadow-paper absolute top-5 right-0 z-10 origin-top scale-y-0 transition-all duration-300 group-hover:scale-y-100 bg-white">
+                                class="sf-pop w-20 rounded-lg shadow-paper absolute top-5 right-0 z-10 bg-white">
                                 <button data-modal="#address" type="button" @click="edit(address)"
                                     class="text-sm font-semibold capitalize py-2 px-3 text-left w-full block border-b last:border-b-0 border-gray-200">
                                     {{ $t("button.edit") }}</button>

@@ -22,6 +22,9 @@ use App\Support\BlogMetaResolver;
 use App\Support\BrandMetaResolver;
 use App\Support\CategoryMetaResolver;
 use App\Support\CollectionMetaResolver;
+use App\Support\Fashion;
+use App\Support\FashionPage;
+use App\Support\HubSchema;
 use App\Support\LandingEvents;
 use App\Support\MediaUrl;
 use App\Support\MetaPixel;
@@ -36,6 +39,7 @@ use App\Services\ProductService;
 use App\Services\SettingService;
 use App\Services\SliderService;
 use Illuminate\Database\Eloquent\Model;
+use Dipokhalder\Settings\Facades\Settings;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
@@ -228,8 +232,25 @@ class RootController extends Controller
         $productMedia = $product->getMedia('product')->first();
 
         $imageMedia = $seoMedia ?: $productMedia;
-        $image      = $seoMedia ? $product->seo->cover : $product->cover;
+        // No media row at all: `cover` is the stock placeholder, and sharing a
+        // grey "no image" square is worse than sharing the brand card, which
+        // master.blade.php falls back to when the image is null (at its real
+        // 1200x630, so WhatsApp draws the wide card). The same rule the
+        // JSON-LD follows - see SeoSchema::images().
+        $image      = $imageMedia ? ($seoMedia ? $product->seo->cover : $product->cover) : null;
         $imageSize  = MediaUrl::dimensions($imageMedia, 'cover');
+
+        // The wide 1200x630 card, when that conversion has really been
+        // generated for this photo: at 405x405 WhatsApp and Messenger draw
+        // the small square thumbnail instead of the card. Only for the
+        // product's own photo - an SEO image lives on ProductSeo, which has
+        // no `social` conversion - and only when the file exists, so a photo
+        // whose card was never generated keeps today's image and today's
+        // measured size.
+        if (!$seoMedia && ($socialImage = $product->social_image)) {
+            $image     = $socialImage;
+            $imageSize = [1200, 630];
+        }
 
         $structuredData = SeoSchema::product($product);
 
@@ -238,7 +259,9 @@ class RootController extends Controller
         // the price and availability in the preview cannot drift from the
         // price and availability in the JSON-LD.
         $commerce = [
-            'price' => $structuredData['offers']['price'] ?? null,
+            // A product sold in several sizes has an AggregateOffer instead of
+            // one price; the preview shows the cheapest size, as the page does.
+            'price' => $structuredData['offers']['price'] ?? $structuredData['offers']['lowPrice'] ?? null,
             'currency' => $structuredData['offers']['priceCurrency'] ?? 'BDT',
             'availability' => $structuredData['offers']['availability'] ?? null,
             // Not the raw name: the placeholder "No Brand" is a brand row too,
@@ -426,6 +449,13 @@ class RootController extends Controller
      */
     public function category(string $slug): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application|\Illuminate\Http\RedirectResponse
     {
+        // The fashion department's root has a front page of its own. One
+        // address for "fashion", so every menu, tile and breadcrumb that
+        // links the category lands there and its ranking is not split in two.
+        if (Fashion::isRootSlug($slug) && Fashion::exists()) {
+            return redirect()->to(Fashion::url(), 301);
+        }
+
         $meta = CategoryMetaResolver::forSlug($slug);
 
         // A renamed category (or one whose slug the old "NULL" bug mangled):
@@ -468,6 +498,9 @@ class RootController extends Controller
                 'type'        => 'website',
                 'robots'      => 'index, follow, max-image-preview:large',
             ],
+            // A Brand node per brand page: the directory links all 118 of
+            // them and used to pass them no entity context.
+            'structuredData' => HubSchema::brands(),
         ]);
     }
 
@@ -514,6 +547,12 @@ class RootController extends Controller
     public function collectionConcern(string $slug): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application
     {
         return $this->collection(CollectionMetaResolver::CONCERN, $slug);
+    }
+
+    /** /best/{type}-for-{concern} — the products that match both ("best sunscreen for oily skin in bangladesh"). */
+    public function collectionBest(string $slug): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application
+    {
+        return $this->collection(CollectionMetaResolver::PAIR, $slug);
     }
 
     /** /korean-skincare, /japanese-skincare — every product from one country ("korean skincare price in bangladesh"). */
@@ -568,6 +607,9 @@ class RootController extends Controller
                 'type'        => 'website',
                 'robots'      => 'index, follow, max-image-preview:large',
             ],
+            // CollectionPage + BreadcrumbList + ItemList, like every category
+            // page: the all-products hub had no structured data at all.
+            'structuredData' => HubSchema::listing(),
             'listingPage' => ['brands' => BrandMetaResolver::all()],
         ]);
     }
@@ -587,6 +629,7 @@ class RootController extends Controller
                 'type'        => 'website',
                 'robots'      => 'index, follow, max-image-preview:large',
             ],
+            'structuredData' => HubSchema::offers(),
         ]);
     }
 
@@ -605,6 +648,7 @@ class RootController extends Controller
                 'type'        => 'website',
                 'robots'      => 'index, follow, max-image-preview:large',
             ],
+            'structuredData' => HubSchema::mostPopular(),
         ]);
     }
 
@@ -630,6 +674,54 @@ class RootController extends Controller
             'structuredData' => StoresPage::structuredData($page),
             'storesPage'     => $page,
         ]);
+    }
+
+    /**
+     * /fashion — the fashion department's front page: banner, departments,
+     * categories, newest products and the questions, as real HTML and as
+     * CollectionPage + ItemList + FAQPage markup. A 404 until the "fashion"
+     * category exists. See App\Support\FashionPage.
+     */
+    public function fashion(): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application|\Illuminate\Http\Response
+    {
+        $page = FashionPage::build();
+
+        if ($page === null) {
+            return $this->notFound();
+        }
+
+        return $this->shell([
+            'seo' => [
+                'title'       => $page['title'],
+                'description' => $page['description'],
+                'keywords'    => $page['keywords'],
+                'canonical'   => $page['url'],
+                'image'       => $page['image'],
+                'type'        => 'website',
+                'robots'      => $page['robots'],
+            ],
+            'structuredData' => FashionPage::structuredData($page),
+            'fashionPage'    => $page,
+            // The banner is the page's largest paint: named here, it
+            // downloads alongside the bundle instead of after it.
+            'preloadImages'  => $page['banner'] ? [['href' => $page['banner'], 'media' => null]] : [],
+            'bootApi'        => $this->fashionBootApi(),
+        ]);
+    }
+
+    /**
+     * The two answers the /fashion screen asks the API for, so a first visit
+     * draws the whole page without a round trip. Keyed by the exact URLs
+     * FashionComponent requests; built as a guest, like every boot answer.
+     *
+     * @return array<string, array>
+     */
+    private function fashionBootApi(): array
+    {
+        $controller = app(FashionController::class);
+
+        return $this->bootAnswer('frontend/fashion', 'the fashion page', fn () => $controller->index()->getData(true))
+            + $this->bootAnswer('frontend/fashion/products', 'the fashion products', fn () => $controller->products()->getData(true));
     }
 
     /**
@@ -807,6 +899,13 @@ class RootController extends Controller
     {
         $analytics = Analytic::with('analyticSections')->where(['status' => Status::ACTIVE])->get();
         $themeFavicon = ThemeSetting::where(['key' => 'theme_favicon_logo'])->first();
+        $bootSetting = $this->bootSetting();
+
+        // What the header and menus ask for first on every page, from the
+        // API's own copies (App\Support\HomeBootApi::shellKeys, kept fresh by
+        // storefront:warm). A page's own answers come first.
+        $data['bootApi'] = ($data['bootApi'] ?? [])
+            + app(\App\Support\HomeBootApi::class)->shellAnswers($this->defaultLanguage($bootSetting));
 
         return view('master', $data + [
             'analytics' => $analytics,
@@ -817,7 +916,7 @@ class RootController extends Controller
             // answered - a whole extra round trip after the bundle, on the
             // slowest visit of all: the first one. The settings package caches
             // these groups, so building it here costs almost nothing.
-            'bootSetting' => $this->bootSetting(),
+            'bootSetting' => $bootSetting,
             // Meta Pixel: the id, and whether this page still has to load the
             // base code (it must not when the shop already pasted the snippet
             // into Analytics). See App\Support\MetaPixel.
@@ -827,6 +926,20 @@ class RootController extends Controller
             // browser pixels to reuse so each platform keeps one copy.
             'landingEvents' => LandingEvents::plan(request(), $data['landingProduct'] ?? null),
         ]);
+    }
+
+    /**
+     * The shop's default language id: from the settings the page already
+     * carries, else from the settings store itself (what storefront:warm
+     * reads). 0 when there is none.
+     */
+    private function defaultLanguage(array $bootSetting): int
+    {
+        try {
+            return (int) ($bootSetting['site_default_language'] ?? Settings::group('site')->get('site_default_language'));
+        } catch (\Throwable $e) {
+            return 0;
+        }
     }
 
     /**

@@ -4,12 +4,20 @@ export const frontendProductVariation = {
     namespaced: true,
     state: {
         initialVariation: [],
+        // The product the list above belongs to. Two product pages can have
+        // their variation requests in flight at once and whichever answers
+        // last is committed, so a reader has to be able to tell whose shades
+        // these are before offering them.
+        initialVariationProductId: null,
         childrenVariation: [],
         ancestorsToString: "",
     },
     getters: {
         initialVariation: function (state) {
             return state.initialVariation;
+        },
+        initialVariationProductId: function (state) {
+            return state.initialVariationProductId;
         },
         childrenVariation: function (state) {
             return state.childrenVariation;
@@ -24,6 +32,7 @@ export const frontendProductVariation = {
                 let url = `frontend/product/initial-variation/${payload}`;
                 axios.get(url).then((res) => {
                     context.commit("initialVariation", res.data.data);
+                    context.commit("initialVariationProductId", payload);
                     resolve(res);
                 }).catch((err) => {
                     reject(err);
@@ -56,6 +65,10 @@ export const frontendProductVariation = {
     mutations: {
         initialVariation: function (state, payload) {
             state.initialVariation = payload;
+        },
+        initialVariationProductId: function (state, payload) {
+            const id = parseInt(payload, 10);
+            state.initialVariationProductId = Number.isFinite(id) ? id : null;
         },
         childrenVariation: function (state, payload) {
             state.childrenVariation = payload;

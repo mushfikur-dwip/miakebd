@@ -57,7 +57,14 @@ class GenerateLlmsTxt extends Command
     private function text(): string
     {
         $site       = rtrim((string) config('app.url'), '/');
-        $categories = CategoryMetaResolver::all();
+        // The fashion department's pages (App\Support\Fashion) are listed in
+        // a section of their own: the lines around the cosmetics categories
+        // speak of imports and authenticity, which fashion does not claim.
+        $everyCategory     = CategoryMetaResolver::all();
+        $fashionCategories = array_values(array_filter($everyCategory, fn (array $category) => !empty($category['fashion'])));
+        $categories        = array_values(array_filter($everyCategory, fn (array $category) => empty($category['fashion'])));
+        $fashion           = \App\Support\FashionPage::build();
+        $fashion           = $fashion !== null && $fashion['count'] > 0 ? $fashion : null;
         $brands     = $this->brands();
         $total      = Product::where('status', Status::ACTIVE)->storefront()->count();
         $phone      = SiteSchema::PHONE_TEXT;
@@ -189,6 +196,9 @@ class GenerateLlmsTxt extends Command
             [CollectionMetaResolver::ORIGIN, '## Products by country of origin', 'Each origin page lists every product Suglow imports from that country, with current prices and the brands.'],
             [CollectionMetaResolver::TYPE, '## Product types', 'Each product-type page lists every product of that kind at Suglow with its current price, the brands that make it and how it is used.'],
             [CollectionMetaResolver::CONCERN, '## Skin and hair concerns', 'Each concern page lists the products made for it, across brands, with current prices.'],
+            // "best sunscreen for oily skin": one page per kind-and-concern
+            // combination Suglow has enough products for.
+            [CollectionMetaResolver::PAIR, '## Best product of a kind for a concern', 'Each page lists every product of that kind Suglow stocks for that concern, with current prices and which of them are in stock.'],
         ] as [$kind, $heading, $blurb]) {
             $pages = CollectionMetaResolver::all($kind);
             if ($pages === []) {
@@ -197,6 +207,14 @@ class GenerateLlmsTxt extends Command
             array_push($lines, '', $heading, '', $blurb, '');
             foreach ($pages as $page) {
                 $lines[] = "- [{$page['name']}]({$page['url']}) — " . $this->summary((int) $page['count'], ['price_range' => $page['price_range']]);
+            }
+        }
+
+        if ($fashion !== null) {
+            array_push($lines, '', '## ' . $fashion['name'], '', $fashion['intro'][0] ?? '', '');
+            $lines[] = "- [{$fashion['heading']}]({$fashion['url']}) — " . $this->summary((int) $fashion['count'], ['price_range' => $fashion['price_range']]);
+            foreach ($fashionCategories as $category) {
+                $lines[] = "- [{$category['name']}]({$category['url']}) — " . $this->summary($category['count'], CategoryMetaResolver::forSlug($category['slug']));
             }
         }
 
@@ -265,6 +283,12 @@ class GenerateLlmsTxt extends Command
                 . ($origin['brands'] !== [] ? ' from brands such as ' . CollectionSeo::listNames(array_slice($origin['brands'], 0, 5)) : '')
                 . ", imported directly from {$origin['country']}, online with cash on delivery across Bangladesh and in both Rangpur outlets"
                 . ($origin['url'] ? "; every {$origin['adjective']} product with its current price is listed at {$origin['url']}." : '.');
+        }
+        if ($fashion !== null) {
+            $lines[] = "- **Does Suglow sell fashion as well as cosmetics?** Yes — Suglow {$fashion['name']} ({$fashion['url']}) has "
+                . number_format((int) $fashion['count']) . ' fashion ' . ((int) $fashion['count'] === 1 ? 'item' : 'items')
+                . ($fashion['price_range'] ? ", priced {$fashion['price_range']}" : '')
+                . ", with cash on delivery across Bangladesh and {$returns}-day returns.";
         }
         array_push(
             $lines,

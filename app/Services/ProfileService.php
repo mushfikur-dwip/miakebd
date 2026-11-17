@@ -24,6 +24,12 @@ class ProfileService
         try {
             $user               = User::find(auth()->user()->id);
             if (!blank($user)) {
+                // An address nobody has proved is not a verified address. The
+                // stamp used to survive the change, so a new email typed here
+                // read as verified and a forgot-password by email went to it.
+                if ($request->get('email') !== $user->email) {
+                    $user->email_verified_at = null;
+                }
                 $user->name         = $request->name;
                 $user->phone        = $request->get('phone');
                 $user->email        = $request->get('email');

@@ -187,6 +187,42 @@ test('switching tabs resets to page one and keeps the tab in the request', async
     assert.equal(ctx.search.tab, 'ordered');
 });
 
+// Final review, finding 11: the spec asks for 20 per page, not the admin
+// default of 10 most other lists here use.
+test('the default page size is 20, per the spec', async () => {
+    const axios = fakeAxios();
+    const Component = await loadScript(COMPONENT, axios);
+    const ctx = instance(Component);
+
+    ctx.load();
+    await flush();
+
+    const call = axios.calls.find(call => call.method === 'GET' && call.url === 'admin/incomplete-orders');
+    assert.equal(call.config.params.per_page, 20);
+});
+
+// Final review, finding 6: a matched POS till sale must open in the POS
+// order view, never the online one - the same decision
+// SoldBeyondStockComponent's orderLink() makes from `source`/`order_id`.
+test('orderLink sends a matched till sale to the POS order view, and an online one to the regular view', async () => {
+    const axios = fakeAxios();
+    const Component = await loadScript(COMPONENT, axios);
+    const ctx = instance(Component);
+
+    assert.deepEqual(plain(ctx.orderLink({ id: 9, type: 'pos' })), { name: 'admin.pos.orders.show', params: { id: 9 } });
+    assert.deepEqual(plain(ctx.orderLink({ id: 5, type: 'online' })), { name: 'admin.order.show', params: { id: 5 } });
+});
+
+// Final review, finding 12: the search box used to fire runSearch from both
+// @keyup.enter and the form's own @submit.prevent, sending the request
+// twice for one press of Enter.
+test('the search box has no keyup.enter handler - the form submit alone runs the search', async () => {
+    const source = await read(COMPONENT);
+    const inputTag = source.slice(source.indexOf('id="incompleteOrdersSearch"'), source.indexOf('/>', source.indexOf('id="incompleteOrdersSearch"')));
+    assert.doesNotMatch(inputTag, /@keyup\.enter/);
+    assert.match(source, /@submit\.prevent="runSearch"/);
+});
+
 test('a note saves on blur only when it changed', async () => {
     const axios = fakeAxios({
         get: { data: { data: [{ id: 9, name: 'Karim', note: 'first', status: 1, step: 1, items: [], total: 0 }], meta: {}, links: {} } },

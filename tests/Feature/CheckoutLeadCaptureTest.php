@@ -12,8 +12,11 @@ use App\Models\CheckoutLead;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
+use Dipokhalder\Settings\Facades\Settings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
@@ -326,21 +329,37 @@ class CheckoutLeadCaptureTest extends TestCase
         $this->assertNull($closed->token);
         $this->assertSame('Closed Person', $closed->name);
 
-        // Case 2: a purchase landed on this number after the row started, not yet stamped.
+        // Case 2: a purchase landed on this number after the row started, not
+        // yet stamped. The order must come BEFORE the second capture, not
+        // after it - a purchase that happens AFTER the capture it is meant
+        // to explain is not how this plays out in real life (Back to the
+        // payment page, or a wallet order turning active right as a capture
+        // lands): see CheckoutLeadCaptureTest's dedicated
+        // capture-after-order tests below for that case.
         $orderedToken = $this->token('ordered');
         $this->capture(['token' => $orderedToken, 'phone' => '1722222222'])->assertNoContent();
         $orderedRow = CheckoutLead::where('phone', '1722222222')->first();
         $orderedRow->update(['name' => 'Ordered Person']);
         $customer = $this->customer('1722222222');
-        $this->order($customer, [], now()->addMinute());
+        $order = $this->order($customer);
 
+        // The purchase is under an hour old: this capture must be dropped
+        // outright, not fall through to a new row - a new row here would be
+        // created AFTER the purchase and could never be matched back to it.
         $this->capture(['token' => $orderedToken, 'phone' => '1722222222'])->assertNoContent();
 
-        $this->assertSame(2, CheckoutLead::where('phone', '1722222222')->count());
+        $this->assertSame(1, CheckoutLead::where('phone', '1722222222')->count(), 'no new row while the purchase is under an hour old');
         $orderedRow->refresh();
         $this->assertNull($orderedRow->token);
-        $this->assertNotNull($orderedRow->ordered_order_id);
+        $this->assertSame($order->id, $orderedRow->ordered_order_id);
         $this->assertSame('Ordered Person', $orderedRow->name);
+
+        // More than an hour after that same purchase, a capture on this
+        // number is a genuinely new attempt and does open a fresh row.
+        $this->travel(61)->minutes();
+        $this->capture(['token' => $this->token('ordered-later'), 'phone' => '1722222222'])->assertNoContent();
+
+        $this->assertSame(2, CheckoutLead::where('phone', '1722222222')->count());
 
         // Case 3: stale - last_seen_at more than 7 days ago.
         $staleToken = $this->token('stale');
@@ -501,5 +520,151 @@ class CheckoutLeadCaptureTest extends TestCase
         $throttles = array_filter($route->gatherMiddleware(), fn ($m) => is_string($m) && str_starts_with($m, 'throttle:'));
 
         $this->assertContains('throttle:120,1,checkout-lead', $throttles);
+    }
+
+    // ------------------------------------------------- capture after an order (final review, finding 1)
+
+    /**
+     * Finding 1d: a signed-in shopper captures, orders, then (a new tab, or
+     * the same one after checkoutLead.reset() ran) captures again on a brand
+     * new browser token - still the same phone. The purchase is under an
+     * hour old, so the second capture must be dropped: still one row, and it
+     * ends Ordered. Thirty-one minutes later checkout-leads:notify must have
+     * nothing to say about it - it is not an abandoned checkout at all.
+     */
+    public function test_a_signed_in_shoppers_capture_after_ordering_opens_no_new_row_and_is_never_alerted(): void
+    {
+        $nusrat = $this->customer('1744444444', ['name' => 'Nusrat']);
+        Sanctum::actingAs($nusrat);
+
+        $this->capture(['token' => $this->token('a'), 'step' => 3])->assertNoContent();
+
+        $order = $this->order($nusrat);
+
+        $this->capture(['token' => $this->token('b'), 'step' => 1])->assertNoContent();
+
+        $this->assertSame(1, CheckoutLead::count(), 'the capture after ordering opens no new row');
+        $lead = CheckoutLead::first();
+        $this->assertSame($order->id, $lead->ordered_order_id);
+
+        $this->travel(31)->minutes();
+
+        Settings::group('telegram')->set([
+            'telegram_status' => Ask::YES, 'telegram_bot_token' => 'TEST-TOKEN', 'telegram_chat_id' => '-100123',
+        ]);
+        Http::fake(['api.telegram.org/*' => Http::response(['ok' => true], 200)]);
+
+        $this->artisan('checkout-leads:notify')->assertSuccessful();
+
+        Http::assertNothingSent();
+        $this->assertNull($lead->refresh()->notified_at);
+    }
+
+    // ------------------------------------------------------- total (final review, findings 4 and 5)
+
+    /** Finding 4: the client always sends a total, even 0 for its own empty basket - which must not overwrite the total that matches a kept, non-empty basket. */
+    public function test_total_is_not_overwritten_when_an_empty_basket_keeps_the_old_one(): void
+    {
+        $product = $this->product('Product A', 100);
+        $token   = $this->token('1');
+
+        $this->capture([
+            'token' => $token,
+            'phone' => '1712345678',
+            'items' => [['product_id' => $product->id, 'quantity' => 1, 'price' => 100]],
+            'total' => 100,
+        ])->assertNoContent();
+
+        $this->capture([
+            'token' => $token,
+            'phone' => '1712345678',
+            'items' => [],
+            'total' => 0,
+        ])->assertNoContent();
+
+        $lead = CheckoutLead::first();
+        $this->assertCount(1, $lead->items, 'the old basket is kept');
+        $this->assertSame('100.00', $lead->total, 'its total is kept too, not zeroed by the empty-basket capture');
+    }
+
+    /** Finding 4: a row with no basket at all yet has nothing for a bad total to clobber, so it is still written. */
+    public function test_total_is_still_written_onto_a_row_with_no_basket_yet(): void
+    {
+        $this->capture([
+            'token' => $this->token('1'),
+            'phone' => '1712345678',
+            'items' => [],
+            'total' => 500,
+        ])->assertNoContent();
+
+        $lead = CheckoutLead::first();
+        $this->assertSame([], $lead->items);
+        $this->assertSame('500.00', $lead->total);
+    }
+
+    /** Finding 5: total has no upper clamp beyond decimal(13,2)'s own ceiling. */
+    public function test_total_is_clamped_to_the_column_maximum(): void
+    {
+        $this->capture([
+            'token' => $this->token('1'),
+            'phone' => '1712345678',
+            'total' => 999999999999999,
+        ])->assertNoContent();
+
+        $this->assertSame('99999999999.99', CheckoutLead::first()->total);
+    }
+
+    // --------------------------------------------------------------- signed-in phone (finding 13)
+
+    /** Finding 13: a signed-in user's own phone wins over a conflicting payload phone, not just a missing one. */
+    public function test_a_signed_in_users_phone_wins_over_a_conflicting_payload_phone(): void
+    {
+        $nusrat = $this->customer('1744444444', ['name' => 'Nusrat']);
+        Sanctum::actingAs($nusrat);
+
+        $this->capture([
+            'token' => $this->token('1'),
+            // Someone else's number - typed by mistake, or left over in the
+            // form from a guest attempt on this browser before signing in.
+            'phone' => '1955555555',
+        ])->assertNoContent();
+
+        $this->assertSame(1, CheckoutLead::count());
+        $this->assertSame('1744444444', CheckoutLead::first()->phone, "the signed-in user's own phone wins, never the payload's");
+    }
+
+    // --------------------------------------------------------------- failure logging (finding 10)
+
+    /**
+     * Finding 10: LOG_LEVEL=error in production hides Log::info, so a
+     * capture failure now logs Log::error instead - but at most once per
+     * clock hour, or a repeating failure (a retried request, a bot) would
+     * bury every other alert under it. Exercised directly against the
+     * private guard rather than forcing a real exception through the whole
+     * stack - a route-level mock broad enough to throw from inside
+     * CheckoutLeadCapture would also have to dodge the route's own throttle
+     * middleware, which shares the same RateLimiter facade.
+     */
+    public function test_a_capture_failure_logs_at_most_once_per_hour(): void
+    {
+        Log::spy();
+
+        $capture = app(\App\Services\CheckoutLeadCapture::class);
+        $method  = new \ReflectionMethod($capture, 'logFailureOnce');
+        $method->setAccessible(true);
+
+        $method->invoke($capture, new \RuntimeException('boom', 7));
+        $method->invoke($capture, new \RuntimeException('boom again', 7));
+
+        Log::shouldHaveReceived('error')
+            ->withArgs(fn ($message, $context) => $message === 'checkout-lead capture failed'
+                && $context['error'] === \RuntimeException::class
+                && $context['code'] === 7)
+            ->once();
+
+        $this->travel(1)->hours();
+        $method->invoke($capture, new \RuntimeException('boom once more', 7));
+
+        Log::shouldHaveReceived('error')->twice();
     }
 }

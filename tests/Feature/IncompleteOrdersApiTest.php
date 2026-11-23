@@ -9,11 +9,13 @@ use App\Enums\PaymentStatus;
 use App\Enums\Role as EnumRole;
 use App\Enums\Source;
 use App\Enums\Status;
+use App\Http\Middleware\CachePublicResponse;
 use App\Models\CheckoutLead;
 use App\Models\Order;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Tests\Feature\Concerns\MakesShopFixtures;
@@ -154,6 +156,26 @@ class IncompleteOrdersApiTest extends TestCase
         $this->assertCount(1, $rows);
         $this->assertSame($order->id, $rows[0]['order']['id']);
         $this->assertSame($order->order_serial_no, $rows[0]['order']['serial']);
+        $this->assertSame('online', $rows[0]['order']['type']);
+    }
+
+    /** Finding 6 (final review): a matched POS till sale carries type "pos", so the admin badge can link to the POS order view instead. */
+    public function test_a_matched_till_sale_carries_type_pos(): void
+    {
+        $customer = $this->customer('1712345678');
+        $till     = $this->order($customer, Carbon::parse('2026-11-01 10:05:00'), [
+            'order_type'     => OrderType::POS,
+            'source'         => Source::POS,
+            'payment_status' => PaymentStatus::PAID,
+            'active'         => Ask::NO,
+        ]);
+        $this->lead(['phone' => '1712345678'], Carbon::parse('2026-11-01 10:00:00'));
+
+        $rows = $this->getJson('/api/admin/incomplete-orders?tab=ordered')->assertOk()->json('data');
+
+        $this->assertCount(1, $rows);
+        $this->assertSame($till->id, $rows[0]['order']['id']);
+        $this->assertSame('pos', $rows[0]['order']['type']);
     }
 
     public function test_summary_counts_each_tab(): void
@@ -245,5 +267,20 @@ class IncompleteOrdersApiTest extends TestCase
         $this->assertSame('01712345678', $row['phone']);
         $this->assertSame('tel:+8801712345678', $row['dial']);
         $this->assertSame('https://wa.me/8801712345678', $row['whatsapp']);
+    }
+
+    /**
+     * Finding 7 (final review): a staff note/status on this call list
+     * changes nothing a customer can see - FlushPublicResponses must skip
+     * it, the same way it already skips attendance.
+     */
+    public function test_patching_a_lead_does_not_flush_the_public_cache(): void
+    {
+        $lead    = $this->lead();
+        $version = (int) Cache::get(CachePublicResponse::VERSION_KEY, 1);
+
+        $this->patchJson('/api/admin/incomplete-orders/' . $lead->id, ['note' => 'Called, no answer'])->assertOk();
+
+        $this->assertSame($version, (int) Cache::get(CachePublicResponse::VERSION_KEY, 1), 'a staff note changes nothing a customer sees');
     }
 }

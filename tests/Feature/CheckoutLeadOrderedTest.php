@@ -14,6 +14,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -115,7 +116,7 @@ class CheckoutLeadOrderedTest extends TestCase
         ];
     }
 
-    /** @dataProvider legacyPhoneFormProvider */
+    #[DataProvider('legacyPhoneFormProvider')]
     public function test_every_legacy_phone_form_counts(string $accountPhone, ?string $countryCode): void
     {
         $lead = $this->makeLead(['phone' => '1712345678'], Carbon::parse('2026-11-01 10:00:00'));
@@ -253,7 +254,7 @@ class CheckoutLeadOrderedTest extends TestCase
         ];
     }
 
-    /** @dataProvider validLocalPhoneProvider */
+    #[DataProvider('validLocalPhoneProvider')]
     public function test_local_phone_normalises_every_shape(string $raw): void
     {
         $this->assertSame('1712345678', CheckoutLead::localPhone($raw));
@@ -269,7 +270,7 @@ class CheckoutLeadOrderedTest extends TestCase
         ];
     }
 
-    /** @dataProvider invalidLocalPhoneProvider */
+    #[DataProvider('invalidLocalPhoneProvider')]
     public function test_local_phone_rejects_bad_shapes(?string $raw): void
     {
         $this->assertNull(CheckoutLead::localPhone($raw));

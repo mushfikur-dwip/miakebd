@@ -38,9 +38,13 @@ class CheckoutLeadResource extends JsonResource
             'last_seen_at'    => $this->last_seen_at?->toIso8601String(),
             'created_at'      => $this->created_at?->toIso8601String(),
             'is_guest'        => $user === null ? null : ($user->is_guest == Ask::YES),
+            // Decides the admin link the same way SoldBeyondStockComponent's
+            // orderLink() does: a till sale opens in the POS order view, an
+            // online one in the regular order view.
             'order'           => $order === null ? null : [
                 'id'     => $order->id,
                 'serial' => $order->order_serial_no,
+                'type'   => $order->isTillOrder() ? 'pos' : 'online',
             ],
         ];
     }

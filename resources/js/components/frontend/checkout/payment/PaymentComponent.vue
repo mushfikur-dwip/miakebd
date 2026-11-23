@@ -315,12 +315,24 @@ export default {
 
         // Reached the payment page with something to pay for - captured here
         // too, not only on the address step, for a shopper who comes back
-        // straight to a bookmarked payment URL.
-        checkoutLead.capture({
-            step: 3,
-            ...this.leadFields(),
-            ...checkoutLead.fromCart(this.products, this.total),
-        }, { owner: this.leadOwner() });
+        // straight to a bookmarked payment URL. An empty cart here means the
+        // order already went through (only success clears it) and this
+        // mount is a stray revisit - capturing now would open a fresh,
+        // never-ordered-looking row right after a real purchase, see the
+        // capture-after-order finding. Wrapped in its own try/catch so a
+        // synchronous throw while building the payload can never escape
+        // mounted().
+        if ((this.products || []).length > 0) {
+            try {
+                checkoutLead.capture({
+                    step: 3,
+                    ...this.leadFields(),
+                    ...checkoutLead.fromCart(this.products, this.total),
+                }, { owner: this.leadOwner() });
+            } catch (e) {
+                // ignore - a dropped lead is cheaper than a broken checkout
+            }
+        }
 
         // "Reached checkout but did not buy" - the audience worth retargeting
         // hardest, and the step Meta optimises towards before a purchase exists.
@@ -602,21 +614,30 @@ export default {
                 products: JSON.stringify(this.products)
             }
 
+            // Pressed Confirm Order - sent at once, not debounced: the next
+            // thing that happens is the browser leaving for a payment gateway
+            // or the order page, and a pending capture would never fire.
+            // Wrapped in its own try/catch, payload building included, and
+            // run BEFORE the button lock below rather than after it - a
+            // synchronous throw while assembling this payload must never
+            // strand Confirm Order, which is exactly what the lock's own
+            // comment below promises.
+            try {
+                checkoutLead.capture({
+                    step: 4,
+                    ...this.leadFields(),
+                    ...checkoutLead.fromCart(this.products, this.total),
+                }, { now: true, owner: this.leadOwner() });
+            } catch (e) {
+                // ignore - a dropped lead is cheaper than a broken checkout
+            }
+
             // Locked only once the request is actually about to leave, so a
             // failure while assembling the payload cannot strand the button.
             this.submitting = true;
             this.placing = true;
 
             pixelService.addPaymentInfo(this.products, this.remainingAmount);
-
-            // Pressed Confirm Order - sent at once, not debounced: the next
-            // thing that happens is the browser leaving for a payment gateway
-            // or the order page, and a pending capture would never fire.
-            checkoutLead.capture({
-                step: 4,
-                ...this.leadFields(),
-                ...checkoutLead.fromCart(this.products, this.total),
-            }, { now: true, owner: this.leadOwner() });
 
             this.$store.dispatch('frontendOrder/save', this.form).then(orderResponse => {
                 const orderId = orderResponse.data.data.id;

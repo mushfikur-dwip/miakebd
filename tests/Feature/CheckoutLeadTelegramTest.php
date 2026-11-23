@@ -364,4 +364,61 @@ class CheckoutLeadTelegramTest extends TestCase
             $lock->release();
         }
     }
+
+    /**
+     * Final review, finding 9: with Telegram off nothing is ever actually
+     * sent, so the hourly send budget must not apply to it at all - every
+     * eligible lead still gets claimed and stamped, however many there are,
+     * even with the budget counter already at its cap for the hour.
+     */
+    public function test_with_telegram_off_the_hourly_budget_never_holds_leads_back(): void
+    {
+        Http::fake(['api.telegram.org/*' => Http::response(['ok' => true], 200)]);
+        $this->telegram(Ask::NO);
+
+        // Spent for this hour - with Telegram on this would hold every lead
+        // back unclaimed (see test_the_hourly_budget_holds_back_sends_without_losing_the_leads above).
+        Cache::put('checkout-leads:alerts:' . now()->format('YmdH'), 30, now()->addHours(2));
+
+        $leadA = $this->lead(['phone' => '1711111111']);
+        $leadB = $this->lead(['phone' => '1722222222']);
+
+        $this->artisan('checkout-leads:notify')->assertSuccessful();
+
+        $this->assertSame([], $this->sent());
+        $this->assertNotNull($leadA->refresh()->notified_at);
+        $this->assertNotNull($leadB->refresh()->notified_at);
+    }
+
+    /**
+     * Final review, finding 10: LOG_LEVEL=error in production hides
+     * Log::warning, so a notify-command failure now logs Log::error - but at
+     * most once per clock hour, since this command runs every five minutes
+     * and a standing failure must not bury every other alert under a repeat
+     * of itself. Forced via the Settings facade (only touched once, when
+     * TelegramNotifier::enabled() reads it) rather than anything shared with
+     * unrelated code, since this runs as a command with no HTTP middleware
+     * to protect against.
+     */
+    public function test_a_notify_command_failure_logs_at_most_once_per_hour(): void
+    {
+        Log::spy();
+        Settings::shouldReceive('group')->andThrow(new \RuntimeException('boom', 7));
+
+        $this->lead();
+
+        $this->artisan('checkout-leads:notify')->assertSuccessful();
+        $this->artisan('checkout-leads:notify')->assertSuccessful();
+
+        Log::shouldHaveReceived('error')
+            ->withArgs(fn ($message, $context) => $message === 'checkout-leads:notify failed'
+                && $context['error'] === \RuntimeException::class
+                && $context['code'] === 7)
+            ->once();
+
+        $this->travel(1)->hours();
+        $this->artisan('checkout-leads:notify')->assertSuccessful();
+
+        Log::shouldHaveReceived('error')->twice();
+    }
 }

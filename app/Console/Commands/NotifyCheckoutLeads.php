@@ -83,8 +83,16 @@ class NotifyCheckoutLeads extends Command
 
             $leads = $this->eligibleLeads();
 
+            // Telegram off is not "nothing to do": the spec is still "rows
+            // still get marked". With nothing actually being sent, the
+            // hourly budget must not apply at all - see notify() - so every
+            // eligible lead is claimed and stamped, not just the first 30.
+            // Checked once per run, not per lead, to keep the loop's intent
+            // in one place.
+            $telegramEnabled = $telegram->enabled();
+
             foreach ($leads as $lead) {
-                if (!$this->budgetAvailable()) {
+                if ($telegramEnabled && !$this->budgetAvailable()) {
                     // Stop here, not just skip this one: every lead from
                     // here on is left completely unclaimed, so a later hour
                     // (or the next run once the budget resets) still sends
@@ -94,14 +102,12 @@ class NotifyCheckoutLeads extends Command
                     break;
                 }
 
-                $this->notify($telegram, $lead);
+                $this->notify($telegram, $lead, $telegramEnabled);
             }
 
             $this->info('Looked at ' . $leads->count() . ' idle checkout leads.');
         } catch (\Throwable $exception) {
-            // Class only, never getMessage(): a thrown HTTP exception's
-            // message carries the request URL, which carries the bot token.
-            Log::error('checkout-leads:notify failed (' . $exception::class . ')');
+            $this->logFailureOnce($exception);
         } finally {
             $lock->release();
         }
@@ -132,12 +138,18 @@ class NotifyCheckoutLeads extends Command
      * budget and sent. A lead already claimed by another run (the lock
      * expired mid-run, or this is the fallback racing the real cron) is left
      * exactly as that other run leaves it; this call does nothing further.
+     *
+     * With Telegram switched off, claiming still happens (the spec's "rows
+     * still marked"), but nothing past that: no budget charge, no send
+     * attempt - telegram->send() would itself no-op on this, but charging
+     * the budget for a send that was never going to happen would wrongly
+     * start leaving leads unstamped once 30 of them went by in an hour.
      */
-    private function notify(TelegramNotifier $telegram, CheckoutLead $lead): void
+    private function notify(TelegramNotifier $telegram, CheckoutLead $lead, bool $telegramEnabled): void
     {
         $claimed = CheckoutLead::query()->whereKey($lead->id)->whereNull('notified_at')->update(['notified_at' => now()]);
 
-        if ($claimed !== 1) {
+        if ($claimed !== 1 || !$telegramEnabled) {
             return;
         }
 
@@ -152,6 +164,30 @@ class NotifyCheckoutLeads extends Command
             // message carries the request URL, which carries the bot token.
             Log::warning('checkout-leads:notify: Telegram send failed for lead ' . $lead->id . ' (' . $exception::class . ')');
         }
+    }
+
+    /**
+     * Once per clock hour, not once per run: LOG_LEVEL=error in production
+     * means Log::info never surfaces here, and this command runs every five
+     * minutes - logging every one of those at error level would bury every
+     * other alert under a repeat of the same failure.
+     */
+    private function logFailureOnce(\Throwable $exception): void
+    {
+        $key = 'checkout-leads:notify:logged:' . now()->format('YmdH');
+
+        if (!Cache::add($key, true, 7200)) {
+            return;
+        }
+
+        // Class, code and file:line only, never getMessage(): a thrown HTTP
+        // exception's message carries the request URL, which carries the
+        // bot token.
+        Log::error('checkout-leads:notify failed', [
+            'error' => $exception::class,
+            'code'  => $exception->getCode(),
+            'at'    => basename($exception->getFile()) . ':' . $exception->getLine(),
+        ]);
     }
 
     /** Whether this clock hour still has sends left - checked before every claim, never after. */

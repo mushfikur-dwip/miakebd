@@ -6,6 +6,7 @@ use App\Models\CheckoutLead;
 use App\Models\Product;
 use App\Models\User;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 
@@ -37,19 +38,42 @@ class CheckoutLeadCapture
     private const MAX_ITEMS = 50;
     private const MAX_QUANTITY = 999;
 
+    /** decimal(13,2)'s own ceiling - the highest value the column can hold. */
+    private const MAX_TOTAL = 99999999999.99;
+
+    /** A purchase this recent on the number means this capture is the buyer revisiting, not a new lead. */
+    private const RECENT_PURCHASE_MINUTES = 60;
+
     public function capture(array $input, ?User $user, string $ip): ?CheckoutLead
     {
         try {
             return $this->resolve($input, $user, $ip);
         } catch (\Throwable $e) {
-            Log::info('checkout-lead capture failed', [
-                'error' => $e::class,
-                'code'  => $e->getCode(),
-                'at'    => basename($e->getFile()) . ':' . $e->getLine(),
-            ]);
+            $this->logFailureOnce($e);
 
             return null;
         }
+    }
+
+    /**
+     * Once per clock hour, not once per request: LOG_LEVEL=error in
+     * production means Log::info never surfaces here, but a bad capture call
+     * can repeat often (a retried request, a bot), and logging every one of
+     * them at error level would bury every other alert under it.
+     */
+    private function logFailureOnce(\Throwable $e): void
+    {
+        $key = 'checkout-lead:capture:logged:' . now()->format('YmdH');
+
+        if (!Cache::add($key, true, 7200)) {
+            return;
+        }
+
+        Log::error('checkout-lead capture failed', [
+            'error' => $e::class,
+            'code'  => $e->getCode(),
+            'at'    => basename($e->getFile()) . ':' . $e->getLine(),
+        ]);
     }
 
     private function resolve(array $input, ?User $user, string $ip): ?CheckoutLead
@@ -143,6 +167,19 @@ class CheckoutLeadCapture
         // stale, or - just stamped by refreshOrdered() above - ordered).
         // Falling through here creates a new row on purpose; the next
         // capture on this browser or phone will find and reuse that new row.
+
+        // Unless a purchase on this number landed within the hour: a new
+        // row here would start life with created_at AFTER that purchase, so
+        // refreshOrdered() can never match it to the order it is actually
+        // about - a false "never ordered" alert 30 minutes later for
+        // someone who just bought. This is the shopper coming Back to the
+        // payment page, revisiting checkout, or a step-4 capture racing a
+        // wallet-paid order that turns active right as this request lands.
+        // Drop the capture outright; nothing here is worth saving.
+        if (CheckoutLead::earliestPurchaseSince($phone, now()->subMinutes(self::RECENT_PURCHASE_MINUTES)) !== null) {
+            return ['row' => null, 'restricted' => false];
+        }
+
         if (!RateLimiter::attempt('checkout-lead-new:' . $ip, 30, fn () => true, 3600)) {
             return ['row' => null, 'restricted' => false];
         }
@@ -191,17 +228,30 @@ class CheckoutLeadCapture
             $this->assignText($row, $field, $this->text($input[$field] ?? null, $max), $restricted);
         }
 
+        // Read before fill() touches items below: "no basket yet" has to
+        // mean the row's own state walking in, not what this call just set
+        // it to.
+        $hadNoBasketYet = $row->items === null;
+
         $items         = $this->buildItems(is_array($input['items'] ?? null) ? $input['items'] : []);
         $canWriteItems = !$restricted || blank($row->items);
+        $wroteBasket   = false;
 
         if ($items !== [] && $canWriteItems) {
-            $row->items = $items;
+            $row->items  = $items;
+            $wroteBasket = true;
         } elseif ($items === [] && $row->items === null && $canWriteItems) {
             $row->items = [];
         }
 
-        if (isset($input['total']) && is_numeric($input['total']) && (!$restricted || $row->total === null)) {
-            $row->total = max(0, (float) $input['total']);
+        // The client always sends a total, even 0 when its own basket is
+        // empty - and an empty basket never replaces a saved one (above).
+        // Writing that total anyway would zero out the figure that still
+        // matches the kept basket. Safe whenever this call actually wrote
+        // the basket it goes with, or the row never had one to clobber.
+        if (isset($input['total']) && is_numeric($input['total']) && (!$restricted || $row->total === null)
+            && ($wroteBasket || $hadNoBasketYet)) {
+            $row->total = min(self::MAX_TOTAL, max(0, (float) $input['total']));
         }
 
         $this->fillStep($row, $input);

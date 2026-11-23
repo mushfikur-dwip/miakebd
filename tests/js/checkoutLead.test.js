@@ -344,12 +344,17 @@ test('GuestGateComponent captures step 1 under the tab-scoped anonymous owner be
 
     assert.match(gate, /import checkoutLead from "\.\.\/\.\.\/\.\.\/\.\.\/services\/checkoutLead";/);
 
-    const guardMatch = gate.match(/if \(!phoneService\.isValid\(this\.form\.phone\)\) \{\s*return;\s*\}([\s\S]{0,900})/);
+    const guardMatch = gate.match(/if \(!phoneService\.isValid\(this\.form\.phone\)\) \{\s*return;\s*\}([\s\S]{0,1300})/);
     assert.ok(guardMatch, 'a phoneService.isValid guard exists');
     // Finding 1, fix round 2: no bare "anon" any more - every anonymous
     // capture is scoped to this tab via checkoutLead.anonOwner().
     assert.match(guardMatch[1], /checkoutLead\.capture\(\{[\s\S]*?step: 1[\s\S]*?owner: checkoutLead\.anonOwner\(\)/, 'step 1 has no session yet');
     assert.doesNotMatch(guardMatch[1], /owner: "anon"/);
+
+    // Final review, finding 8: a synchronous throw while building the step 1
+    // payload must never escape Vue's deep watcher.
+    assert.match(guardMatch[1], /try\s*\{\s*checkoutLead\.capture/, 'step 1 is wrapped in its own try/catch');
+    assert.match(guardMatch[1], /\}\s*catch\s*\(e\)\s*\{/, 'and the catch swallows a synchronous throw');
 
     const saved = gate.indexOf('frontendCart/billingAddress');
     const stepTwo = gate.indexOf('step: 2');
@@ -364,6 +369,12 @@ test('GuestGateComponent captures step 1 under the tab-scoped anonymous owner be
     // came through, never the literal string "undefined".
     assert.match(stepTwoBlock, /guestId \? String\(guestId\) : checkoutLead\.anonOwner\(\)/,
         'step 2 is bound to the guest session this form just started, falling back to the tab owner only if that session id is missing');
+    // Final review, finding 8: this call sits inside submit()'s own try, so
+    // a synchronous throw while building it must be caught here first,
+    // rather than being mistaken for the address save itself failing.
+    const guestIdToStepTwo = gate.slice(gate.indexOf('const guestId'), stepTwo);
+    assert.match(guestIdToStepTwo, /try\s*\{/, 'step 2 is wrapped in its own try block');
+    assert.match(stepTwoBlock, /\}\s*catch\s*\(e\)\s*\{/, 'and caught so a throw cannot block Continue');
 
     assert.match(gate, /\$t\('message\.checkout_details_saved'\)/);
 });
@@ -390,6 +401,15 @@ test('CheckoutComponent captures step 2 at the end of syncAddresses, name/phone 
     assert.match(method, /address: addressIsProfiles \? \(address\.address \|\| ''\) : ''/);
     // Finding 1, fix round 2: never the literal string "undefined".
     assert.match(method, /owner: profile\.id \? String\(profile\.id\) : checkoutLead\.anonOwner\(\)/);
+    // Final review, finding 1b: an empty basket here means this browser
+    // already ordered (success is what clears the cart) - capturing now
+    // would open a fresh, never-ordered-looking row right after a real
+    // purchase.
+    assert.match(method, /if \(cartItems\.length === 0\)/, 'an empty basket is never captured here');
+    // Final review, finding 8: wrapped in its own try/catch so a synchronous
+    // throw while building this payload can never escape syncAddresses().
+    assert.match(method, /try\s*\{\s*checkoutLead\.capture/, 'wrapped in its own try/catch');
+    assert.match(method, /\}\s*catch\s*\(e\)\s*\{/);
 });
 
 test('PaymentComponent captures step 3 in mounted, step 4 before frontendOrder/save, resets on success, binds every capture to the profile id (or the tab owner), and sends the address only when it is the profile\'s own', async () => {
@@ -419,17 +439,35 @@ test('PaymentComponent captures step 3 in mounted, step 4 before frontendOrder/s
     const stepThree = mounted.indexOf('step: 3');
     assert.ok(leavingGuard >= 0 && stepThree > leavingGuard, 'step 3 is captured after the leaving guard');
     assert.match(mounted.slice(stepThree), /owner: this\.leadOwner\(\)/);
+    // Final review, finding 1b: an empty cart here means the order already
+    // went through (success clears it) and this mount is a stray revisit.
+    assert.match(mounted, /if \(\(this\.products \|\| \[\]\)\.length > 0\)/, 'an empty cart is never captured here');
+    // Final review, finding 8: wrapped in its own try/catch so a synchronous
+    // throw while building this payload can never escape mounted().
+    assert.match(mounted.slice(0, stepThree), /try\s*\{/);
+    assert.match(mounted.slice(stepThree), /\}\s*catch\s*\(e\)\s*\{/);
 
     const confirmOrder = payment.slice(payment.indexOf('confirmOrder: function'));
     const stepFour = confirmOrder.indexOf('step: 4');
     const nowTrue = confirmOrder.indexOf('{ now: true', stepFour);
+    // The literal "this.submitting = true;" also appears earlier, in the
+    // belt-and-braces guard for a page already placed from - searched for
+    // from stepFour on, so this finds the real button lock below the capture.
+    const lock = confirmOrder.indexOf('this.submitting = true;', stepFour);
     const saveDispatch = confirmOrder.indexOf("dispatch('frontendOrder/save'");
     const placedHere = confirmOrder.indexOf('this.placedHere = true;');
     const resetCall = confirmOrder.indexOf('checkoutLead.reset()', placedHere);
 
     assert.ok(stepFour > 0 && nowTrue > stepFour, 'step 4 is sent with { now: true, ... }');
-    assert.match(confirmOrder.slice(stepFour, saveDispatch), /owner: this\.leadOwner\(\)/);
-    assert.ok(saveDispatch > nowTrue, 'captured immediately before frontendOrder/save');
+    assert.match(confirmOrder.slice(stepFour, lock), /owner: this\.leadOwner\(\)/);
+    // Final review, finding 8: moved ahead of the button lock, and wrapped in
+    // its own try/catch, so a synchronous throw while building this payload
+    // can never strand Confirm Order - the exact violation the lock's own
+    // comment warns against.
+    assert.ok(lock > 0 && stepFour < lock, 'step 4 is captured before the button lock, not after it');
+    assert.match(confirmOrder.slice(0, lock), /try\s*\{\s*checkoutLead\.capture/, 'wrapped in its own try/catch');
+    assert.match(confirmOrder.slice(stepFour, lock), /\}\s*catch\s*\(e\)\s*\{/);
+    assert.ok(saveDispatch > lock, 'the request still only leaves the button locked');
     assert.ok(placedHere > 0 && resetCall > placedHere, 'reset() runs right after placedHere is set');
 });
 

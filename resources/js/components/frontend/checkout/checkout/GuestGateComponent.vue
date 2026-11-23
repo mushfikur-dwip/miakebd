@@ -90,22 +90,29 @@ export default {
                     return;
                 }
 
-                checkoutLead.capture({
-                    step: 1,
-                    name: this.form.full_name,
-                    phone: this.form.phone,
-                    state: this.form.state,
-                    city: this.form.city,
-                    address: this.form.address,
-                    ...checkoutLead.fromCart(
-                        this.$store.getters["frontendCart/lists"] || [],
-                        this.$store.getters["frontendCart/total"]
-                    ),
-                    // No session yet - this browser is nobody's row until the
-                    // guest session below starts one. Per tab, not per
-                    // device: a shared computer's next anonymous shopper gets
-                    // their own id, never this one's.
-                }, { owner: checkoutLead.anonOwner() });
+                // Wrapped in its own try/catch so a synchronous throw while
+                // building this payload can never escape into Vue's watcher
+                // and break typing in the form.
+                try {
+                    checkoutLead.capture({
+                        step: 1,
+                        name: this.form.full_name,
+                        phone: this.form.phone,
+                        state: this.form.state,
+                        city: this.form.city,
+                        address: this.form.address,
+                        ...checkoutLead.fromCart(
+                            this.$store.getters["frontendCart/lists"] || [],
+                            this.$store.getters["frontendCart/total"]
+                        ),
+                        // No session yet - this browser is nobody's row until the
+                        // guest session below starts one. Per tab, not per
+                        // device: a shared computer's next anonymous shopper gets
+                        // their own id, never this one's.
+                    }, { owner: checkoutLead.anonOwner() });
+                } catch (e) {
+                    // ignore - a dropped lead is cheaper than a broken checkout
+                }
             },
         },
     },
@@ -174,25 +181,33 @@ export default {
 
                 // The address exists now - send this capture immediately
                 // rather than waiting out the debounce, in case the next tap
-                // takes the tab away from here (the payment page).
+                // takes the tab away from here (the payment page). Wrapped in
+                // its own try/catch, payload building included: this call
+                // sits inside submit()'s own try, and a synchronous throw
+                // here must not be mistaken for the address save failing and
+                // block Continue.
                 const guestId = (this.$store.getters.authInfo || {}).id;
-                checkoutLead.capture({
-                    step: 2,
-                    name: this.form.full_name,
-                    phone: this.form.phone,
-                    state: this.form.state,
-                    city: this.form.city,
-                    address: this.form.address,
-                    ...checkoutLead.fromCart(
-                        this.$store.getters["frontendCart/lists"] || [],
-                        this.$store.getters["frontendCart/total"]
-                    ),
-                    // The guest session above now owns a real user id - keep
-                    // this and the anonymous row above as two different
-                    // people, never the same row on a shared device. Falls
-                    // back to the same anonymous id above only if that
-                    // session somehow did not come through.
-                }, { now: true, owner: guestId ? String(guestId) : checkoutLead.anonOwner() });
+                try {
+                    checkoutLead.capture({
+                        step: 2,
+                        name: this.form.full_name,
+                        phone: this.form.phone,
+                        state: this.form.state,
+                        city: this.form.city,
+                        address: this.form.address,
+                        ...checkoutLead.fromCart(
+                            this.$store.getters["frontendCart/lists"] || [],
+                            this.$store.getters["frontendCart/total"]
+                        ),
+                        // The guest session above now owns a real user id - keep
+                        // this and the anonymous row above as two different
+                        // people, never the same row on a shared device. Falls
+                        // back to the same anonymous id above only if that
+                        // session somehow did not come through.
+                    }, { now: true, owner: guestId ? String(guestId) : checkoutLead.anonOwner() });
+                } catch (e) {
+                    // ignore - a dropped lead is cheaper than a broken checkout
+                }
 
                 // The checkout and basket events reported before this form
                 // knew nobody; now the server can fill them in with this

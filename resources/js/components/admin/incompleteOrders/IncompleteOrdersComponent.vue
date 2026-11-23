@@ -21,7 +21,7 @@
                 <div class="col-12 sm:col-6 md:col-4 xl:col-3">
                     <label for="incompleteOrdersSearch" class="db-field-title after:hidden">{{ $t("label.search") }}</label>
                     <input id="incompleteOrdersSearch" class="db-field-control" type="text" :value="search.search"
-                        @input="onSearchInput($event.target.value)" @keyup.enter="runSearch" />
+                        @input="onSearchInput($event.target.value)" />
                 </div>
             </form>
 
@@ -33,7 +33,7 @@
                                 <span class="font-semibold">{{ lead.name }}</span>
                                 <span class="db-table-badge bg-gray-100 text-gray-600" v-if="lead.is_guest === true">{{ $t('label.guest') }}</span>
                                 <span class="db-table-badge bg-gray-100 text-gray-600" v-else-if="lead.is_guest === false">{{ $t('label.customer') }}</span>
-                                <router-link v-if="lead.order" :to="{ name: 'admin.order.show', params: { id: lead.order.id } }"
+                                <router-link v-if="lead.order" :to="orderLink(lead.order)"
                                     class="db-table-badge bg-green-100 text-green-700">
                                     {{ $t('label.lead_tab_ordered') }} &middot; {{ lead.order.serial }}
                                 </router-link>
@@ -126,7 +126,7 @@ export default {
                 tab: "open",
                 search: "",
                 page: 1,
-                per_page: 10,
+                per_page: 20,
             },
             leads: [],
             pagination: {},
@@ -166,6 +166,13 @@ export default {
         basketLine(item) {
             const variation = item.variation ? ` (${item.variation})` : "";
             return `${item.name}${variation} × ${item.quantity}`;
+        },
+        // Same decision as SoldBeyondStockComponent's orderLink(): a matched
+        // POS till sale opens in the till's own order view, never the online one.
+        orderLink(order) {
+            return order.type === "pos"
+                ? { name: "admin.pos.orders.show", params: { id: order.id } }
+                : { name: "admin.order.show", params: { id: order.id } };
         },
         agoText(iso) {
             const ago = timeAgo(iso);

@@ -310,6 +310,18 @@ export default {
             const profile = this.profile || {};
 
             if (profile.phone) {
+                const cartItems = this.$store.getters['frontendCart/lists'] || [];
+
+                // An empty basket here means this browser's order already
+                // went through (only a placed order clears the cart) and
+                // this is a stray revisit - e.g. Back to checkout. Capturing
+                // now would open a brand new, never-ordered-looking row
+                // right after a real purchase - see the capture-after-order
+                // finding. Nothing worth saving for an empty basket anyway.
+                if (cartItems.length === 0) {
+                    return;
+                }
+
                 // AddressResource carries user_id - without this check, an
                 // address left behind by whoever used this browser before
                 // (it is only dropped above when its id is not in THIS
@@ -318,15 +330,21 @@ export default {
                 const address = shipping || {};
                 const addressIsProfiles = !!address.user_id && String(address.user_id) === String(profile.id);
 
-                checkoutLead.capture({
-                    step: 2,
-                    name: profile.name || '',
-                    phone: profile.phone,
-                    state: addressIsProfiles ? (address.state || '') : '',
-                    city: addressIsProfiles ? (address.city || '') : '',
-                    address: addressIsProfiles ? (address.address || '') : '',
-                    ...checkoutLead.fromCart(this.$store.getters['frontendCart/lists'] || [], this.total),
-                }, { owner: profile.id ? String(profile.id) : checkoutLead.anonOwner() });
+                // Wrapped in its own try/catch so a synchronous throw while
+                // building this payload can never escape syncAddresses().
+                try {
+                    checkoutLead.capture({
+                        step: 2,
+                        name: profile.name || '',
+                        phone: profile.phone,
+                        state: addressIsProfiles ? (address.state || '') : '',
+                        city: addressIsProfiles ? (address.city || '') : '',
+                        address: addressIsProfiles ? (address.address || '') : '',
+                        ...checkoutLead.fromCart(cartItems, this.total),
+                    }, { owner: profile.id ? String(profile.id) : checkoutLead.anonOwner() });
+                } catch (e) {
+                    // ignore - a dropped lead is cheaper than a broken checkout
+                }
             }
         },
         changeOrderType: function (e) {

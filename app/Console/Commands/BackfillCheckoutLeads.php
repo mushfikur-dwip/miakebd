@@ -34,7 +34,9 @@ class BackfillCheckoutLeads extends Command
         try {
             $added = $this->backfill($days);
         } catch (\Throwable $exception) {
-            Log::error('checkout-leads:backfill failed: ' . $exception->getMessage());
+            // Class only, never getMessage(): a DB exception's message can
+            // carry a bound value (a phone number) straight into the log.
+            Log::error('checkout-leads:backfill failed (' . $exception::class . ')');
         }
 
         $this->info('Added ' . $added . ' backfilled checkout-lead rows.');

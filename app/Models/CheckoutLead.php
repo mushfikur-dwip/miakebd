@@ -199,20 +199,8 @@ class CheckoutLead extends Model
         /** @var Carbon $earliestCreatedAt the oldest created_at among this batch's leads */
         $earliestCreatedAt = $leads->pluck('created_at')->sort()->first();
 
-        // Joined as a derived table of just (id, phone), not the users table
-        // itself: users also has a `status` column, and Order::purchase()
-        // reads an unqualified `status` - a plain join would make that
-        // ambiguous to the query engine.
-        $matchingUsers = User::query()
-            ->select(['id', 'phone'])
-            ->whereIn('phone', $forms)
-            ->where(fn ($query) => $query->whereIn('country_code', self::COUNTRY_CODES)->orWhereNull('country_code'));
-
-        $purchases = Order::query()->purchase()
-            ->joinSub($matchingUsers, 'matched_users', 'matched_users.id', '=', 'orders.user_id')
+        $purchases = self::purchasesOnForms($forms)
             ->where('orders.created_at', '>=', $earliestCreatedAt)
-            ->orderBy('orders.created_at')
-            ->orderBy('orders.id')
             ->get(['orders.id as order_id', 'orders.created_at as order_created_at', 'matched_users.phone as user_phone']);
 
         $stamped = 0;
@@ -241,25 +229,42 @@ class CheckoutLead extends Model
     /**
      * The earliest qualifying purchase (Order::purchase()) on this local
      * number at or after $since - the same "on the number" rule stampChunk()
-     * uses (every legacy phone shape, country_code in COUNTRY_CODES or null),
-     * but for one number and one caller-given cutoff rather than a lead's own
-     * created_at. Used by the backfill command to decide whether a guest who
-     * never opened a CheckoutLead row already bought something after they
-     * were seen, so it is not duplicated there.
+     * uses, but for one number and one caller-given cutoff rather than a
+     * lead's own created_at. Used by the backfill command to decide whether a
+     * guest who never opened a CheckoutLead row already bought something
+     * after they were seen, so it is not duplicated there.
      */
     public static function earliestPurchaseSince(string $localPhone, Carbon $since): ?Order
     {
+        return self::purchasesOnForms(self::phoneForms($localPhone))
+            ->where('orders.created_at', '>=', $since)
+            ->select('orders.*')
+            ->first();
+    }
+
+    /**
+     * Order::purchase() rows belonging to any user on one of these phone
+     * forms, oldest first - the "on the number" matching query shared by
+     * refreshOrdered() (many leads/forms, one batch) and
+     * earliestPurchaseSince() (one number, one cutoff). Callers add their own
+     * date filter, column selection and limit/first.
+     *
+     * @param string[] $forms
+     */
+    private static function purchasesOnForms(array $forms)
+    {
+        // Joined as a derived table of just (id, phone), not the users table
+        // itself: users also has a `status` column, and Order::purchase()
+        // reads an unqualified `status` - a plain join would make that
+        // ambiguous to the query engine.
         $matchingUsers = User::query()
             ->select(['id', 'phone'])
-            ->whereIn('phone', self::phoneForms($localPhone))
+            ->whereIn('phone', $forms)
             ->where(fn ($query) => $query->whereIn('country_code', self::COUNTRY_CODES)->orWhereNull('country_code'));
 
         return Order::query()->purchase()
             ->joinSub($matchingUsers, 'matched_users', 'matched_users.id', '=', 'orders.user_id')
-            ->where('orders.created_at', '>=', $since)
             ->orderBy('orders.created_at')
-            ->orderBy('orders.id')
-            ->select('orders.*')
-            ->first();
+            ->orderBy('orders.id');
     }
 }

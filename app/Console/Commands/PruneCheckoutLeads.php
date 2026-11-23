@@ -28,7 +28,9 @@ class PruneCheckoutLeads extends Command
         try {
             $deleted = $this->prune($chunk);
         } catch (\Throwable $exception) {
-            Log::error('checkout-leads:prune failed: ' . $exception->getMessage());
+            // Class only, never getMessage(): a DB exception's message can
+            // carry a bound value (a phone number) straight into the log.
+            Log::error('checkout-leads:prune failed (' . $exception::class . ')');
         }
 
         $this->info('Deleted ' . $deleted . ' checkout-lead rows older than ' . self::RETENTION_DAYS . ' days.');

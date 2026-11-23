@@ -13,7 +13,9 @@ use App\Models\Order;
 use App\Models\User;
 use Dipokhalder\Settings\Facades\Settings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -195,5 +197,93 @@ class CheckoutLeadTelegramTest extends TestCase
 
         Http::assertNothingSent();
         $this->assertNotNull($lead->refresh()->notified_at);
+    }
+
+    /**
+     * Fix round 1 (security ruling, finding 3a): a basket-less lead is just
+     * someone who typed a number and left - never worth a call, and the
+     * easiest way to flood the chat by hitting the capture endpoint
+     * repeatedly. Left alone entirely: no message, notified_at stays null so
+     * it is reconsidered if a basket ever appears.
+     */
+    public function test_an_empty_basket_lead_gets_no_alert_and_keeps_notified_at_null(): void
+    {
+        Http::fake(['api.telegram.org/*' => Http::response(['ok' => true], 200)]);
+        $this->telegram();
+
+        $lead = $this->lead(['items' => []]);
+
+        $this->artisan('checkout-leads:notify')->assertSuccessful();
+
+        $this->assertSame([], $this->sent());
+        $this->assertNull($lead->refresh()->notified_at);
+    }
+
+    /** Fix round 1 (security ruling, finding 3b): visitor-typed name text is capped before it reaches Telegram. */
+    public function test_a_long_name_is_cut_in_the_message(): void
+    {
+        Http::fake(['api.telegram.org/*' => Http::response(['ok' => true], 200)]);
+        $this->telegram();
+
+        $this->lead(['name' => str_repeat('A', 61)]);
+
+        $this->artisan('checkout-leads:notify')->assertSuccessful();
+
+        $text = $this->sent()[0];
+        $this->assertStringContainsString('Name: ' . str_repeat('A', 60), $text);
+        $this->assertStringNotContainsString(str_repeat('A', 61), $text);
+    }
+
+    /**
+     * Fix round 1 (security ruling, finding 3c): once the hourly send budget
+     * is spent, a run sends nothing more, still stamps every lead it looked
+     * at, and logs the budget being spent exactly once for the hour.
+     */
+    public function test_the_hourly_budget_holds_back_sends_once_spent(): void
+    {
+        Http::fake(['api.telegram.org/*' => Http::response(['ok' => true], 200)]);
+        $this->telegram();
+        Log::spy();
+
+        Cache::put('checkout-leads:alerts:' . now()->format('YmdH'), 30, now()->addHours(2));
+
+        $leadA = $this->lead(['phone' => '1711111111']);
+        $leadB = $this->lead(['phone' => '1722222222']);
+
+        $this->artisan('checkout-leads:notify')->assertSuccessful();
+
+        $this->assertSame([], $this->sent());
+        $this->assertNotNull($leadA->refresh()->notified_at);
+        $this->assertNotNull($leadB->refresh()->notified_at);
+
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn ($message) => str_contains($message, 'budget'))
+            ->once();
+    }
+
+    /**
+     * Fix round 1 (security ruling, finding 4): cron and ScheduleFallback can
+     * both try to run this at once. A run that cannot take the lock does
+     * nothing at all - no send, no stamp - leaving the real run's lead
+     * untouched.
+     */
+    public function test_a_concurrent_run_is_skipped_via_the_lock(): void
+    {
+        Http::fake(['api.telegram.org/*' => Http::response(['ok' => true], 200)]);
+        $this->telegram();
+
+        $lead = $this->lead();
+
+        $lock = Cache::lock('checkout-leads:notify', 120);
+        $lock->get();
+
+        try {
+            $this->artisan('checkout-leads:notify')->assertSuccessful();
+
+            $this->assertSame([], $this->sent());
+            $this->assertNull($lead->refresh()->notified_at);
+        } finally {
+            $lock->release();
+        }
     }
 }

@@ -219,6 +219,38 @@ class CheckoutLeadTelegramTest extends TestCase
         $this->assertNull($lead->refresh()->notified_at);
     }
 
+    /**
+     * Fix round 2 (security re-review, finding 1): the basket filter must be
+     * a SQL `whereJsonLength` clause, not a PHP filter applied after a
+     * limited fetch - otherwise a flood of cheap, basket-less rows (30/hour
+     * per IP via the capture endpoint) could occupy every slot of that fetch
+     * and starve a real lead out of ever being reached, however many runs go
+     * by while the flood keeps refreshing itself with newer empty rows.
+     */
+    public function test_a_real_lead_is_not_starved_by_a_flood_of_basket_less_leads(): void
+    {
+        Http::fake(['api.telegram.org/*' => Http::response(['ok' => true], 200)]);
+        $this->telegram();
+
+        // 150 basket-less rows, all idle longer (and so sorted ahead of) the
+        // one real lead - more than the old PHP-side fetch-then-filter limit
+        // of 100, so this only passes once the basket check lives in SQL.
+        for ($i = 0; $i < 150; $i++) {
+            $this->lead([
+                'phone'        => '17' . sprintf('%08d', $i),
+                'items'        => [],
+                'last_seen_at' => now()->subMinutes(40 + $i),
+            ]);
+        }
+
+        $realLead = $this->lead(['phone' => '1799999999', 'last_seen_at' => now()->subMinutes(31)]);
+
+        $this->artisan('checkout-leads:notify')->assertSuccessful();
+
+        $this->assertCount(1, $this->sent());
+        $this->assertNotNull($realLead->refresh()->notified_at);
+    }
+
     /** Fix round 1 (security ruling, finding 3b): visitor-typed name text is capped before it reaches Telegram. */
     public function test_a_long_name_is_cut_in_the_message(): void
     {
@@ -235,11 +267,16 @@ class CheckoutLeadTelegramTest extends TestCase
     }
 
     /**
-     * Fix round 1 (security ruling, finding 3c): once the hourly send budget
-     * is spent, a run sends nothing more, still stamps every lead it looked
-     * at, and logs the budget being spent exactly once for the hour.
+     * Fix round 2 (security re-review, finding 2; supersedes round 1's
+     * stamp-when-over-budget behaviour): once the hourly send budget is
+     * spent, a run sends nothing more AND leaves the held-back leads
+     * completely unclaimed (notified_at stays null) - stamping them without
+     * sending would lose the alert for good, since the window it qualifies
+     * under only shrinks from here. It still logs the budget being spent
+     * exactly once for the hour. A later run under a fresh hour key sends
+     * them normally, still capped at 30 for that hour.
      */
-    public function test_the_hourly_budget_holds_back_sends_once_spent(): void
+    public function test_the_hourly_budget_holds_back_sends_without_losing_the_leads(): void
     {
         Http::fake(['api.telegram.org/*' => Http::response(['ok' => true], 200)]);
         $this->telegram();
@@ -253,12 +290,53 @@ class CheckoutLeadTelegramTest extends TestCase
         $this->artisan('checkout-leads:notify')->assertSuccessful();
 
         $this->assertSame([], $this->sent());
-        $this->assertNotNull($leadA->refresh()->notified_at);
-        $this->assertNotNull($leadB->refresh()->notified_at);
+        $this->assertNull($leadA->refresh()->notified_at);
+        $this->assertNull($leadB->refresh()->notified_at);
 
         Log::shouldHaveReceived('warning')
             ->withArgs(fn ($message) => str_contains($message, 'budget'))
             ->once();
+
+        // A later hour has a fresh budget key, so the same leads - still
+        // within the idle window relative to the new "now" - are sent.
+        $this->travel(1)->hours();
+        $this->artisan('checkout-leads:notify')->assertSuccessful();
+
+        $this->assertCount(2, $this->sent());
+        $this->assertNotNull($leadA->refresh()->notified_at);
+        $this->assertNotNull($leadB->refresh()->notified_at);
+    }
+
+    /**
+     * Fix round 2 (security re-review, finding 3): the 120-second lock can
+     * still be outlasted by twenty slow sends, so the real protection against
+     * a double send is the atomic claim notify() takes immediately before
+     * sending - the same `whereNull('notified_at')->update(...)` used here
+     * directly. Once a lead is claimed, a second attempt on it (whether from
+     * a slow, still-running process or a fresh one) affects zero rows and
+     * must not result in a second message.
+     */
+    public function test_a_lead_is_claimed_atomically_so_it_is_never_sent_twice(): void
+    {
+        Http::fake(['api.telegram.org/*' => Http::response(['ok' => true], 200)]);
+        $this->telegram();
+
+        $lead = $this->lead();
+
+        $this->artisan('checkout-leads:notify')->assertSuccessful();
+        $this->assertCount(1, $this->sent());
+        $this->assertNotNull($lead->refresh()->notified_at);
+
+        // The exact claim step notify() takes, repeated directly: a second
+        // attempt on an already-claimed lead affects 0 rows.
+        $secondClaim = CheckoutLead::query()->whereKey($lead->id)->whereNull('notified_at')->update(['notified_at' => now()]);
+        $this->assertSame(0, $secondClaim);
+
+        // And a whole second run - the realistic case, e.g. a slow run whose
+        // lock expired while a fresh one already handled this lead - sends
+        // nothing more for it either.
+        $this->artisan('checkout-leads:notify')->assertSuccessful();
+        $this->assertCount(1, $this->sent(), 'still only the one message ever sent for this lead');
     }
 
     /**

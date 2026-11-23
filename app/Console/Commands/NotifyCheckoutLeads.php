@@ -20,21 +20,24 @@ use Illuminate\Support\Facades\Log;
  * replay must never flood the chat), never notified before, and carrying a
  * basket - someone who only typed a number and left is not worth a call, and
  * is the easiest way to flood the chat by repeatedly hitting the capture
- * endpoint. At most 20 leads are sent per run, oldest idle first, out of up
- * to 100 fetched (so a run with many basket-less leads among the oldest
- * still reaches 20 real ones).
+ * endpoint. The basket check is a SQL `whereJsonLength` filter, not a PHP one
+ * after the fetch: a flood of basket-less rows (cheap to create, 30/hour/IP)
+ * must never crowd a real lead out of the `limit(20)` fetch itself. At most
+ * 20 leads are sent per run, oldest idle first.
  *
- * `notified_at` is stamped on every eligible lead this run looked at,
- * whether the message actually went out, Telegram is switched off, the
- * hourly send budget is spent, or the HTTP call itself failed or threw - one
- * try per lead, on purpose: Telegram being down or off for a while must
- * never queue up a flood of alerts once it is back. A basket-less lead is
- * left alone entirely (not stamped), so it is picked up again if a basket
- * appears before it ages out of the window.
+ * `notified_at` is stamped by claiming a lead atomically right before
+ * sending it - see notify() - never in a blanket "stamp whatever this run
+ * looked at" step. A lead the hourly send budget holds back is therefore
+ * left completely unclaimed, so a later hour (or the next run, once the
+ * budget resets) still sends it instead of silently losing it. A failed or
+ * thrown send still leaves the lead claimed (one try per lead), since the
+ * claim happens before the send is attempted.
  *
  * Cron and ScheduleFallback can both try to run this at once; a cache lock
- * means only one of them actually sends anything for a given five-minute
- * window (mirrors ScheduleFallback::sendMetaEvents()).
+ * means only one of them normally runs at a time (mirrors
+ * ScheduleFallback::sendMetaEvents()), but the lock's 120-second expiry can
+ * still be outlasted by twenty slow sends, so the atomic claim in notify()
+ * is what actually prevents a lead being sent twice, not the lock alone.
  */
 class NotifyCheckoutLeads extends Command
 {
@@ -44,11 +47,8 @@ class NotifyCheckoutLeads extends Command
 
     private const LOCK_KEY = 'checkout-leads:notify';
 
-    /** Leads actually sent per run, oldest idle first. */
+    /** Leads fetched (and, budget allowing, sent) per run, oldest idle first. */
     private const PER_RUN = 20;
-
-    /** Candidates looked at per run before the basket filter, so plenty of basket-less leads don't starve PER_RUN. */
-    private const FETCH_LIMIT = 100;
 
     private const IDLE_MIN_MINUTES = 30;
     private const IDLE_MAX_HOURS = 6;
@@ -84,10 +84,20 @@ class NotifyCheckoutLeads extends Command
             $leads = $this->eligibleLeads();
 
             foreach ($leads as $lead) {
+                if (!$this->budgetAvailable()) {
+                    // Stop here, not just skip this one: every lead from
+                    // here on is left completely unclaimed, so a later hour
+                    // (or the next run once the budget resets) still sends
+                    // them instead of them being silently stamped and lost.
+                    $this->warnBudgetExhaustedOnce();
+
+                    break;
+                }
+
                 $this->notify($telegram, $lead);
             }
 
-            $this->info('Sent or stamped ' . $leads->count() . ' idle checkout leads.');
+            $this->info('Looked at ' . $leads->count() . ' idle checkout leads.');
         } catch (\Throwable $exception) {
             // Class only, never getMessage(): a thrown HTTP exception's
             // message carries the request URL, which carries the bot token.
@@ -99,32 +109,41 @@ class NotifyCheckoutLeads extends Command
         return self::SUCCESS;
     }
 
-    /** Oldest-idle-first candidates, basket-less ones dropped, capped at PER_RUN. */
+    /** Oldest-idle-first, basket-less rows excluded in SQL (not after a limited fetch), capped at PER_RUN. */
     private function eligibleLeads(): Collection
     {
-        $candidates = CheckoutLead::query()
+        return CheckoutLead::query()
             ->open()
             ->where('status', CheckoutLead::STATUS_NEW)
             ->whereNull('notified_at')
             ->whereBetween('last_seen_at', [now()->subHours(self::IDLE_MAX_HOURS), now()->subMinutes(self::IDLE_MIN_MINUTES)])
+            // json_length()/json_array_length(): a flood of basket-less rows
+            // must never be able to crowd a real lead out of this fetch -
+            // see the class docblock. A null items column drops out too.
+            ->whereJsonLength('items', '>', 0)
             ->orderBy('last_seen_at')
-            ->limit(self::FETCH_LIMIT)
+            ->limit(self::PER_RUN)
             ->get();
-
-        return $candidates->filter(fn (CheckoutLead $lead) => filled($lead->items))
-            ->take(self::PER_RUN)
-            ->values();
     }
 
-    /** One lead: send (if Telegram is on and the hourly budget allows it), then stamp notified_at regardless of the outcome. */
+    /**
+     * One lead: claimed atomically first (the UPDATE is the stamp), then -
+     * only if this call actually won the claim - charged against the hourly
+     * budget and sent. A lead already claimed by another run (the lock
+     * expired mid-run, or this is the fallback racing the real cron) is left
+     * exactly as that other run leaves it; this call does nothing further.
+     */
     private function notify(TelegramNotifier $telegram, CheckoutLead $lead): void
     {
-        if (!$this->consumeBudget()) {
-            $this->warnBudgetExhaustedOnce();
-            $lead->forceFill(['notified_at' => now()])->save();
+        $claimed = CheckoutLead::query()->whereKey($lead->id)->whereNull('notified_at')->update(['notified_at' => now()]);
 
+        if ($claimed !== 1) {
             return;
         }
+
+        // Charged only now that a send is actually being attempted - a lead
+        // someone else already claimed must not eat into the hour's budget.
+        $this->chargeBudget();
 
         try {
             $telegram->send($this->message($lead), 'incomplete order');
@@ -132,25 +151,31 @@ class NotifyCheckoutLeads extends Command
             // Class only, never getMessage(): a connection exception's
             // message carries the request URL, which carries the bot token.
             Log::warning('checkout-leads:notify: Telegram send failed for lead ' . $lead->id . ' (' . $exception::class . ')');
-        } finally {
-            $lead->forceFill(['notified_at' => now()])->save();
         }
     }
 
-    /**
-     * True while this clock hour has sends left. get()-then-put() rather
-     * than Cache::increment(): the database and file stores no-op an
-     * increment on a key that was never put with a numeric value the same
-     * way, and this only needs a soft cap, not a perfectly race-free one.
-     */
-    private function consumeBudget(): bool
+    /** Whether this clock hour still has sends left - checked before every claim, never after. */
+    private function budgetAvailable(): bool
     {
-        $key   = 'checkout-leads:alerts:' . now()->format('YmdH');
-        $count = (int) Cache::get($key, 0) + 1;
+        return (int) Cache::get($this->budgetKey(), 0) < self::HOURLY_BUDGET;
+    }
 
-        Cache::put($key, $count, now()->addHours(self::BUDGET_TTL_HOURS));
+    /**
+     * Records one more send against this hour. get()-then-put() rather than
+     * Cache::increment(): the database and file stores no-op an increment on
+     * a key that was never put with a numeric value the same way, and this
+     * only needs a soft cap, not a perfectly race-free one.
+     */
+    private function chargeBudget(): void
+    {
+        $key = $this->budgetKey();
 
-        return $count <= self::HOURLY_BUDGET;
+        Cache::put($key, (int) Cache::get($key, 0) + 1, now()->addHours(self::BUDGET_TTL_HOURS));
+    }
+
+    private function budgetKey(): string
+    {
+        return 'checkout-leads:alerts:' . now()->format('YmdH');
     }
 
     /** One warning per hour, however many leads are held back by the budget. */

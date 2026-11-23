@@ -1,3 +1,5 @@
+# DO NOT DEPLOY: replaced by suglow-INCOMPLETE-ORDERS-2026-11-23.zip, which contains all of CHECKOUT-PIXEL. Deploy that zip instead; deploying this one after it would remove Incomplete Orders.
+
 # Deploy the Suglow checkout and Pixel fixes
 
 This update is for the existing Suglow Laravel installation. It includes the built storefront, the order notification changes, and two migrations. Its PHP and frontend dependency manifests match the Jewellery release.
@@ -8,21 +10,7 @@ Take a current hosting backup of the application files and database. Upload `sug
 
 Paste this block into the hosting terminal.
 
-```bash
-(
-  set -e
-  cd "$HOME"
-  release=suglow-CHECKOUT-PIXEL-2026-11-23.zip
-  sha256sum -c "$release.sha256"
-  unzip -tq "$release"
-  cd "$HOME/domains/suglow.com/public_html"
-  test -f .env && test -f artisan && test -f vendor/autoload.php && test -f storage/installed || { echo "Existing Suglow installation not found"; exit 1; }
-  composer check-platform-reqs --no-dev
-  php artisan down --retry=60
-  unzip -oq "$HOME/$release" -x public/llms.txt
-  bash scripts/deploy-update.sh
-)
-```
+(commands removed: this zip is retired, see the header)
 
 The extraction preserves the live generated `public/llms.txt`. The update script refreshes Composer's autoloader, clears Laravel caches, runs pending migrations, rebuilds the route and view caches, and brings the shop online.
 
@@ -30,11 +18,7 @@ The extraction preserves the live generated `public/llms.txt`. The update script
 
 In the hosting terminal, run the following commands. Both migration names should be marked as run. The last command checks that the homepage serves the expected frontend build.
 
-```bash
-cd "$HOME/domains/suglow.com/public_html"
-php artisan migrate:status | grep -E 'create_placed_order_notifications_table|hold_unconfirmed_ad_purchases'
-curl -fsSL https://suglow.com/ | grep -Fq 'app-DFbXdF9S.js' && echo 'Updated storefront is live'
-```
+(commands removed: this zip is retired, see the header)
 
 ## If a step fails
 

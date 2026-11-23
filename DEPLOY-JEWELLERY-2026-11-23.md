@@ -1,3 +1,5 @@
+# DO NOT DEPLOY: already live (checked 2026-11-23: /product-category/jewellery sells 40 items). Later zips (CHECKOUT-PIXEL, INCOMPLETE-ORDERS) contain it; deploying this one again would revert them.
+
 # Deploy: new Jewellery category under Fashion + 40 products moved into it (2026-11-23)
 
 Zip: `suglow-JEWELLERY-2026-11-23.zip`, built on `suglow-CAPI-QUALITY-2026-11-21.zip`

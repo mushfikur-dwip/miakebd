@@ -213,6 +213,53 @@ test('a note saves on blur only when it changed', async () => {
     assert.equal(patchCall.body.note, 'second');
 });
 
+// Fix round 1: a status save and a note save can be in flight together (status
+// picked, then the note blurred before that PATCH returns, or the reverse).
+// Each response only carries what *that* request changed as far as the server
+// is concerned - whichever lands second must not use its stale copy of the
+// other field to stomp on what the first one just saved.
+test('a note save in flight with a status save only ever applies its own field', async () => {
+    const patchResolvers = [];
+    const calls = [];
+    const axios = {
+        get(url, config) {
+            calls.push({ method: 'GET', url, config });
+            return Promise.resolve({ data: { data: [{ id: 5, name: 'Rima', status: 1, note: 'first', step: 1, items: [], total: 0 }], meta: {}, links: {} } });
+        },
+        patch(url, body) {
+            calls.push({ method: 'PATCH', url, body });
+            return new Promise((resolve) => patchResolvers.push(resolve));
+        },
+    };
+    const Component = await loadScript(COMPONENT, axios);
+    const ctx = instance(Component);
+
+    ctx.load();
+    await flush();
+    const lead = ctx.leads[0];
+
+    lead.status = 3;
+    ctx.saveStatus(lead); // PATCH #1 (status), left in flight
+    lead.note = 'typed while the status save is in flight';
+    ctx.saveNote(lead); // PATCH #2 (note), started before #1 returns
+
+    // The note's PATCH lands first. Its response's status is whatever the
+    // server had before the status PATCH's write landed - applying it must
+    // not revert the card's status.
+    patchResolvers[1]({ data: { data: { id: 5, status: 1, note: 'typed while the status save is in flight', handled_by_name: 'Staff' } } });
+    await flush();
+    assert.equal(lead.status, 3, 'the note save must not touch status');
+    assert.equal(lead.note, 'typed while the status save is in flight');
+
+    // The status PATCH lands after. Its response's note is whatever the
+    // server had before the note PATCH's write landed - applying it must not
+    // revert the card's note.
+    patchResolvers[0]({ data: { data: { id: 5, status: 3, note: 'first', handled_by_name: 'Staff' } } });
+    await flush();
+    assert.equal(lead.status, 3);
+    assert.equal(lead.note, 'typed while the status save is in flight', 'the status save must not touch note');
+});
+
 test('the four tabs are open, ordered, closed and all', async () => {
     const axios = fakeAxios();
     const Component = await loadScript(COMPONENT, axios);

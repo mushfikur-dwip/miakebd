@@ -226,12 +226,14 @@ export default {
             axios
                 .patch("admin/incomplete-orders/" + lead.id, { status: lead.status })
                 .then((res) => {
-                    // This request never carried a note, so the response's note is
-                    // whatever was last saved - never applied here, or a note the
-                    // staff is mid-typing (not yet blurred) would be wiped out.
-                    const data = { ...res.data.data };
-                    delete data.note;
-                    Object.assign(lead, data);
+                    // Merge only what this request changed. The two saves can be in
+                    // flight together (status picked, then the note blurred before
+                    // the status PATCH returns, or the other way round) - merging
+                    // the whole response here would let a stale status or note from
+                    // one request silently overwrite what the other just saved.
+                    const data = res.data.data || {};
+                    lead.status = data.status;
+                    lead.handled_by_name = data.handled_by_name;
                     this.saved();
                 })
                 .catch((err) => {
@@ -245,7 +247,10 @@ export default {
             axios
                 .patch("admin/incomplete-orders/" + lead.id, { note: lead.note })
                 .then((res) => {
-                    Object.assign(lead, res.data.data);
+                    // Mirrors saveStatus: merge only the note and who handled it.
+                    const data = res.data.data || {};
+                    lead.note = data.note;
+                    lead.handled_by_name = data.handled_by_name;
                     lead._noteOriginal = lead.note;
                     this.saved();
                 })

@@ -80,6 +80,10 @@ class ScheduleFallback
             // Till receipt links past their three days. They already refuse
             // to open; this erases them. One indexed UPDATE.
             'receipt-links' => [3600, fn () => PosReceipt::destroyExpired()],
+            // "Incomplete order" Telegram alert for a checkout saved mid-way.
+            'checkout-lead-alerts' => [300, fn () => Artisan::call('checkout-leads:notify')],
+            // Clears out checkout_leads rows not seen in 90 days.
+            'checkout-lead-prune' => [86400, fn () => Artisan::call('checkout-leads:prune')],
             // Last on purpose: the MySQL cache table growing for ever matters,
             // but never before an ad event, the feed or a review reminder.
             'cache-prune' => [86400, fn () => CachePrune::expired()],

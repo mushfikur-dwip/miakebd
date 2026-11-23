@@ -496,7 +496,8 @@
         "blog_posts": "Blog Posts",
         "blog_categories": "Blog Categories",
         "blog_tags": "Concerns & Tags",
-        "campaigns": "Campaigns"
+        "campaigns": "Campaigns",
+        "incomplete_orders": "Incomplete Orders"
     },
     "label": {
         "what_happens_next": "What happens next",
@@ -1397,7 +1398,23 @@
         "rate_your_products": "Rate your products",
         "you_can_use": "You can use",
         "manage_photos": "Add or remove photos",
-        "review_link_hint": "the review link, works once the order is delivered"
+        "review_link_hint": "the review link, works once the order is delivered",
+        "lead_tab_open": "To call",
+        "lead_tab_ordered": "Ordered",
+        "lead_tab_closed": "Not interested",
+        "lead_tab_all": "All",
+        "lead_step_1": "Typing details",
+        "lead_step_2": "Pressed Continue",
+        "lead_step_3": "On payment page",
+        "lead_step_4": "Pressed Confirm Order",
+        "lead_status_1": "New",
+        "lead_status_2": "No answer",
+        "lead_status_3": "Call back",
+        "lead_status_4": "Not interested",
+        "lead_saved": "Saved",
+        "basket": "Basket",
+        "no_items": "No basket saved",
+        "whatsapp": "WhatsApp"
     },
     "button": {
         "view_all_categories": "View all categories",
@@ -1682,6 +1699,7 @@
         "guest_checkout_intro": "Order in under a minute. Just your name and a mobile number, no password to remember.",
         "guest_phone_hint": "We use this to confirm your delivery and send order updates.",
         "guest_can_create_account_later": "You can create your account in one click on the next step.",
+        "checkout_details_saved": "We keep these details so we can help if your order doesn't go through.",
         "sign_in_for_faster_checkout": "Sign in to use your saved details.",
         "perk_saved_addresses": "Your saved delivery addresses",
         "perk_order_history": "Every past order in one place",

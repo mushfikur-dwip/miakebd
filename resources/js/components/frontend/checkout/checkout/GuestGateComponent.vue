@@ -24,6 +24,8 @@
         <form class="co-card-body block w-full" @submit.prevent="submit" novalidate>
             <DeliveryAddressFields :form="form" :errors="errors" :phoneHint="true" />
 
+            <p class="guest-save-note">{{ $t('message.checkout_details_saved') }}</p>
+
             <p class="guest-tip">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -52,6 +54,7 @@
 
 <script>
 import alertService from "../../../../services/alertService";
+import checkoutLead from "../../../../services/checkoutLead";
 import deliveryFormService from "../../../../services/deliveryFormService";
 import phoneService from "../../../../services/phoneService";
 import pixelService from "../../../../services/pixelService";
@@ -75,6 +78,43 @@ export default {
     },
     mounted() {
         this.areas = this.loadAreas();
+    },
+    watch: {
+        // Captured as the shopper types, not on submit: most people who start
+        // this form never press the button, and they are exactly who staff
+        // need to be able to call back.
+        form: {
+            deep: true,
+            handler: function () {
+                if (!phoneService.isValid(this.form.phone)) {
+                    return;
+                }
+
+                // Wrapped in its own try/catch so a synchronous throw while
+                // building this payload can never escape into Vue's watcher
+                // and break typing in the form.
+                try {
+                    checkoutLead.capture({
+                        step: 1,
+                        name: this.form.full_name,
+                        phone: this.form.phone,
+                        state: this.form.state,
+                        city: this.form.city,
+                        address: this.form.address,
+                        ...checkoutLead.fromCart(
+                            this.$store.getters["frontendCart/lists"] || [],
+                            this.$store.getters["frontendCart/total"]
+                        ),
+                        // No session yet - this browser is nobody's row until the
+                        // guest session below starts one. Per tab, not per
+                        // device: a shared computer's next anonymous shopper gets
+                        // their own id, never this one's.
+                    }, { owner: checkoutLead.anonOwner() });
+                } catch (e) {
+                    // ignore - a dropped lead is cheaper than a broken checkout
+                }
+            },
+        },
     },
     methods: {
         loadAreas: function () {
@@ -139,6 +179,36 @@ export default {
                 await this.$store.dispatch("frontendCart/shippingAddress", address);
                 await this.$store.dispatch("frontendCart/billingAddress", address);
 
+                // The address exists now - send this capture immediately
+                // rather than waiting out the debounce, in case the next tap
+                // takes the tab away from here (the payment page). Wrapped in
+                // its own try/catch, payload building included: this call
+                // sits inside submit()'s own try, and a synchronous throw
+                // here must not be mistaken for the address save failing and
+                // block Continue.
+                const guestId = (this.$store.getters.authInfo || {}).id;
+                try {
+                    checkoutLead.capture({
+                        step: 2,
+                        name: this.form.full_name,
+                        phone: this.form.phone,
+                        state: this.form.state,
+                        city: this.form.city,
+                        address: this.form.address,
+                        ...checkoutLead.fromCart(
+                            this.$store.getters["frontendCart/lists"] || [],
+                            this.$store.getters["frontendCart/total"]
+                        ),
+                        // The guest session above now owns a real user id - keep
+                        // this and the anonymous row above as two different
+                        // people, never the same row on a shared device. Falls
+                        // back to the same anonymous id above only if that
+                        // session somehow did not come through.
+                    }, { now: true, owner: guestId ? String(guestId) : checkoutLead.anonOwner() });
+                } catch (e) {
+                    // ignore - a dropped lead is cheaper than a broken checkout
+                }
+
                 // The checkout and basket events reported before this form
                 // knew nobody; now the server can fill them in with this
                 // customer, district included (App\Support\AnonymousEventHold).
@@ -176,6 +246,15 @@ export default {
 <style scoped>
 /* Card chrome comes from the shared .co-card set so this reads as the same
    card as delivery, address and summary. Only the form is styled here. */
+
+/* Plain text, no icon or background - subtler than .guest-tip below, so the
+   page does not read as two stacked callouts. */
+.guest-save-note {
+    margin: 10px 0 0;
+    font-size: 12.5px;
+    color: rgb(var(--muted));
+}
+
 .guest-tip {
     display: flex;
     gap: 8px;

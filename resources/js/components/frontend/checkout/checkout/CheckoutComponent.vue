@@ -145,6 +145,7 @@ import ExtraComponent from "../ExtraComponent.vue";
 import router from "../../../../router";
 import alertService from "../../../../services/alertService";
 import appService from "../../../../services/appService";
+import checkoutLead from "../../../../services/checkoutLead";
 import statusEnum from "../../../../enums/modules/statusEnum";
 import activityEnum from "../../../../enums/modules/activityEnum";
 import pixelService from "../../../../services/pixelService";
@@ -170,6 +171,9 @@ export default {
     computed: {
         authStatus: function () {
             return this.$store.getters.authStatus;
+        },
+        profile: function () {
+            return this.$store.getters.authInfo;
         },
         setting: function () {
             return this.$store.getters['frontendSetting/lists'];
@@ -295,6 +299,52 @@ export default {
 
             if (!owns(this.getBillingAddress)) {
                 this.$store.dispatch('frontendCart/billingAddress', this.shippingAndBillingCheck ? shipping : {}).then().catch();
+            }
+
+            // A signed-in shopper who chose or already had an address but
+            // never reaches payment - never reached while the guest form is
+            // on screen, since it is only on from here on (the watch above).
+            // Name and phone come from the profile only, never the address:
+            // on a shared device the persisted cart's address can still be
+            // whoever used this browser before.
+            const profile = this.profile || {};
+
+            if (profile.phone) {
+                const cartItems = this.$store.getters['frontendCart/lists'] || [];
+
+                // An empty basket here means this browser's order already
+                // went through (only a placed order clears the cart) and
+                // this is a stray revisit - e.g. Back to checkout. Capturing
+                // now would open a brand new, never-ordered-looking row
+                // right after a real purchase - see the capture-after-order
+                // finding. Nothing worth saving for an empty basket anyway.
+                if (cartItems.length === 0) {
+                    return;
+                }
+
+                // AddressResource carries user_id - without this check, an
+                // address left behind by whoever used this browser before
+                // (it is only dropped above when its id is not in THIS
+                // profile's address list, which an anonymous read cannot do)
+                // would be sent as if it were this profile's own.
+                const address = shipping || {};
+                const addressIsProfiles = !!address.user_id && String(address.user_id) === String(profile.id);
+
+                // Wrapped in its own try/catch so a synchronous throw while
+                // building this payload can never escape syncAddresses().
+                try {
+                    checkoutLead.capture({
+                        step: 2,
+                        name: profile.name || '',
+                        phone: profile.phone,
+                        state: addressIsProfiles ? (address.state || '') : '',
+                        city: addressIsProfiles ? (address.city || '') : '',
+                        address: addressIsProfiles ? (address.address || '') : '',
+                        ...checkoutLead.fromCart(cartItems, this.total),
+                    }, { owner: profile.id ? String(profile.id) : checkoutLead.anonOwner() });
+                } catch (e) {
+                    // ignore - a dropped lead is cheaper than a broken checkout
+                }
             }
         },
         changeOrderType: function (e) {

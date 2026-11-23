@@ -137,6 +137,7 @@ import appService from "../../../../services/appService";
 import sourceEnum from "../../../../enums/modules/sourceEnum";
 import askEnum from "../../../../enums/modules/askEnum";
 import ENV from "../../../../config/env";
+import checkoutLead from "../../../../services/checkoutLead";
 import phoneService from "../../../../services/phoneService";
 import pixelService from "../../../../services/pixelService";
 import ActivityEnum from "../../../../enums/modules/activityEnum";
@@ -309,6 +310,27 @@ export default {
             return;
         }
 
+        // Reached the payment page with something to pay for - captured here
+        // too, not only on the address step, for a shopper who comes back
+        // straight to a bookmarked payment URL. An empty cart here means the
+        // order already went through (only success clears it) and this
+        // mount is a stray revisit - capturing now would open a fresh,
+        // never-ordered-looking row right after a real purchase, see the
+        // capture-after-order finding. Wrapped in its own try/catch so a
+        // synchronous throw while building the payload can never escape
+        // mounted().
+        if ((this.products || []).length > 0) {
+            try {
+                checkoutLead.capture({
+                    step: 3,
+                    ...this.leadFields(),
+                    ...checkoutLead.fromCart(this.products, this.total),
+                }, { owner: this.leadOwner() });
+            } catch (e) {
+                // ignore - a dropped lead is cheaper than a broken checkout
+            }
+        }
+
         // "Reached checkout but did not buy" - the audience worth retargeting
         // hardest, and the step Meta optimises towards before a purchase exists.
         // Normally already sent from the checkout step; this covers a shopper
@@ -343,6 +365,38 @@ export default {
         window.removeEventListener('pageshow', this.onPageShow);
     },
     methods: {
+        // The customer's name/phone and chosen address, for checkoutLead.
+        // Name and phone come from the profile only, never the address: on a
+        // shared device the persisted cart's address can still be whoever
+        // used this browser before. A pick-up order has no shipping address,
+        // only its outlet, so state/city/address are left blank for one.
+        // The cart's shipping address is read straight out of localStorage
+        // and never re-checked against who is signed in now - a sign-out and
+        // a different sign-in on the same browser keeps the cart, address
+        // included - so AddressResource's user_id has to be checked here
+        // before any of state/city/address is sent.
+        leadFields: function () {
+            const profile = this.profile || {};
+            const address = this.orderType === orderTypeEnum.PICK_UP ? {} : (this.getShippingAddress || {});
+            const addressIsProfiles = !!address.user_id && String(address.user_id) === String(profile.id);
+
+            return {
+                name: profile.name || '',
+                phone: profile.phone || '',
+                state: addressIsProfiles ? (address.state || '') : '',
+                city: addressIsProfiles ? (address.city || '') : '',
+                address: addressIsProfiles ? (address.address || '') : '',
+            };
+        },
+        // Who the stored token must belong to - this session's own user id,
+        // so a second person on the same device never lands on the first
+        // person's row. Falls back to the tab-scoped anonymous id on the
+        // (unexpected) chance this is reached with no profile at all, rather
+        // than binding the token to the literal string "undefined".
+        leadOwner: function () {
+            const id = (this.profile || {}).id;
+            return id ? String(id) : checkoutLead.anonOwner();
+        },
         money(amount) {
             const setting = this.setting || {};
 
@@ -557,6 +611,24 @@ export default {
                 products: JSON.stringify(this.products)
             }
 
+            // Pressed Confirm Order - sent at once, not debounced: the next
+            // thing that happens is the browser leaving for a payment gateway
+            // or the order page, and a pending capture would never fire.
+            // Wrapped in its own try/catch, payload building included, and
+            // run BEFORE the button lock below rather than after it - a
+            // synchronous throw while assembling this payload must never
+            // strand Confirm Order, which is exactly what the lock's own
+            // comment below promises.
+            try {
+                checkoutLead.capture({
+                    step: 4,
+                    ...this.leadFields(),
+                    ...checkoutLead.fromCart(this.products, this.total),
+                }, { now: true, owner: this.leadOwner() });
+            } catch (e) {
+                // ignore - a dropped lead is cheaper than a broken checkout
+            }
+
             // Locked only once the request is actually about to leave, so a
             // failure while assembling the payload cannot strand the button.
             this.submitting = true;
@@ -572,6 +644,10 @@ export default {
                 // in the next document, so this is what stops a back/forward
                 // restore of this page from ordering the basket again.
                 this.placedHere = orderId;
+                // An order exists now - the next capture (another tab, a
+                // second guest checkout on this browser) must start its own
+                // lead, not keep updating this one.
+                checkoutLead.reset();
                 this.$store.dispatch('frontendCart/placedOrderId', { id: orderId, snapshot });
 
                 // Refresh wallet balance if wallet was used

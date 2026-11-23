@@ -27,6 +27,7 @@ use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\EmployeeAddressController;
 use App\Http\Controllers\Admin\EmployeeController;
 use App\Http\Controllers\Admin\AttendanceController;
+use App\Http\Controllers\Admin\IncompleteOrderController;
 use App\Http\Controllers\Admin\LanguageController;
 use App\Http\Controllers\Admin\LicenseController;
 use App\Http\Controllers\Admin\MailController;
@@ -102,6 +103,7 @@ use App\Http\Controllers\Frontend\AddressController as FrontendAddressController
 use App\Http\Controllers\Frontend\BenefitController as FrontendBenefitController;
 use App\Http\Controllers\Frontend\BlogController as FrontendBlogController;
 use App\Http\Controllers\Frontend\CampaignController as FrontendCampaignController;
+use App\Http\Controllers\Frontend\CheckoutLeadController;
 use App\Http\Controllers\Frontend\CookiesController as FrontendCookiesController;
 use App\Http\Controllers\Frontend\CountryCodeController as FrontendCountryCodeController;
 use App\Http\Controllers\Frontend\CountryStateCityController as FrontendCountryStateCityController;
@@ -706,6 +708,15 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'branch',
         Route::post('/notes/{customer}', [CustomerFollowUpController::class, 'storeNote']);
     });
 
+    // The Incomplete Orders worklist: abandoned checkouts saved by the
+    // storefront's autosave (CheckoutLead). Sits beside customer-follow-up
+    // for the same reason - the page calls /api/admin/incomplete-orders.
+    Route::prefix('incomplete-orders')->group(function () {
+        Route::get('/', [IncompleteOrderController::class, 'index']);
+        Route::get('/summary', [IncompleteOrderController::class, 'summary']);
+        Route::patch('/{lead}', [IncompleteOrderController::class, 'update']);
+    });
+
     Route::prefix('search-log')->group(function () {
         Route::get('/', [SearchLogController::class, 'index']);
         Route::delete('/{searchLog}', [SearchLogController::class, 'destroy']);
@@ -1282,6 +1293,9 @@ Route::group(['prefix' => 'frontend'], function () {
     // The guest form or a sign-in naming the anonymous checkout events it
     // came after, so they carry the customer (App\Support\AnonymousEventHold).
     Route::post('/track/identify', [TrackingController::class, 'identify'])->middleware('throttle:20,1,track-identify');
+    // The checkout form's autosave - saves the shopper's details and basket
+    // as they type, so staff can call about it if they never finish (App\Services\CheckoutLeadCapture).
+    Route::post('/checkout-lead', [CheckoutLeadController::class, 'store'])->middleware('throttle:120,1,checkout-lead');
 
     Route::prefix('country-state-city')->group(function () {
         Route::get('/countries', [FrontendCountryStateCityController::class, 'countries']);

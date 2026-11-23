@@ -76,3 +76,11 @@ Schedule::command('steadfast:sync-status')->everyTenMinutes()->withoutOverlappin
 // A till sale's receipt link stops opening after three days on its own; this
 // erases what is left of the ones nobody tried again. See App\Support\PosReceipt.
 Schedule::command('receipts:destroy-expired')->hourly();
+
+// "Incomplete order" Telegram alert for a checkout saved mid-way (see
+// App\Models\CheckoutLead); withoutOverlapping(5) so a slow run never piles
+// up behind the next one.
+Schedule::command('checkout-leads:notify')->name('checkout-leads-notify')->everyFiveMinutes()->withoutOverlapping(5);
+
+// Clears out checkout_leads rows nobody has touched in 90 days.
+Schedule::command('checkout-leads:prune')->name('checkout-leads-prune')->dailyAt('03:40')->withoutOverlapping();

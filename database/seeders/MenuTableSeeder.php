@@ -166,6 +166,20 @@ class MenuTableSeeder extends Seeder
                         'updated_at' => now()
 
                     ],
+                    // The Incomplete Orders worklist: abandoned checkouts, sat
+                    // beside Online Orders. See
+                    // 2026_11_23_100002_add_incomplete_orders_permission_and_menu.php.
+                    [
+                        'name'       => 'Incomplete Orders',
+                        'language'   => 'incomplete_orders',
+                        'url'        => 'incomplete-orders',
+                        'icon'       => 'lab lab-line-online-orders',
+                        'priority'   => 100,
+                        'status'     => 1,
+                        'created_at' => now(),
+                        'updated_at' => now()
+
+                    ],
                     [
                         'name'       => 'Return Orders',
                         'language'   => 'return_orders',

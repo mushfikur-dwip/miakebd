@@ -490,7 +490,8 @@
         "blog_posts": "Blog Posts",
         "blog_categories": "Blog Categories",
         "blog_tags": "Concerns & Tags",
-        "campaigns": "ক্যাম্পেইন"
+        "campaigns": "ক্যাম্পেইন",
+        "incomplete_orders": "অসম্পূর্ণ অর্ডার"
     },
     "label": {
         "what_happens_next": "এরপর যা হবে",
@@ -1287,7 +1288,23 @@
         "rate_your_products": "আপনার প্রোডাক্টগুলো রেট করুন",
         "you_can_use": "আপনি ব্যবহার করতে পারেন",
         "manage_photos": "ছবি যোগ বা মুছুন",
-        "review_link_hint": "রিভিউ লিংক, অর্ডার ডেলিভারি হওয়ার পর কাজ করে"
+        "review_link_hint": "রিভিউ লিংক, অর্ডার ডেলিভারি হওয়ার পর কাজ করে",
+        "lead_tab_open": "কল করতে হবে",
+        "lead_tab_ordered": "অর্ডার করেছেন",
+        "lead_tab_closed": "আগ্রহী নন",
+        "lead_tab_all": "সব",
+        "lead_step_1": "তথ্য লিখছিলেন",
+        "lead_step_2": "কন্টিনিউ চেপেছেন",
+        "lead_step_3": "পেমেন্ট পেজে ছিলেন",
+        "lead_step_4": "কনফার্ম অর্ডার চেপেছেন",
+        "lead_status_1": "নতুন",
+        "lead_status_2": "ফোন ধরেনি",
+        "lead_status_3": "পরে কল করতে হবে",
+        "lead_status_4": "আগ্রহী নন",
+        "lead_saved": "সেভ হয়েছে",
+        "basket": "ঝুড়ি",
+        "no_items": "ঝুড়ির তথ্য নেই",
+        "whatsapp": "WhatsApp"
     },
     "button": {
         "view_all_categories": "সব ক্যাটাগরি দেখুন",
@@ -1558,6 +1575,7 @@
         "guest_checkout_intro": "এক মিনিটেই অর্ডার করুন। শুধু নাম আর মোবাইল নম্বর, কোনো পাসওয়ার্ড মনে রাখার দরকার নেই।",
         "guest_phone_hint": "ডেলিভারি নিশ্চিত করতে ও অর্ডার আপডেট পাঠাতে এটি ব্যবহার করা হবে।",
         "guest_can_create_account_later": "পরের ধাপে এক ক্লিকে অ্যাকাউন্ট তৈরি করতে পারবেন।",
+        "checkout_details_saved": "অর্ডার সম্পূর্ণ না হলে সাহায্য করতে আমরা এই তথ্য রেখে দিই।",
         "sign_in_for_faster_checkout": "সংরক্ষিত তথ্য ব্যবহার করতে সাইন ইন করুন।",
         "perk_saved_addresses": "আপনার সংরক্ষিত ডেলিভারি ঠিকানা",
         "perk_order_history": "সব পুরোনো অর্ডার এক জায়গায়",

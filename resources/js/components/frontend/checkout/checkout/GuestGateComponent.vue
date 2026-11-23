@@ -54,6 +54,7 @@
 import alertService from "../../../../services/alertService";
 import deliveryFormService from "../../../../services/deliveryFormService";
 import phoneService from "../../../../services/phoneService";
+import pixelService from "../../../../services/pixelService";
 import orderTypeEnum from "../../../../enums/modules/orderTypeEnum";
 import DeliveryAddressFields from "./DeliveryAddressFields.vue";
 
@@ -137,6 +138,11 @@ export default {
                 await this.$store.dispatch("frontendCart/updateOrderType", orderTypeEnum.DELIVERY);
                 await this.$store.dispatch("frontendCart/shippingAddress", address);
                 await this.$store.dispatch("frontendCart/billingAddress", address);
+
+                // The checkout and basket events reported before this form
+                // knew nobody; now the server can fill them in with this
+                // customer, district included (App\Support\AnonymousEventHold).
+                pixelService.identify();
 
                 this.$router.push({ name: "frontend.checkout.payment" });
             } catch (err) {

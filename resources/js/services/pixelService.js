@@ -54,6 +54,14 @@ const PURCHASE_KEY = "pixel-purchased-orders";
 const CASH_ON_DELIVERY = 1;
 const PAID = 5;
 
+/**
+ * Checkout and basket events this tab reported, for identify(). The server
+ * holds a guest's copies this long (App\Support\AnonymousEventHold::MINUTES)
+ * and then sends them as they were, so older ones are not worth naming.
+ */
+const ANONYMOUS_KEY = "pixel-anonymous-events";
+const HOLD_MS = 15 * 60 * 1000;
+
 function config() {
     return (typeof window !== "undefined" && window.__BOOT_PIXEL__) || null;
 }
@@ -166,6 +174,37 @@ function mirrorToServer(event, eventId, body, sourceUrl = window.location.href) 
             .catch(() => {});
     } catch (e) {
         // ignore
+    }
+}
+
+/** The remembered events still inside the server's hold, oldest first. */
+function anonymousEvents(now) {
+    try {
+        const list = JSON.parse(window.sessionStorage.getItem(ANONYMOUS_KEY) || "[]");
+
+        return Array.isArray(list)
+            ? list.filter((e) => e && typeof e.id === "string" && now - Number(e.at) < HOLD_MS)
+            : [];
+    } catch (e) {
+        return [];
+    }
+}
+
+/**
+ * Remembers a mirrored checkout or basket event, in case the visitor is a
+ * guest about to fill in the guest form - see identify(). Kept whether or not
+ * they are signed in: this file cannot tell, and the server ignores ids it is
+ * not holding.
+ */
+function rememberForIdentify(eventId) {
+    try {
+        const now = Date.now();
+        const list = anonymousEvents(now);
+
+        list.push({ id: eventId, at: now });
+        window.sessionStorage.setItem(ANONYMOUS_KEY, JSON.stringify(list.slice(-20)));
+    } catch (e) {
+        // No storage (private window): those events go out without the customer.
     }
 }
 
@@ -284,6 +323,7 @@ export default {
         afterTap(() => {
             this.track("AddToCart", params, eventId);
             mirrorToServer("AddToCart", eventId, { product_id: product.id, quantity }, tappedOn);
+            rememberForIdentify(eventId);
         });
     },
 
@@ -384,6 +424,40 @@ export default {
                 .filter((line) => line.product_id)
                 .map((line) => ({ id: line.product_id, quantity: Number(line.quantity) || 1 })),
         });
+        rememberForIdentify(eventId);
+    },
+
+    /**
+     * The visitor has just said who they are: the guest form started their
+     * session and saved their address, or they signed in.
+     *
+     * A guest's checkout opens - and InitiateCheckout fires - before the
+     * guest form has asked for anything, so the server's copies of that event
+     * and of AddToCart knew nobody, and Meta could match them to nobody. The
+     * server holds them back for a few minutes; this names them, and the
+     * server fills them in with the customer's details (hashed there) before
+     * they go to Meta and TikTok - under the same event ids, so each event
+     * still counts once. See App\Support\AnonymousEventHold.
+     */
+    identify() {
+        const pending = anonymousEvents(Date.now());
+
+        try {
+            window.sessionStorage.removeItem(ANONYMOUS_KEY);
+        } catch (e) {
+            // ignore
+        }
+
+        if (pending.length === 0 || (!config()?.id && !tiktokReady())) {
+            return;
+        }
+
+        try {
+            axios.post("frontend/track/identify", { event_ids: [...new Set(pending.map((e) => e.id))].slice(-20) })
+                .catch(() => {});
+        } catch (e) {
+            // ignore
+        }
     },
 
     /**

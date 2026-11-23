@@ -117,7 +117,17 @@
                                     {{ $t('label.discount') }}
                                 </td>
                                 <td class="py-[3px] text-end text-[11px] font-semibold tabular-nums text-heading">
-                                    {{ order.discount_currency_price }}
+                                    <!-- Taken off the bill: printed with a minus, as the adjustment is with a plus. -->
+                                    {{ order.discount > 0 ? '−' : '' }}{{ order.discount_currency_price }}
+                                </td>
+                            </tr>
+                            <!-- Added to round the bill up to a whole taka (PosRounding). -->
+                            <tr v-if="order.rounding > 0" data-test="receipt-rounding">
+                                <td class="py-[3px] text-start text-[10px] font-semibold uppercase tracking-[0.12em] text-paragraph">
+                                    {{ $t('label.rounding_adjustment') }}
+                                </td>
+                                <td class="py-[3px] text-end text-[11px] font-semibold tabular-nums text-heading">
+                                    +{{ order.rounding_currency_price }}
                                 </td>
                             </tr>
                         </tbody>

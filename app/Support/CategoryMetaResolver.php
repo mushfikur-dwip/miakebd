@@ -409,6 +409,20 @@ class CategoryMetaResolver
         return $list;
     }
 
+    /**
+     * When the category's page last changed: its newest product on sale,
+     * subcategories included - the date build() gives the page as its
+     * dateModified, worked out now instead of read from the 30-minute cache.
+     * For the sitemap, which used the category row's own date (months old
+     * while the products in it changed every week).
+     */
+    public static function lastModified(string $slug): ?\Illuminate\Support\Carbon
+    {
+        $category = ProductCategory::query()->where('slug', $slug)->first();
+
+        return $category ? SeoSchema::highWaterMark(self::onSale(self::descendantIds($category))) : null;
+    }
+
     /** What the listing sells: active, on the website, in these categories. */
     private static function onSale(array $categoryIds): \Illuminate\Database\Eloquent\Builder
     {

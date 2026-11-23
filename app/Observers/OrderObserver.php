@@ -88,14 +88,18 @@ class OrderObserver
      *
      * An online payment is stored but held until the money arrives - see
      * updated(). Till orders are excluded: nobody clicked an ad to reach the
-     * counter, and reporting them would flatter every campaign. So are orders
-     * staff type in from a chat or a call: the request is the admin's own, so
-     * the IP, browser and _fbp/_fbc cookies Meta and TikTok match on would be
-     * the staff member's - crediting the shop's own staff with the sale.
+     * counter, and reporting them would flatter every campaign. Orders staff
+     * type in from a chat or a call go their own way - reportManualPurchase().
      */
     private function reportPurchase(Order $order): void
     {
-        if ($this->isTillOrder($order) || $order->isManual()) {
+        if ($this->isTillOrder($order)) {
+            return;
+        }
+
+        if ($order->isManual()) {
+            $this->reportManualPurchase($order);
+
             return;
         }
 
@@ -118,8 +122,8 @@ class OrderObserver
                 $meta->queue(
                     'Purchase',
                     'order-' . $order->id,
+                    // The district, never the thana in `city` - see userData().
                     $meta->userData($order->user, request(), [
-                        'city'     => $address->city,
                         'state'    => $address->state,
                         'zip_code' => $address->zip_code,
                         'country'  => $address->country,
@@ -132,6 +136,53 @@ class OrderObserver
             } catch (\Throwable $e) {
                 // An ad platform must never be able to break an order.
                 Log::warning('Could not queue the Purchase event: ' . $e->getMessage());
+            }
+        });
+    }
+
+    /**
+     * A sale staff typed in from Facebook, Messenger, WhatsApp, Instagram or
+     * a call (Online Orders -> Add Order), reported to Meta as what it is:
+     * action_source `chat`, `phone_call` or `other`, never `website`. The
+     * shop's Messages ads end in exactly these sales, and Meta credited them
+     * nothing while it never heard of them (owner's yes, 2026-11-21).
+     *
+     * Only the customer goes with it - hashed phone, name, email if their
+     * account has one, district and customer id (customerData()). The
+     * request is the staff member's own, so its IP address, browser and
+     * _fbp/_fbc cookies are never read: they would credit, and retarget, the
+     * shop's staff. No browser ever reports these, so "order-{id}" simply has
+     * no twin to deduplicate against.
+     *
+     * Meta only. TikTok's Events API here takes web events, and a chat sale
+     * is not one.
+     */
+    private function reportManualPurchase(Order $order): void
+    {
+        DB::afterCommit(function () use ($order) {
+            try {
+                $meta = app(MetaConversionsService::class);
+
+                if (!$meta->enabled()) {
+                    return;
+                }
+
+                $order   = $order->fresh(['orderProducts', 'user']);
+                $address = optional($order->address()->where('address_type', AddressType::SHIPPING)->first());
+                $who     = $meta->customerData($order->user, [
+                    'state'    => $address->state,
+                    'zip_code' => $address->zip_code,
+                    'country'  => $address->country,
+                ]);
+
+                // Nothing Meta could match a person on: it would refuse the event.
+                if (!isset($who['ph']) && !isset($who['em'])) {
+                    return;
+                }
+
+                $meta->queue('Purchase', 'order-' . $order->id, $who, $meta->orderCustomData($order), null, $meta->orderIsSale($order), $meta->actionSourceFor($order));
+            } catch (\Throwable $e) {
+                Log::warning('Could not queue the Purchase event of a manual order: ' . $e->getMessage());
             }
         });
     }
@@ -181,7 +232,7 @@ class OrderObserver
         // The online payment went through: the Purchase stored when the order
         // was placed can go to Meta and TikTok now. A no-op for anything
         // already sent.
-        if ($order->isDirty('payment_status') && (int) $order->payment_status === PaymentStatus::PAID && !$this->isTillOrder($order) && !$order->isManual()) {
+        if ($order->isDirty('payment_status') && (int) $order->payment_status === PaymentStatus::PAID && !$this->isTillOrder($order)) {
             try {
                 app(MetaConversionsService::class)->release('order-' . $order->id);
                 app(TikTokEventsService::class)->release('order-' . $order->id);

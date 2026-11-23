@@ -277,12 +277,15 @@ class BlogMetaResolver
 
             $trail[] = [$post->title, $url];
 
+            $faq = self::faqStructuredData((string) $post->content, $url);
+
             return [
                 '@context' => 'https://schema.org',
                 '@graph'   => [
                     array_filter($article, fn($value) => $value !== null && $value !== ''),
                     self::breadcrumb($trail, $url),
                     ...$videos,
+                    ...($faq === null ? [] : [$faq]),
                 ],
             ];
         } catch (\Throwable $e) {
@@ -290,6 +293,84 @@ class BlogMetaResolver
 
             return null;
         }
+    }
+
+    /**
+     * The question-and-answer pairs inside an article's <div class="blog-faq">:
+     * each <h3> is a question and the paragraphs up to the next <h3> are its
+     * answer. Answer engines quote FAQPage markup almost word for word, so an
+     * article that already answers "when should I apply sunscreen?" in its FAQ block
+     * becomes the cited answer. Articles without the block get none.
+     *
+     * @return list<array{question:string,answer:string}>
+     */
+    public static function faqPairs(string $html): array
+    {
+        if (!str_contains($html, 'blog-faq')) {
+            return [];
+        }
+
+        $dom = new \DOMDocument();
+        $previous = libxml_use_internal_errors(true);
+        $dom->loadHTML('<?xml encoding="UTF-8"><body>' . $html . '</body>', LIBXML_NONET);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+
+        $pairs = [];
+        $xpath = new \DOMXPath($dom);
+
+        foreach ($xpath->query('//div[contains(concat(" ", normalize-space(@class), " "), " blog-faq ")]') as $block) {
+            $question = null;
+            $answer = [];
+
+            foreach ($block->childNodes as $node) {
+                if (!$node instanceof \DOMElement) {
+                    continue;
+                }
+                if (strtolower($node->nodeName) === 'h3') {
+                    if ($question !== null && $answer !== []) {
+                        $pairs[] = ['question' => $question, 'answer' => implode(' ', $answer)];
+                    }
+                    $question = self::squash($node->textContent);
+                    $answer = [];
+                    continue;
+                }
+                if ($question !== null && ($text = self::squash($node->textContent)) !== '') {
+                    $answer[] = $text;
+                }
+            }
+
+            if ($question !== null && $question !== '' && $answer !== []) {
+                $pairs[] = ['question' => $question, 'answer' => implode(' ', $answer)];
+            }
+        }
+
+        return $pairs;
+    }
+
+    /** @return array<string,mixed>|null */
+    private static function faqStructuredData(string $html, string $url): ?array
+    {
+        $pairs = self::faqPairs($html);
+
+        if ($pairs === []) {
+            return null;
+        }
+
+        return [
+            '@type'      => 'FAQPage',
+            '@id'        => $url . '#faq',
+            'mainEntity' => array_map(fn (array $pair) => [
+                '@type'          => 'Question',
+                'name'           => $pair['question'],
+                'acceptedAnswer' => ['@type' => 'Answer', 'text' => $pair['answer']],
+            ], $pairs),
+        ];
+    }
+
+    private static function squash(string $text): string
+    {
+        return trim(preg_replace('/\s+/u', ' ', $text));
     }
 
     // ------------------------------------------------------------- category

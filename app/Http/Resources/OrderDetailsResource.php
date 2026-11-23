@@ -39,7 +39,11 @@ class OrderDetailsResource extends JsonResource
             'payment_token'                  => PaymentLink::token((int) $this->id),
             "subtotal_currency_price"        => AppLibrary::currencyAmountFormat($this->subtotal),
             "tax_currency_price"             => AppLibrary::currencyAmountFormat($this->tax),
+            "discount"                       => (float) ($this->discount ?? 0),
             "discount_currency_price"        => AppLibrary::currencyAmountFormat($this->discount),
+            // Added to round a till bill up to a whole taka (PosRounding).
+            "rounding"                       => (float) ($this->rounding ?? 0),
+            "rounding_currency_price"        => AppLibrary::currencyAmountFormat($this->rounding ?? 0),
             "wallet_discount_currency_price" => AppLibrary::currencyAmountFormat($this->wallet_discount ?? 0),
             "wallet_discount"                => $this->wallet_discount ?? 0,
             "total_currency_price"           => AppLibrary::currencyAmountFormat($this->total),

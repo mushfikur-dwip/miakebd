@@ -53,7 +53,7 @@ $htaccess = $htaccess.Replace([string][char]13, '')
 
 $dirs = @(
     'app', 'config', 'routes', 'lang', 'database\migrations',
-    'database\seeders', 'database\factories', 'resources', 'tests', 'scripts',
+    'database\seeders', 'database\factories', 'database\data', 'resources', 'tests', 'scripts',
     'public\build', 'public\themes', 'public\fonts', 'public\data',
     'public\file', 'public\lib', 'public\audio', 'public\paymentGateways',
     'public\images\required', 'public\images\default', 'public\images\art',

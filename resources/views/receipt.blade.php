@@ -365,6 +365,12 @@
                         <dd>− {{ $receipt['discount'] }}</dd>
                     </div>
                 @endif
+                @if (($receipt['rounding'] ?? '') !== '')
+                    <div>
+                        <dt>Adjustment</dt>
+                        <dd>+ {{ $receipt['rounding'] }}</dd>
+                    </div>
+                @endif
             </dl>
 
             <p class="total"><span>Total</span><b>{{ $receipt['total'] }}</b></p>

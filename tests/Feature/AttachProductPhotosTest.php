@@ -16,6 +16,7 @@ use Tests\TestCase;
  * cleaned-up, watermarked photo found for them (storage/app/product-photos/
  * <product id>.jpg). It must never replace a photo staff uploaded, must skip
  * anything that is not a product photo, and must be safe to run twice.
+ * --replace-missing may only replace photos whose every file is gone.
  */
 class AttachProductPhotosTest extends TestCase
 {
@@ -217,6 +218,108 @@ class AttachProductPhotosTest extends TestCase
             ->expectsOutputToContain("[1/2] {$first->id}  First Cream  attached")
             ->expectsOutputToContain("[2/2] {$second->id}  Second Cream  attached")
             ->assertSuccessful();
+    }
+
+    /**
+     * A photo staff uploaded whose files are gone from the disk: the media
+     * row is still there (so the product "has a photo") but every size of
+     * it answers 404. On 2026-11-20 products 2622-2634 looked like this.
+     */
+    private function deadPhoto(Product $product, string $name): \Spatie\MediaLibrary\MediaCollections\Models\Media
+    {
+        $media = $product->addMedia($this->photoFor($product->id, $name . '.jpg'))->preservingOriginal()
+            ->usingFileName($name . '.jpg')->toMediaCollection('product');
+        Storage::disk('public')->delete($media->getPathRelativeToRoot());
+        $this->assertFalse(Storage::disk('public')->exists($media->getPathRelativeToRoot()));
+
+        return $media;
+    }
+
+    public function test_a_photo_whose_files_are_gone_is_left_alone_without_replace_missing(): void
+    {
+        $primer = $this->product('Gold Primer');
+        $this->deadPhoto($primer, 'lost-upload');
+        $this->photoFor($primer->id);
+
+        $this->attach()
+            ->expectsOutputToContain('has a photo - left alone (its files are missing: --replace-missing replaces it)')
+            ->expectsOutputToContain('0 product(s) given a photo.')
+            ->assertSuccessful();
+
+        $media = $primer->fresh()->getMedia('product');
+        $this->assertCount(1, $media);
+        $this->assertSame('lost-upload.jpg', $media->first()->file_name);
+    }
+
+    public function test_replace_missing_swaps_dead_photos_for_the_new_one(): void
+    {
+        $oil = $this->product('Seven Oils Hair Oil');
+        $first = $this->deadPhoto($oil, 'lost-front');
+        $second = $this->deadPhoto($oil, 'lost-back');
+        $this->photoFor($oil->id);
+
+        $this->attach(['--replace-missing' => true])
+            ->expectsOutputToContain("{$oil->id}  Seven Oils Hair Oil  attached (replaced 2 photo(s) whose files were missing)")
+            ->expectsOutputToContain('1 product(s) given a photo.')
+            ->assertSuccessful();
+
+        $media = $oil->fresh()->getMedia('product');
+        $this->assertCount(1, $media);
+        $this->assertSame('seven-oils-hair-oil.jpg', $media->first()->file_name);
+        $this->assertTrue(Storage::disk('public')->exists($media->first()->getPathRelativeToRoot()));
+        $this->assertNull(\Spatie\MediaLibrary\MediaCollections\Models\Media::find($first->id));
+        $this->assertNull(\Spatie\MediaLibrary\MediaCollections\Models\Media::find($second->id));
+    }
+
+    public function test_replace_missing_never_touches_a_gallery_that_still_has_a_real_file(): void
+    {
+        $serum = $this->product('Glow Serum');
+        $this->deadPhoto($serum, 'lost-upload');
+        $serum->addMedia($this->photoFor($serum->id, 'staff.jpg'))->preservingOriginal()
+            ->usingFileName('staff-upload.jpg')->toMediaCollection('product');
+        $this->photoFor($serum->id);
+
+        $this->attach(['--replace-missing' => true])
+            ->expectsOutputToContain('has a photo - left alone')
+            ->expectsOutputToContain('0 product(s) given a photo.')
+            ->assertSuccessful();
+
+        $this->assertSame(
+            ['lost-upload.jpg', 'staff-upload.jpg'],
+            $serum->fresh()->getMedia('product')->pluck('file_name')->all()
+        );
+    }
+
+    public function test_a_photo_with_a_surviving_resized_copy_is_not_dead(): void
+    {
+        // The storefront falls back to a generated size when the original is
+        // gone, so that photo still shows: never delete it.
+        $mask = $this->product('Night Mask');
+        $media = $this->deadPhoto($mask, 'lost-original');
+        $media->markAsConversionGenerated('thumb');
+        $media->save();
+        Storage::disk('public')->put($media->getPathRelativeToRoot('thumb'), 'resized copy');
+        $this->photoFor($mask->id);
+
+        $this->attach(['--replace-missing' => true])
+            ->expectsOutputToContain('has a photo - left alone')
+            ->assertSuccessful();
+
+        $this->assertSame(['lost-original.jpg'], $mask->fresh()->getMedia('product')->pluck('file_name')->all());
+    }
+
+    public function test_replace_missing_dry_run_changes_nothing(): void
+    {
+        $spray = $this->product('Fixer Spray');
+        $this->deadPhoto($spray, 'lost-upload');
+        $this->photoFor($spray->id);
+
+        $this->attach(['--replace-missing' => true, '--dry-run' => true])
+            ->expectsOutputToContain('would replace 1 photo(s) whose files are missing and attach')
+            ->expectsOutputToContain('Dry run - nothing changed.')
+            ->assertSuccessful();
+
+        $this->assertSame(['lost-upload.jpg'], $spray->fresh()->getMedia('product')->pluck('file_name')->all());
     }
 
     public function test_a_missing_folder_is_an_error(): void

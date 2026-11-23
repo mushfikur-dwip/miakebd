@@ -781,6 +781,7 @@
         "offers": "Offers",
         "search": "Search",
         "discount": "Discount",
+        "rounding_adjustment": "Adjustment",
         "discount_type": "Discount Type",
         "minimum_order": "Minimum Order Amount",
         "maximum_discount": "Maximum Discount",

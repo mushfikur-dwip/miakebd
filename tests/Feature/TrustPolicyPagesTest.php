@@ -8,6 +8,7 @@ use App\Models\Page;
 use App\Support\ProductSeoContent;
 use App\Support\TrustPages;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Concerns\ReadsSitemap;
 use Tests\TestCase;
 
 /**
@@ -22,6 +23,7 @@ use Tests\TestCase;
 class TrustPolicyPagesTest extends TestCase
 {
     use RefreshDatabase;
+    use ReadsSitemap;
 
     protected function setUp(): void
     {
@@ -241,8 +243,7 @@ class TrustPolicyPagesTest extends TestCase
         $this->assertStringContainsString('https://suglow.com/page/return-policy', $llms);
         $this->assertStringContainsString('https://suglow.com/page/authenticity-guarantee', $llms);
 
-        $this->artisan('sitemap:generate')->assertSuccessful();
-        $sitemap = (string) file_get_contents(public_path('sitemap.xml'));
+        $sitemap = $this->sitemapText($this->generateSitemapInto());
 
         $this->assertStringContainsString('https://suglow.com/page/delivery-charges-and-time', $sitemap);
     }

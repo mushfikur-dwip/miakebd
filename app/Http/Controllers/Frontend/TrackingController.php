@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Frontend;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\TrackEventRequest;
+use App\Http\Requests\TrackIdentifyRequest;
 use App\Models\Product;
 use App\Services\MetaConversionsService;
 use App\Services\TikTokEventsService;
+use App\Support\AnonymousEventHold;
 use App\Support\MetaPixel;
 use Illuminate\Http\Response;
 
@@ -49,10 +51,43 @@ class TrackingController extends Controller
 
             $user = auth('sanctum')->user();
             $url  = $this->sourceUrl($request->validated('source_url'));
+            // A guest's checkout and basket events wait a few minutes for the
+            // guest form to say who they are - see identify() below.
+            $ready = !AnonymousEventHold::applies($event, $user);
 
             // Each is a no-op when its own token is missing.
-            $this->meta->queue($event, $request->validated('event_id'), $this->meta->userData($user, $request, $this->address()), $data, $url);
-            $this->tiktok->queue($event, $request->validated('event_id'), $this->tiktok->userData($user, $request), $this->tiktok->properties($data), $url);
+            $this->meta->queue($event, $request->validated('event_id'), $this->meta->userData($user, $request, $this->address()), $data, $url, $ready);
+            $this->tiktok->queue($event, $request->validated('event_id'), $this->tiktok->userData($user, $request), $this->tiktok->properties($data), $url, $ready);
+        } catch (\Throwable $e) {
+            // Tracking is never worth a visible error.
+        }
+
+        return response()->noContent();
+    }
+
+    /**
+     * The visitor behind earlier anonymous events has just said who they are:
+     * the guest form started their session and saved their address, or they
+     * signed in (pixelService.identify()). The held events they name are
+     * filled in with their hashed details and let go, under the ids they
+     * already had - see App\Support\AnonymousEventHold.
+     *
+     * 204 for everyone, signed in or not: a 401 here would sign the storefront
+     * out (services/sessionGuard.js), for a call no shopper is waiting on.
+     */
+    public function identify(TrackIdentifyRequest $request): Response
+    {
+        $user = auth('sanctum')->user();
+
+        if (!$user || (!$this->meta->enabled() && !$this->tiktok->enabled())) {
+            return response()->noContent();
+        }
+
+        try {
+            $ids = array_values(array_unique($request->validated('event_ids')));
+
+            $this->meta->identify($ids, $user, $request, $this->address());
+            $this->tiktok->identify($ids, $user, $request);
         } catch (\Throwable $e) {
             // Tracking is never worth a visible error.
         }
@@ -103,7 +138,10 @@ class TrackingController extends Controller
         ];
     }
 
-    /** The customer's delivery address, when they are signed in and have one. */
+    /**
+     * The customer's delivery address, when they are signed in and have one.
+     * Its district, not its thana - see MetaConversionsService::userData().
+     */
     private function address(): array
     {
         $user = auth('sanctum')->user();
@@ -115,7 +153,6 @@ class TrackingController extends Controller
         $address = \App\Models\Address::where('user_id', $user->id)->latest('id')->first();
 
         return $address ? [
-            'city'     => $address->city,
             'state'    => $address->state,
             'zip_code' => $address->zip_code,
             'country'  => $address->country,

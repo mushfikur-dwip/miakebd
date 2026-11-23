@@ -9,6 +9,7 @@ use App\Enums\OrderType;
 use App\Enums\Status;
 use App\Rules\ValidJsonOrder;
 use App\Enums\PosPaymentMethod;
+use App\Support\PosRounding;
 use App\Support\PosTenders;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -60,6 +61,8 @@ class PosOrderRequest extends FormRequest
             'discount'           => ['nullable', 'numeric'],
             'tax'                => ['required', 'numeric'],
             'total'              => ['required', 'numeric'],
+            // Set by prepareForValidation(), whatever the client sent.
+            'rounding'           => ['required', 'numeric'],
             'order_type'         => ['required', 'numeric'],
             'source'             => ['required', 'numeric'],
             'products'           => ['required', 'json', new ValidJsonOrder],
@@ -87,6 +90,19 @@ class PosOrderRequest extends FormRequest
         }
 
         return $rules;
+    }
+
+    /**
+     * The bill is rounded UP to a whole taka here, before anything is
+     * checked: the cash received and the split parts must cover 56, not
+     * 55.50. The till sends the exact total; `rounding` is never taken from
+     * the client.
+     */
+    protected function prepareForValidation(): void
+    {
+        // A non-numeric total fails its own rule; rounding is then 0.
+        $total = $this->input('total');
+        $this->merge(is_numeric($total) ? PosRounding::apply((float) $total) : ['rounding' => 0]);
     }
 
     /** What the parts of a split mean together: see PosTenders::check(). */

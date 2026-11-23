@@ -247,7 +247,11 @@
                         </li>
                         <li class="flex items-center justify-between text-heading">
                             <span class="text-sm leading-6 capitalize">{{ $t('label.discount') }}</span>
-                            <span class="text-sm leading-6 capitalize">{{ order.discount_currency_price }}</span>
+                            <span class="text-sm leading-6 capitalize">{{ order.discount > 0 ? '−' : '' }}{{ order.discount_currency_price }}</span>
+                        </li>
+                        <li class="flex items-center justify-between text-heading" v-if="order.rounding > 0" data-test="order-rounding">
+                            <span class="text-sm leading-6 capitalize">{{ $t('label.rounding_adjustment') }}</span>
+                            <span class="text-sm leading-6 capitalize">+{{ order.rounding_currency_price }}</span>
                         </li>
                         <li class="flex items-center justify-between text-heading" v-if="order.wallet_discount > 0">
                             <span class="text-sm leading-6 capitalize flex items-center gap-1">

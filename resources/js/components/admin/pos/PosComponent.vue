@@ -194,8 +194,20 @@
         <li class="flex items-center justify-between">
           <span class="text-sm font-client capitalize leading-6">{{ $t("label.discount") }}</span>
           <span class="text-sm font-client capitalize leading-6">
-            {{
+            {{ posDiscount > 0 ? '−' : '' }}{{
               currencyFormat(posDiscount,
+                setting.site_digit_after_decimal_point, setting.site_default_currency_symbol,
+                setting.site_currency_position)
+            }}
+          </span>
+        </li>
+
+        <!-- The bill is rounded UP to a whole taka (posRounding); what that adds is shown here. -->
+        <li class="flex items-center justify-between" v-if="payable.rounding > 0" data-test="pos-rounding">
+          <span class="text-sm font-client capitalize leading-6">{{ $t("label.rounding_adjustment") }}</span>
+          <span class="text-sm font-client capitalize leading-6">
+            +{{
+              currencyFormat(payable.rounding,
                 setting.site_digit_after_decimal_point, setting.site_default_currency_symbol,
                 setting.site_currency_position)
             }}
@@ -206,9 +218,9 @@
           <span class="text-sm font-medium font-client capitalize leading-6 text-[#2E2F38]">
             {{ $t("label.total") }}
           </span>
-          <span class="text-sm font-medium font-client capitalize leading-6 text-[#2E2F38]">
+          <span class="text-sm font-medium font-client capitalize leading-6 text-[#2E2F38]" data-test="pos-total">
             {{
-              currencyFormat((subtotal + totalTax) - posDiscount,
+              currencyFormat(payable.total,
                 setting.site_digit_after_decimal_point, setting.site_default_currency_symbol,
                 setting.site_currency_position)
             }}
@@ -232,7 +244,7 @@
     class="db-pos-cartBtn fixed md:hidden bottom-0 left-0 z-10 w-full h-14 py-4 text-center flex items-center justify-center shadow-xl-top gap-3 bg-primary text-white">
     <i class="lab-fill-bag text-xl"></i>
     <span class="text-base font-medium"> {{ totalProducts() }} {{ $t('label.products') }} - {{
-      currencyFormat((subtotal + totalTax) - posDiscount,
+      currencyFormat(payable.total,
         setting.site_digit_after_decimal_point, setting.site_default_currency_symbol,
         setting.site_currency_position)
     }}</span>
@@ -240,8 +252,8 @@
 
 
   <ReceiptComponent :order="order" />
-  <PaymentComponent ref="payment" v-on:orderSubmit="orderSubmit" :amount="(subtotal + totalTax) - posDiscount"
-    :total="currencyFormat((subtotal + totalTax) - posDiscount, setting.site_digit_after_decimal_point, setting.site_default_currency_symbol, setting.site_currency_position)" />
+  <PaymentComponent ref="payment" v-on:orderSubmit="orderSubmit" :amount="payable.total"
+    :total="currencyFormat(payable.total, setting.site_digit_after_decimal_point, setting.site_default_currency_symbol, setting.site_currency_position)" />
 </template>
 <script>
 // `_` was used below without ever being imported - that branch threw a
@@ -256,6 +268,7 @@ import paymentTypeEnum from "../../../enums/modules/paymentTypeEnum";
 import roleEnum from "../../../enums/modules/roleEnum";
 import appService from "../../../services/appService";
 import discountTypeEnum from "../../../enums/modules/discountTypeEnum";
+import { posRounding } from "../../../services/posRounding";
 import alertService from "../../../services/alertService";
 import { refusalText } from "../../../services/posStockRule";
 import targetService from "../../../services/targetService";
@@ -391,6 +404,11 @@ export default {
     },
     posDiscount: function () {
       return this.$store.getters['posCart/discount'];
+    },
+    // What the customer pays: the cart total rounded UP to a whole taka.
+    // The exact total is still what is sent; the server rounds it the same way.
+    payable: function () {
+      return posRounding(this.total);
     }
   },
   mounted() {

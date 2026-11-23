@@ -7,7 +7,9 @@ use App\Models\Product;
 use App\Support\CollectionMetaResolver;
 use App\Support\ProductMetaResolver;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 /**
  * Gives products that have no photo the photo found for them.
@@ -22,12 +24,21 @@ use Illuminate\Support\Str;
  *
  * Never touches a product that already has a photo (staff may have added one
  * since). Safe to run again: products it has done already have one.
+ *
+ * --replace-missing (added 2026-11-20): some products kept media rows whose
+ * files are gone from the disk (2622-2634: every size answered 404), so the
+ * storefront showed a broken image and the Meta feed left them out, yet they
+ * counted as "has a photo". With the option, a product whose EVERY photo has
+ * lost its original and all its resized copies gets those dead rows removed
+ * and the new photo attached. One surviving file anywhere in the gallery
+ * leaves the product alone.
  */
 class AttachProductPhotos extends Command
 {
     protected $signature = 'products:attach-photos
         {--dir= : Folder holding <product id>.jpg files (default storage/app/product-photos)}
-        {--dry-run : List what would be attached without changing anything}';
+        {--dry-run : List what would be attached without changing anything}
+        {--replace-missing : Also replace photos whose files are all gone from the disk (broken images)}';
 
     protected $description = 'Attach the found product photos to products that have no photo';
 
@@ -76,16 +87,30 @@ class AttachProductPhotos extends Command
                 $report($n, $m[1], $name, 'no such product - skipped');
                 continue;
             }
-            if ($product->getMedia('product')->isNotEmpty()) {
-                $report($n, $product->id, $product->name, 'has a photo - left alone');
+            $existing = $product->getMedia('product');
+            $dead     = $existing->filter(fn (Media $media) => self::filesGone($media));
+            $replace  = $existing->isNotEmpty() && $dead->count() === $existing->count();
+
+            if ($existing->isNotEmpty() && !($replace && $this->option('replace-missing'))) {
+                $report($n, $product->id, $product->name, 'has a photo - left alone'
+                    . ($replace ? ' (its files are missing: --replace-missing replaces it)' : ''));
                 continue;
             }
             if ($this->option('dry-run')) {
-                $report($n, $product->id, $product->name, 'would attach');
+                $report($n, $product->id, $product->name, $replace
+                    ? "would replace {$dead->count()} photo(s) whose files are missing and attach"
+                    : 'would attach');
                 continue;
             }
 
             try {
+                if ($replace) {
+                    // Only rows whose every file is already gone: deleting
+                    // them removes nothing a visitor could still see.
+                    $dead->each(fn (Media $media) => $media->delete());
+                    $product->unsetRelation('media');
+                }
+
                 $product->addMedia($path)
                     ->preservingOriginal()
                     ->usingFileName(self::fileNameFor($product))
@@ -96,8 +121,8 @@ class AttachProductPhotos extends Command
                 // A failure after the media row was saved (a resized copy
                 // failing) would leave a photo with missing sizes that a
                 // second run skips as "has a photo", so remove it. The
-                // product had no photo before this run, so whatever is in
-                // the collection now is ours.
+                // product had no photo before this run (or only dead ones,
+                // removed above), so whatever is in the collection now is ours.
                 try {
                     $product->unsetRelation('media');
                     $product->getMedia('product')->each(fn ($media) => $media->delete());
@@ -110,7 +135,9 @@ class AttachProductPhotos extends Command
             }
 
             $attached[] = $product;
-            $report($n, $product->id, $product->name, 'attached');
+            $report($n, $product->id, $product->name, $replace
+                ? "attached (replaced {$dead->count()} photo(s) whose files were missing)"
+                : 'attached');
         }
 
         if ($attached) {
@@ -143,6 +170,33 @@ class AttachProductPhotos extends Command
         $base = Str::slug((string) $product->slug) ?: 'product-' . $product->id;
 
         return Str::limit($base, 150, '') . '.jpg';
+    }
+
+    /**
+     * Whether a photo has lost its original and every resized copy, so it can
+     * only ever show as a broken image (the storefront falls back from a
+     * missing size to the original, and from there to nothing). When the disk
+     * cannot be asked, the answer is "no": never delete what we cannot see.
+     */
+    private static function filesGone(Media $media): bool
+    {
+        try {
+            if (Storage::disk($media->disk)->exists($media->getPathRelativeToRoot())) {
+                return false;
+            }
+
+            $conversionsDisk = Storage::disk($media->conversions_disk ?: $media->disk);
+
+            foreach ($media->getGeneratedConversions()->filter()->keys() as $conversion) {
+                if ($conversionsDisk->exists($media->getPathRelativeToRoot($conversion))) {
+                    return false;
+                }
+            }
+
+            return true;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     private static function isJpeg(string $path): bool

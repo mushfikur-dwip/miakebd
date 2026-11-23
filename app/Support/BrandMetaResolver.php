@@ -144,12 +144,7 @@ class BrandMetaResolver
         // itself as a separate page.
         $slug = $brand->slug;
 
-        $products = Product::query()
-            ->where('product_brand_id', $brand->id)
-            ->where('status', Status::ACTIVE)
-            ->storefront()
-            ->whereNotNull('slug')
-            ->where('slug', '<>', '');
+        $products = self::onSale()->where('product_brand_id', $brand->id);
 
         $count = (clone $products)->count();
 
@@ -223,6 +218,44 @@ class BrandMetaResolver
             // never 404s - but it is kept out of the index as a thin page.
             'robots'      => $count > 0 ? 'index, follow, max-image-preview:large' : 'noindex, follow',
         ];
+    }
+
+    /** What a brand page lists: active, on the website, with a slug to link to. */
+    private static function onSale(): \Illuminate\Database\Eloquent\Builder
+    {
+        return Product::query()
+            ->where('status', Status::ACTIVE)
+            ->storefront()
+            ->whereNotNull('slug')
+            ->where('slug', '<>', '');
+    }
+
+    /**
+     * Each brand page's newest product, keyed by brand slug: the date the
+     * page states as its dateModified (build() above), worked out now in one
+     * grouped query rather than read from 118 half-hour caches. For the
+     * sitemap, which used the brand row's own date - 2026-08-01 for brands
+     * whose products had changed that week.
+     *
+     * @return array<string, \Illuminate\Support\Carbon>
+     */
+    public static function lastModifiedBySlug(): array
+    {
+        $dates = self::onSale()
+            ->whereNotNull('product_brand_id')
+            ->groupBy('product_brand_id')
+            ->toBase()
+            ->selectRaw('product_brand_id, max(updated_at) as last_modified')
+            ->pluck('last_modified', 'product_brand_id');
+
+        $result = [];
+        foreach (ProductBrand::query()->whereIn('id', $dates->keys()->all())->pluck('slug', 'id') as $id => $slug) {
+            if (filled($slug) && filled($dates[$id] ?? null)) {
+                $result[(string) $slug] = \Illuminate\Support\Carbon::parse($dates[$id]);
+            }
+        }
+
+        return $result;
     }
 
     public static function forget(?string $slug): void

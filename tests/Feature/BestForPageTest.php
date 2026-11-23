@@ -11,6 +11,7 @@ use App\Support\CollectionMetaResolver;
 use App\Support\StorefrontPaths;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Tests\Concerns\ReadsSitemap;
 use Tests\TestCase;
 
 /**
@@ -25,6 +26,7 @@ use Tests\TestCase;
 class BestForPageTest extends TestCase
 {
     use RefreshDatabase;
+    use ReadsSitemap;
 
     private ProductCategory $category;
     private ProductBrand $brand;
@@ -225,10 +227,9 @@ class BestForPageTest extends TestCase
         $published = array_column(CollectionMetaResolver::all(CollectionMetaResolver::PAIR), 'slug');
         $this->assertSame(['sunscreen-for-oil-control'], $published);
 
-        $this->artisan('sitemap:generate')->assertSuccessful();
         $this->assertStringContainsString(
             'https://suglow.com/best/sunscreen-for-oil-control',
-            (string) file_get_contents(public_path('sitemap.xml'))
+            $this->sitemapText($this->generateSitemapInto())
         );
 
         $this->artisan('seo:llms')->assertSuccessful();

@@ -5,9 +5,11 @@ namespace Tests\Feature;
 use App\Enums\Ask;
 use App\Enums\Status;
 use App\Models\Product;
+use App\Models\ProductBrand;
+use App\Models\ProductCategory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\File;
+use Tests\Concerns\ReadsSitemap;
 use Tests\TestCase;
 
 /**
@@ -17,8 +19,9 @@ use Tests\TestCase;
 class SeoSitemapRobotsTest extends TestCase
 {
     use RefreshDatabase;
+    use ReadsSitemap;
 
-    private string $dir;
+    private ?string $dir = null;
     private int $sequence = 0;
 
     protected function setUp(): void
@@ -27,15 +30,9 @@ class SeoSitemapRobotsTest extends TestCase
 
         config(['app.url' => 'https://suglow.com']);
         Cache::flush();
-        $this->dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'sitemap-lastmod-' . uniqid();
-        File::ensureDirectoryExists($this->dir);
-    }
-
-    protected function tearDown(): void
-    {
-        File::deleteDirectory($this->dir);
-
-        parent::tearDown();
+        // Dates are compared to the second: a test that crossed a second
+        // boundary between saving a product and asserting its date failed.
+        $this->freezeTime();
     }
 
     private function product(string $slug, array $attributes = []): Product
@@ -58,14 +55,10 @@ class SeoSitemapRobotsTest extends TestCase
     private function generate(): array
     {
         Cache::flush();
-        $this->artisan('sitemap:generate', ['--path' => $this->dir])->assertExitCode(0);
+        // The same directory each time, as on the server.
+        $this->dir = $this->generateSitemapInto([], $this->dir);
 
-        $urls = [];
-        foreach (simplexml_load_string(file_get_contents($this->dir . '/sitemap.xml'))->url as $url) {
-            $urls[(string) $url->loc] = (string) $url->lastmod ?: null;
-        }
-
-        return $urls;
+        return array_map(fn (array $entry) => $entry['lastmod'], $this->sitemapEntries($this->dir));
     }
 
     public function test_the_brand_directory_and_the_flash_sale_are_listed(): void
@@ -125,6 +118,47 @@ class SeoSitemapRobotsTest extends TestCase
             now()->subDays(10)->toAtomString(),
             $urls['https://suglow.com/product-type/serum'] ?? null
         );
+    }
+
+    /**
+     * A brand page states its newest product's date (BrandMetaResolver,
+     * CollectionPage dateModified). The sitemap used the brand ROW's date,
+     * which on the live site was 2026-08-01 for brands whose products changed
+     * in November - telling Google the page had not changed in months.
+     */
+    public function test_a_brand_page_is_dated_by_its_newest_product_not_the_brand_row(): void
+    {
+        $brand = ProductBrand::create(['name' => 'CeraVe', 'slug' => 'cerave', 'status' => Status::ACTIVE]);
+        $brand->forceFill(['updated_at' => now()->subDays(60)])->saveQuietly();
+        $this->product('cream', ['product_brand_id' => $brand->id])
+            ->forceFill(['updated_at' => now()->subDays(20)])->saveQuietly();
+        $this->product('cleanser', ['product_brand_id' => $brand->id])
+            ->forceFill(['updated_at' => now()->subDays(5)])->saveQuietly();
+        // Another brand's product, edited today, must not move this page.
+        $this->product('lipstick');
+
+        $urls = $this->generate();
+
+        $this->assertSame(now()->subDays(5)->toAtomString(), $urls['https://suglow.com/brand/cerave'] ?? null);
+    }
+
+    /** The same for a category, whose page lists its subcategories' products too. */
+    public function test_a_category_page_is_dated_by_its_newest_product_including_subcategories(): void
+    {
+        $skin = ProductCategory::create(['name' => 'Skin Care', 'slug' => 'skin-care', 'status' => Status::ACTIVE]);
+        $sun = ProductCategory::create(['name' => 'Sunscreen', 'slug' => 'sunscreen', 'status' => Status::ACTIVE, 'parent_id' => $skin->id]);
+        foreach ([$skin, $sun] as $category) {
+            $category->forceFill(['updated_at' => now()->subDays(90)])->saveQuietly();
+        }
+        $this->product('toner', ['product_category_id' => $skin->id])
+            ->forceFill(['updated_at' => now()->subDays(30)])->saveQuietly();
+        $this->product('spf-50', ['product_category_id' => $sun->id])
+            ->forceFill(['updated_at' => now()->subDays(4)])->saveQuietly();
+
+        $urls = $this->generate();
+
+        $this->assertSame(now()->subDays(4)->toAtomString(), $urls['https://suglow.com/product-category/skin-care'] ?? null);
+        $this->assertSame(now()->subDays(4)->toAtomString(), $urls['https://suglow.com/product-category/sunscreen'] ?? null);
     }
 
     // --- seo-tech-9: robots.txt ------------------------------------------

@@ -16,11 +16,14 @@ use App\Models\Product;
 use App\Models\Stock;
 use App\Models\User;
 use App\Services\MetaConversionsService;
+use Dipokhalder\Settings\Facades\Settings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Laravel\Sanctum\Sanctum;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -264,8 +267,37 @@ class MetaConversionsTest extends TestCase
         // Stored after the transaction, so the lines and address are there.
         $this->assertSame([(string) $this->product->id], $event['custom_data']['content_ids']);
         $this->assertSame(2, $event['custom_data']['num_items']);
-        $this->assertSame(hash('sha256', 'rangpursadar'), $event['user_data']['ct']);
+        // The district (Meta's city) and its division (Meta's state) - the
+        // thana in the address's `city` column is no city Meta knows.
+        $this->assertSame(hash('sha256', 'rangpur'), $event['user_data']['ct']);
+        $this->assertSame(hash('sha256', 'rangpur'), $event['user_data']['st']);
+        $this->assertStringNotContainsString(hash('sha256', 'rangpursadar'), json_encode($event));
         $this->assertSame(hash('sha256', 'bd'), $event['user_data']['country']);
+    }
+
+    /** Until 2026-11-21 `ct` was the thana and `st` the district: neither matched anyone. */
+    public function test_the_city_is_the_district_and_the_state_its_division(): void
+    {
+        $meta = app(MetaConversionsService::class);
+
+        $data = $meta->userData(null, request(), ['state' => "Cox's Bazar", 'city' => 'Teknaf', 'country' => 'Bangladesh']);
+        $this->assertSame(hash('sha256', 'coxsbazar'), $data['ct'], 'lowercase, no spaces or punctuation');
+        $this->assertSame(hash('sha256', 'chattogram'), $data['st']);
+        $this->assertNotContains(hash('sha256', 'teknaf'), $data);
+
+        $data = $meta->userData(null, request(), ['state' => 'Gazipur', 'city' => 'Tongi']);
+        $this->assertSame(hash('sha256', 'gazipur'), $data['ct']);
+        $this->assertSame(hash('sha256', 'dhaka'), $data['st']);
+
+        // A district the list does not know still names the city; no state is guessed.
+        $data = $meta->userData(null, request(), ['state' => 'Somewhere', 'city' => 'Kotwali']);
+        $this->assertSame(hash('sha256', 'somewhere'), $data['ct']);
+        $this->assertArrayNotHasKey('st', $data);
+
+        // No district, no city: the thana is never used in its place.
+        $data = $meta->userData(null, request(), ['city' => 'Kotwali']);
+        $this->assertArrayNotHasKey('ct', $data);
+        $this->assertArrayNotHasKey('st', $data);
     }
 
     public function test_an_online_payment_is_held_until_it_is_paid(): void
@@ -362,6 +394,209 @@ class MetaConversionsTest extends TestCase
 
         $this->assertSame(2, app(MetaConversionsService::class)->sendPending());
         $this->assertSame(0, DB::table('meta_events')->whereNull('sent_at')->count(), 'the bad one is dropped, not retried forever');
+    }
+
+    // --- refusals that are not about the events ----------------------------
+
+    /** What suglow.com got from Meta from 18 Nov 2026 on, word for word. */
+    private const ACCESS_REVOKED = ['error' => [
+        'message'       => "Unsupported post request. Object with ID '1234567890123456' does not exist, cannot be loaded due to missing permissions, or does not support this operation. Please read the Graph API documentation at https://developers.facebook.com/docs/graph-api",
+        'type'          => 'GraphMethodException',
+        'code'          => 100,
+        'error_subcode' => 33,
+        'fbtrace_id'    => 'Ao67MvXakgCKIwmOvg3Aoek',
+    ]];
+
+    /**
+     * Meta's answers when the token, or its access to the dataset, is what
+     * failed. Every event would be refused the same way, so none is to blame.
+     */
+    public static function accessRefusals(): array
+    {
+        return [
+            'access to the dataset revoked (18 Nov 2026)' => [400, self::ACCESS_REVOKED],
+            'token expired'                               => [400, ['error' => ['message' => 'Error validating access token: Session has expired.', 'type' => 'OAuthException', 'code' => 190, 'error_subcode' => 463]]],
+            'permission missing'                          => [403, ['error' => ['message' => '(#200) Permissions error', 'type' => 'OAuthException', 'code' => 200]]],
+            'unauthorised, no error body'                 => [401, []],
+        ];
+    }
+
+    #[DataProvider('accessRefusals')]
+    public function test_a_token_or_access_refusal_keeps_every_event(int $status, array $body): void
+    {
+        $this->viewEvent('k-1');
+        $this->viewEvent('k-2');
+        $this->viewEvent('k-3');
+
+        Http::fake(['graph.facebook.com/*' => Http::response($body, $status)]);
+
+        $this->assertSame(0, app(MetaConversionsService::class)->sendPending());
+        $this->assertSame(3, DB::table('meta_events')->whereNull('sent_at')->count(), 'kept until the token is fixed, not dropped');
+        Http::assertSentCount(1);
+    }
+
+    public function test_kept_events_go_out_once_meta_accepts_again(): void
+    {
+        $this->viewEvent('r-1');
+        $this->viewEvent('r-2');
+
+        Http::fake(['graph.facebook.com/*' => Http::sequence()
+            ->push(self::ACCESS_REVOKED, 400)
+            ->push(['events_received' => 2])]);
+
+        $meta = app(MetaConversionsService::class);
+        $this->assertSame(0, $meta->sendPending());
+        $this->assertSame(2, $meta->sendPending(), 'the new token sends what waited');
+        $this->assertSame(0, DB::table('meta_events')->whereNull('sent_at')->count());
+    }
+
+    public function test_a_rate_limit_keeps_the_events_without_an_alert(): void
+    {
+        $this->telegramOn();
+        $this->viewEvent('l-1');
+        $this->viewEvent('l-2');
+
+        Http::fake([
+            'graph.facebook.com/*' => Http::response(['error' => ['message' => 'User request limit reached', 'type' => 'OAuthException', 'code' => 17]], 400),
+            'api.telegram.org/*'   => Http::response(['ok' => true]),
+        ]);
+
+        $this->assertSame(0, app(MetaConversionsService::class)->sendPending());
+        $this->assertSame(2, DB::table('meta_events')->whereNull('sent_at')->count(), 'Meta is busy, the events are fine');
+        $this->assertCount(1, $this->metaCalls());
+        $this->assertCount(0, $this->telegramMessages());
+    }
+
+    public function test_access_lost_part_way_through_keeps_the_rest(): void
+    {
+        $this->viewEvent('good-1');
+        $this->viewEvent('bad-1');
+        $this->viewEvent('good-2');
+
+        Http::fake(function (HttpRequest $request) {
+            $ids = array_column($request['data'], 'event_id');
+
+            return match (true) {
+                count($ids) > 1, $ids === ['bad-1'] => Http::response(['error' => ['message' => 'Invalid parameter', 'code' => 100]], 400),
+                $ids === ['good-2']                 => Http::response(self::ACCESS_REVOKED, 400),
+                default                             => Http::response(['events_received' => 1]),
+            };
+        });
+
+        $this->assertSame(1, app(MetaConversionsService::class)->sendPending());
+        $this->assertNull(DB::table('meta_events')->where('event_id', 'good-2')->value('sent_at'), 'waits for the token, not dropped');
+        $this->assertNotNull(DB::table('meta_events')->where('event_id', 'bad-1')->value('sent_at'), 'the bad event is still dropped');
+    }
+
+    public function test_the_shop_is_told_on_telegram_once_a_day_while_meta_refuses(): void
+    {
+        $this->telegramOn();
+        $this->viewEvent('t-1');
+
+        Http::fake([
+            'graph.facebook.com/*' => Http::response(self::ACCESS_REVOKED, 400),
+            'api.telegram.org/*'   => Http::response(['ok' => true]),
+        ]);
+
+        $meta = app(MetaConversionsService::class);
+        $meta->sendPending();
+        $meta->sendPending();
+
+        $messages = $this->telegramMessages();
+        $this->assertCount(1, $messages, 'one message, not one a minute');
+        $this->assertStringContainsString('Meta', $messages[0]);
+        $this->assertStringContainsString('missing permissions', $messages[0], "Meta's own reason");
+        $this->assertStringContainsString('kept', $messages[0]);
+        $this->assertStringContainsString('META_CAPI_TOKEN', $messages[0], 'says what to fix');
+
+        $this->travel(25)->hours();
+        $meta->sendPending();
+
+        $this->assertCount(2, $this->telegramMessages(), 'reminded the next day');
+    }
+
+    public function test_the_shop_is_told_when_meta_accepts_again(): void
+    {
+        $this->telegramOn();
+        $this->viewEvent('w-1');
+
+        Http::fake([
+            'graph.facebook.com/*' => Http::sequence()
+                ->push(self::ACCESS_REVOKED, 400)
+                ->push(['events_received' => 1])
+                ->push(['events_received' => 1]),
+            'api.telegram.org/*'   => Http::response(['ok' => true]),
+        ]);
+
+        $meta = app(MetaConversionsService::class);
+        $meta->sendPending();
+        $meta->sendPending();
+
+        $messages = $this->telegramMessages();
+        $this->assertCount(2, $messages);
+        $this->assertStringContainsString('again', $messages[1]);
+
+        $this->viewEvent('w-2');
+        $meta->sendPending();
+        $this->assertCount(2, $this->telegramMessages(), 'nothing to say while all is well');
+    }
+
+    /** The live server keeps only error-level lines (LOG_LEVEL=error): a warning there is never written. */
+    public function test_a_refusal_is_logged_as_an_error(): void
+    {
+        Log::spy();
+        $this->viewEvent('e-1');
+        Http::fake(['graph.facebook.com/*' => Http::response(self::ACCESS_REVOKED, 400)]);
+
+        $meta = app(MetaConversionsService::class);
+        $meta->sendPending();
+        $meta->sendPending();
+
+        Log::shouldHaveReceived('error')
+            ->withArgs(fn ($message) => str_contains($message, 'Meta') && str_contains($message, 'missing permissions'))
+            ->once();
+    }
+
+    public function test_a_dropped_event_is_logged_as_an_error(): void
+    {
+        Log::spy();
+        $this->viewEvent('good-1');
+        $this->viewEvent('bad-1');
+
+        Http::fake(function (HttpRequest $request) {
+            return in_array('bad-1', array_column($request['data'], 'event_id'), true)
+                ? Http::response(['error' => ['message' => 'Invalid parameter', 'code' => 100]], 400)
+                : Http::response(['events_received' => 1]);
+        });
+
+        app(MetaConversionsService::class)->sendPending();
+
+        Log::shouldHaveReceived('error')
+            ->withArgs(fn ($message) => str_contains($message, 'dropped') && str_contains($message, 'Invalid parameter'))
+            ->once();
+    }
+
+    private function telegramOn(): void
+    {
+        Settings::group('telegram')->set([
+            'telegram_status'    => Ask::YES,
+            'telegram_bot_token' => 'TEST-TOKEN',
+            'telegram_chat_id'   => '-100123',
+        ]);
+    }
+
+    /** @return array<int,string> texts sent to Telegram, oldest first */
+    private function telegramMessages(): array
+    {
+        return Http::recorded(fn (HttpRequest $request) => str_contains($request->url(), 'api.telegram.org'))
+            ->map(fn ($pair) => (string) $pair[0]['text'])
+            ->values()
+            ->all();
+    }
+
+    private function metaCalls(): array
+    {
+        return Http::recorded(fn (HttpRequest $request) => str_contains($request->url(), 'graph.facebook.com'))->all();
     }
 
     public function test_old_events_are_pruned(): void

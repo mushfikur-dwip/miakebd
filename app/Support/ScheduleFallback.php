@@ -67,7 +67,10 @@ class ScheduleFallback
             // order turning Delivered when Steadfast delivered it).
             'steadfast-status' => [600, fn () => Artisan::call('steadfast:sync-status', ['--limit' => 40])],
             'product-feed' => [3600, fn () => Artisan::call('feeds:products')],
-            'sitemap' => [86400, fn () => Artisan::call('sitemap:generate')],
+            // The same quarter-hourly check the cron runs: a few aggregate
+            // queries, and the build only when something listed changed or a
+            // new day began (GenerateSitemap --if-changed).
+            'sitemap' => [900, fn () => Artisan::call('sitemap:generate', ['--if-changed' => true])],
             'llms' => [86400, fn () => Artisan::call('seo:llms')],
             'seo-generate' => [86400, fn () => Artisan::call('seo:generate')],
             'indexnow' => [3600, fn () => Artisan::call('indexnow:submit')],

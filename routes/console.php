@@ -12,7 +12,15 @@ Artisan::command('inspire', function () {
 // storefront leaves the jobs below to the cron.
 Schedule::call(fn () => \App\Support\ScheduleFallback::heartbeat())->name('schedule-heartbeat')->everyMinute();
 
-Schedule::command('sitemap:generate')->dailyAt('02:00')->withoutOverlapping();
+// The sitemap index and its section files (see GenerateSitemap). Every quarter
+// of an hour a few COUNT/MAX queries ask whether anything listed in it changed
+// - a product, category, brand, page or blog post - and only then is it
+// rebuilt, so a new product reaches Google's sitemap within fifteen minutes,
+// not at the next 02:00. The full rebuild after seo:generate (02:20) catches
+// product-type and concern pages that it publishes without touching any row's
+// date.
+Schedule::command('sitemap:generate --if-changed')->everyFifteenMinutes()->withoutOverlapping(10);
+Schedule::command('sitemap:generate')->dailyAt('02:40')->withoutOverlapping(10);
 
 // /llms.txt for answer engines, from the live catalogue. See GenerateLlmsTxt.
 Schedule::command('seo:llms')->dailyAt('02:10')->withoutOverlapping();

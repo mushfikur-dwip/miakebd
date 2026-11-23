@@ -1,3 +1,5 @@
+> **DO NOT DEPLOY `suglow-COURIER-LIVE-2026-11-17.zip` (retired 2026-11-19).** It went live (bundle `app-27Pl2_a5.js`), and its code is inside `suglow-POS-ROUNDING-2026-11-19.zip`, which was built on it: deploy that zip with `DEPLOY-POS-ROUNDING-2026-11-19.md`. The old zip is in `old-releases-do-not-deploy`; deploying it after the new one would take away the POS whole-taka rounding. The description below is kept as history.
+
 # Deploy: Steadfast fixed and live - customer risk that works, parcel status that updates itself, a clearer Online Orders list (2026-11-17)
 
 One zip: `suglow-COURIER-LIVE-2026-11-17.zip`, the whole website code.
@@ -68,24 +70,7 @@ it if anything on the list looks wrong and send the output.
 
 ## Deploy
 
-Over SSH, one command per line:
-
-    cd ~/domains/suglow.com/public_html
-    php artisan down
-    unzip -o suglow-COURIER-LIVE-2026-11-17.zip
-    rm suglow-COURIER-LIVE-2026-11-17.zip
-    composer dump-autoload
-    php artisan optimize:clear
-    php artisan migrate --force
-    php artisan route:cache
-    php artisan view:cache
-    php artisan up
-
-Or in one paste:
-
-    cd ~/domains/suglow.com/public_html && php artisan down --retry=60 && unzip -o suglow-COURIER-LIVE-2026-11-17.zip && rm suglow-COURIER-LIVE-2026-11-17.zip && composer dump-autoload && php artisan optimize:clear && php artisan migrate --force && php artisan route:cache && php artisan view:cache ; php artisan up
-
-No new packages: `composer install` is not needed.
+Retired: do not deploy this zip. Use `DEPLOY-POS-ROUNDING-2026-11-19.md`.
 
 ## Then, once: the webhook
 

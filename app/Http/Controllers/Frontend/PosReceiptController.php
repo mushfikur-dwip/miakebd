@@ -172,6 +172,7 @@ class PosReceiptController extends Controller
             'subtotal'  => AppLibrary::currencyAmountFormat($order->subtotal),
             'tax'       => (float) $order->tax > 0 ? AppLibrary::currencyAmountFormat($order->tax) : '',
             'discount'  => (float) $order->discount > 0 ? AppLibrary::currencyAmountFormat($order->discount) : '',
+            'rounding'  => (float) ($order->rounding ?? 0) > 0 ? AppLibrary::currencyAmountFormat($order->rounding) : '',
             'total'     => AppLibrary::currencyAmountFormat($order->total),
             'paid_by'   => $order->pos_payment_method ? trans('posPaymentMethod.' . $order->pos_payment_method) : '',
             // Each part of a split by its method and amount. The card digits

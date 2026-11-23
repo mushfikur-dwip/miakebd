@@ -1279,6 +1279,9 @@ Route::group(['prefix' => 'frontend'], function () {
     // outbound request; the controller prices everything from the database, so
     // nothing here can inflate what ads are optimised on.
     Route::post('/track', [TrackingController::class, 'store'])->middleware('throttle:60,1,track');
+    // The guest form or a sign-in naming the anonymous checkout events it
+    // came after, so they carry the customer (App\Support\AnonymousEventHold).
+    Route::post('/track/identify', [TrackingController::class, 'identify'])->middleware('throttle:20,1,track-identify');
 
     Route::prefix('country-state-city')->group(function () {
         Route::get('/countries', [FrontendCountryStateCityController::class, 'countries']);

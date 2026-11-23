@@ -17,6 +17,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
+use Tests\Concerns\ReadsSitemap;
 use Tests\TestCase;
 
 /**
@@ -28,6 +29,7 @@ use Tests\TestCase;
 class FashionPageTest extends TestCase
 {
     use RefreshDatabase;
+    use ReadsSitemap;
 
     private int $sequence = 0;
 
@@ -62,9 +64,9 @@ class FashionPageTest extends TestCase
     }
 
     /**
-     * Fashion > Women's Fashion (Jewellery 3, Saree 2), Men's Fashion
-     * (Panjabi, empty), Bags (1 filed straight under it) - beside a cosmetics
-     * category with one product.
+     * Fashion > Women's Fashion (Saree 2), Men's Fashion (Panjabi, empty),
+     * Bags (1 filed straight under it), Jewellery (3 filed straight under
+     * it) - beside a cosmetics category with one product.
      *
      * @return array<string, ProductCategory>
      */
@@ -75,7 +77,7 @@ class FashionPageTest extends TestCase
         $women     = ProductCategory::where('slug', 'womens-fashion')->firstOrFail();
         $men       = ProductCategory::where('slug', 'mens-fashion')->firstOrFail();
         $bags      = ProductCategory::where('slug', 'bags')->firstOrFail();
-        $jewellery = $this->category('Jewellery', 'jewellery', $women);
+        $jewellery = ProductCategory::where('slug', 'jewellery')->firstOrFail();
         $saree     = $this->category('Saree', 'saree', $women);
         $panjabi   = $this->category('Panjabi', 'panjabi', $men);
         $skin      = $this->category('Skin Care', 'skin-care');
@@ -136,17 +138,39 @@ class FashionPageTest extends TestCase
         $this->assertFalse(Fashion::exists());
     }
 
-    public function test_setup_creates_the_three_departments_once_and_in_order(): void
+    public function test_setup_creates_the_four_departments_once_and_in_order(): void
     {
         $this->artisan('fashion:setup')->assertSuccessful();
         $this->artisan('fashion:setup')->assertSuccessful();
 
         $this->assertSame(1, ProductCategory::where('slug', 'fashion')->count());
-        $this->assertSame(4, ProductCategory::count());
+        $this->assertSame(5, ProductCategory::count());
         $this->assertSame(
-            ["Women's Fashion", "Men's Fashion", 'Bags'],
+            ["Women's Fashion", "Men's Fashion", 'Bags', 'Jewellery'],
             array_column(Fashion::tree()['departments'], 'name')
         );
+    }
+
+    public function test_setup_adds_jewellery_to_a_shop_that_already_has_the_first_three(): void
+    {
+        // The live shop ran fashion:setup on 2026-11-15, before Jewellery existed.
+        $root = ProductCategory::create(['name' => 'Fashion', 'slug' => 'fashion', 'status' => Status::ACTIVE]);
+        foreach ([["Women's Fashion", 'womens-fashion'], ["Men's Fashion", 'mens-fashion'], ['Bags', 'bags']] as [$name, $slug]) {
+            ProductCategory::create(['name' => $name, 'slug' => $slug, 'status' => Status::ACTIVE, 'parent_id' => $root->id]);
+        }
+
+        $this->artisan('fashion:setup')
+            ->expectsOutputToContain('Creating category: Fashion > Jewellery')
+            ->expectsOutputToContain('Done: 1 category created.')
+            ->assertSuccessful();
+
+        $jewellery = ProductCategory::where('slug', 'jewellery')->firstOrFail();
+        $this->assertSame($root->id, (int) $jewellery->parent_id);
+        $this->assertSame(Status::ACTIVE, (int) $jewellery->status);
+        $this->assertSame(['Women', 'Men', 'Bags', 'Jewellery'], array_map(
+            fn (array $department) => Fashion::shortLabel($department['name']),
+            Fashion::tree()['departments']
+        ));
     }
 
     public function test_setup_dry_run_creates_nothing(): void
@@ -201,7 +225,7 @@ class FashionPageTest extends TestCase
 
         // Only pages that sell something: Men's Fashion and Panjabi are empty.
         $categories = $this->node($graph, 'ItemList', '/fashion#categories');
-        $this->assertSame(["Women's Fashion", 'Jewellery', 'Saree', 'Bags'], array_column($categories['itemListElement'], 'name'));
+        $this->assertSame(["Women's Fashion", 'Saree', 'Bags', 'Jewellery'], array_column($categories['itemListElement'], 'name'));
 
         $products = $this->node($graph, 'ItemList', '/fashion#products');
         $this->assertSame(6, $products['numberOfItems']);
@@ -221,12 +245,7 @@ class FashionPageTest extends TestCase
         $this->assertStringContainsString('noindex, follow', $html);
         $this->assertStringContainsString('<h1>Fashion for Women & Men</h1>', $this->prerender($html));
 
-        $directory = sys_get_temp_dir() . '/suglow-fashion-sitemap-' . uniqid();
-        mkdir($directory);
-        $this->artisan('sitemap:generate', ['--path' => $directory])->assertExitCode(0);
-        $this->assertStringNotContainsString('/fashion', (string) file_get_contents($directory . '/sitemap.xml'));
-        @unlink($directory . '/sitemap.xml');
-        @rmdir($directory);
+        $this->assertStringNotContainsString('/fashion', $this->sitemapText($this->generateSitemapInto()));
     }
 
     public function test_the_sitemap_and_llms_txt_list_the_department_once_it_sells(): void
@@ -236,8 +255,8 @@ class FashionPageTest extends TestCase
         $directory = sys_get_temp_dir() . '/suglow-fashion-files-' . uniqid();
         mkdir($directory);
 
-        $this->artisan('sitemap:generate', ['--path' => $directory])->assertExitCode(0);
-        $xml = (string) file_get_contents($directory . '/sitemap.xml');
+        $this->generateSitemapInto([], $directory);
+        $xml = $this->sitemapText($directory);
         $this->assertStringContainsString('<loc>https://suglow.com/fashion</loc>', $xml);
         $this->assertStringContainsString('<loc>https://suglow.com/product-category/jewellery</loc>', $xml);
         // The root's own category address is a redirect, never a listed page.
@@ -265,11 +284,11 @@ class FashionPageTest extends TestCase
         $data = $this->getJson('/api/frontend/fashion')->assertOk()->json('data');
 
         $this->assertSame('Fashion for Women & Men', $data['heading']);
-        $this->assertSame(['Women', 'Men', 'Bags'], array_column($data['departments'], 'label'));
-        $this->assertSame(['women', 'men', null], array_column($data['departments'], 'audience'));
-        $this->assertSame([5, 0, 1], array_column($data['departments'], 'count'));
-        $this->assertSame(['Jewellery', 'Saree'], array_column($data['departments'][0]['categories'], 'name'));
-        $this->assertSame([3, 2], array_column($data['departments'][0]['categories'], 'count'));
+        $this->assertSame(['Women', 'Men', 'Bags', 'Jewellery'], array_column($data['departments'], 'label'));
+        $this->assertSame(['women', 'men', null, null], array_column($data['departments'], 'audience'));
+        $this->assertSame([2, 0, 1, 3], array_column($data['departments'], 'count'));
+        $this->assertSame(['Saree'], array_column($data['departments'][0]['categories'], 'name'));
+        $this->assertSame([2], array_column($data['departments'][0]['categories'], 'count'));
         // No picture uploaded: the page draws its own tile, not the grey placeholder.
         $this->assertNull($data['departments'][0]['image']);
         $this->assertNull($data['banner']);
@@ -331,7 +350,7 @@ class FashionPageTest extends TestCase
 
         $trail = $this->node($this->graph($html), 'BreadcrumbList');
         $this->assertSame(
-            ['https://suglow.com/', 'https://suglow.com/fashion', 'https://suglow.com/product-category/womens-fashion', 'https://suglow.com/product-category/jewellery'],
+            ['https://suglow.com/', 'https://suglow.com/fashion', 'https://suglow.com/product-category/jewellery'],
             array_column($trail['itemListElement'], 'item')
         );
     }
@@ -390,12 +409,18 @@ class FashionPageTest extends TestCase
         $text = ProductSeoText::compose($churi, ProductNameFacts::parse($churi->name, []));
 
         $this->assertStringContainsString('It is part of the Jewellery range at Suglow Fashion', $text['description']);
-        $this->assertStringContainsString('for women', $text['description']);
+        // Jewellery is a department of its own, not Women's: churi, clips and
+        // bands are not said to be for anyone in particular.
+        $this->assertStringNotContainsString('for women', $text['description']);
         $this->assertStringContainsString('7-day return policy', $text['description']);
         $this->assertStringNotContainsStringIgnoringCase('authentic', $text['description']);
         $this->assertStringNotContainsStringIgnoringCase('imports', $text['description']);
         $this->assertContains('jewellery price in bangladesh', $text['keywords']);
         $this->assertContains('suglow fashion', $text['keywords']);
+
+        // A saree sits under Women's Fashion, and its text says who it is for.
+        $saree = Product::with(['category', 'brand', 'variations'])->where('name', 'Cotton Saree Blue')->firstOrFail();
+        $this->assertStringContainsString('for women', ProductSeoText::compose($saree, ProductNameFacts::parse($saree->name, []))['description']);
     }
 
     public function test_seo_generate_gives_a_fashion_item_no_cosmetic_type(): void
@@ -416,11 +441,11 @@ class FashionPageTest extends TestCase
     {
         $categories = $this->department();
 
-        $this->assertSame(['Jewellery', 'Saree'], array_column(FashionPage::build()['departments'][0]['categories'], 'name'));
+        $this->assertSame(['Saree'], array_column(FashionPage::build()['departments'][0]['categories'], 'name'));
 
         $this->category('Kurti', 'kurti', $categories['women']);
 
-        $this->assertSame(['Jewellery', 'Saree', 'Kurti'], array_column(FashionPage::build()['departments'][0]['categories'], 'name'));
+        $this->assertSame(['Saree', 'Kurti'], array_column(FashionPage::build()['departments'][0]['categories'], 'name'));
     }
 
     public function test_renaming_the_fashion_category_keeps_the_page_open(): void
@@ -493,6 +518,7 @@ class FashionPageTest extends TestCase
         $this->assertSame('women', Fashion::audienceOf($categories['saree']->id));
         $this->assertSame('men', Fashion::audienceOf($categories['panjabi']->id));
         $this->assertNull(Fashion::audienceOf($categories['bags']->id));
+        $this->assertNull(Fashion::audienceOf($categories['jewellery']->id), 'hair clips and churi are not only for women');
         $this->assertNull(Fashion::audienceOf($categories['skin']->id));
 
         $this->assertTrue(Fashion::has($categories['saree']->id));

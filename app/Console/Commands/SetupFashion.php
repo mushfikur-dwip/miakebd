@@ -10,8 +10,8 @@ use Illuminate\Console\Command;
 
 /**
  * Creates the fashion department's own categories when they are missing:
- * Fashion, and under it Women's Fashion, Men's Fashion and Bags - the three
- * picture buttons of /fashion, in that order.
+ * Fashion, and under it Women's Fashion, Men's Fashion, Bags and Jewellery -
+ * the picture buttons of /fashion, in that order.
  *
  * Run once after the release that brought /fashion. The page is driven by
  * the category tree (App\Support\Fashion), so without the "fashion" category
@@ -26,7 +26,7 @@ class SetupFashion extends Command
 {
     protected $signature = 'fashion:setup {--dry-run : Show what would be created without creating it}';
 
-    protected $description = "Create the fashion department's categories (Fashion > Women's Fashion, Men's Fashion, Bags) when they are missing";
+    protected $description = "Create the fashion department's categories (Fashion > Women's Fashion, Men's Fashion, Bags, Jewellery) when they are missing";
 
     /** The departments a new shop starts with. The owner can add more under Fashion. */
     public const DEPARTMENTS = [
@@ -35,6 +35,10 @@ class SetupFashion extends Command
         // The owner's third button (2026-11-15): bags have a department of
         // their own beside Women and Men.
         ['name' => 'Bags', 'slug' => 'bags'],
+        // Owner, 2026-11-23: a Jewellery department beside them, holding the
+        // churi, jhumka, earrings, rings, nose pins, payel and the hair clips
+        // and bands (products:jewellery moves the existing ones in).
+        ['name' => 'Jewellery', 'slug' => 'jewellery'],
     ];
 
     public function handle(): int
@@ -104,7 +108,7 @@ class SetupFashion extends Command
         $this->info($dryRun
             ? "Dry run: {$created} " . ($created === 1 ? 'category' : 'categories') . ' would be created.'
             : "Done: {$created} " . ($created === 1 ? 'category' : 'categories') . ' created.');
-        $this->line("Add your own categories under Women's Fashion, Men's Fashion or Bags in Admin > Settings > Product Categories; each one shows on /fashion by itself.");
+        $this->line("Add your own categories under Women's Fashion, Men's Fashion, Bags or Jewellery in Admin > Settings > Product Categories; each one shows on /fashion by itself.");
 
         return self::SUCCESS;
     }

@@ -9,6 +9,7 @@ use App\Models\ProductBrand;
 use Dipokhalder\Settings\Facades\Settings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Tests\Concerns\ReadsSitemap;
 use Tests\TestCase;
 
 /**
@@ -18,6 +19,7 @@ use Tests\TestCase;
 class BrandPageTest extends TestCase
 {
     use RefreshDatabase;
+    use ReadsSitemap;
 
     private ProductBrand $brand;
     private int $sequence = 0;
@@ -205,13 +207,7 @@ class BrandPageTest extends TestCase
         $this->product('CeraVe Cream');
         ProductBrand::create(['name' => 'Empty Brand', 'slug' => 'empty-brand', 'status' => Status::ACTIVE]);
 
-        $directory = storage_path('framework/testing/sitemap-' . uniqid());
-        mkdir($directory, 0777, true);
-
-        $this->artisan('sitemap:generate', ['--path' => $directory])->assertSuccessful();
-        $xml = file_get_contents($directory . '/sitemap.xml');
-        @unlink($directory . '/sitemap.xml');
-        @rmdir($directory);
+        $xml = $this->sitemapText($this->generateSitemapInto());
 
         $this->assertStringContainsString('<loc>' . url('/brand/cerave') . '</loc>', $xml);
         $this->assertStringContainsString('<loc>' . url('/offers') . '</loc>', $xml);

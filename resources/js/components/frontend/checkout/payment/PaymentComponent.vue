@@ -361,23 +361,32 @@ export default {
         // shared device the persisted cart's address can still be whoever
         // used this browser before. A pick-up order has no shipping address,
         // only its outlet, so state/city/address are left blank for one.
+        // The cart's shipping address is read straight out of localStorage
+        // and never re-checked against who is signed in now - a sign-out and
+        // a different sign-in on the same browser keeps the cart, address
+        // included - so AddressResource's user_id has to be checked here
+        // before any of state/city/address is sent.
         leadFields: function () {
             const profile = this.profile || {};
             const address = this.orderType === orderTypeEnum.PICK_UP ? {} : (this.getShippingAddress || {});
+            const addressIsProfiles = !!address.user_id && String(address.user_id) === String(profile.id);
 
             return {
                 name: profile.name || '',
                 phone: profile.phone || '',
-                state: address.state || '',
-                city: address.city || '',
-                address: address.address || '',
+                state: addressIsProfiles ? (address.state || '') : '',
+                city: addressIsProfiles ? (address.city || '') : '',
+                address: addressIsProfiles ? (address.address || '') : '',
             };
         },
         // Who the stored token must belong to - this session's own user id,
         // so a second person on the same device never lands on the first
-        // person's row.
+        // person's row. Falls back to the tab-scoped anonymous id on the
+        // (unexpected) chance this is reached with no profile at all, rather
+        // than binding the token to the literal string "undefined".
         leadOwner: function () {
-            return String((this.profile || {}).id);
+            const id = (this.profile || {}).id;
+            return id ? String(id) : checkoutLead.anonOwner();
         },
         money(amount) {
             const setting = this.setting || {};

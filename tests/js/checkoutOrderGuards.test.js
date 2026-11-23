@@ -27,7 +27,7 @@ vm.runInNewContext((await transform(descriptor.script.content, { format: 'cjs' }
         if (name.endsWith('/phoneService')) return { display: () => '' };
         // Checkout-lead capture (Task 3) is exercised on its own in
         // checkoutLead.test.js; here it only needs to not throw.
-        if (name.endsWith('/checkoutLead')) return { capture() {}, fromCart: () => ({ items: [], total: 0 }), reset() {} };
+        if (name.endsWith('/checkoutLead')) return { capture() {}, fromCart: () => ({ items: [], total: 0 }), reset() {}, anonOwner: () => 'anon:test' };
         if (name.endsWith('/env')) return { API_URL: 'https://suglow.test' };
         return {};
     },

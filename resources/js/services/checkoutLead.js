@@ -8,13 +8,19 @@
  * capture must never surface an error to the customer or hold up a tap.
  *
  * The token is bound to its owner - String(authInfo.id) once a session
- * exists, or "anon" on the guest form before one does - and kept in
+ * exists, or anonOwner() on the guest form before one does - and kept in
  * localStorage as { token, owner } rather than a bare string. A shared
  * device signing out of one account and into (or as a guest into) another
  * must start a new row, never overwrite the first person's with the
  * second's; token(owner) only hands back the stored token when its owner
  * still matches, and mints a fresh one otherwise. A plain old string value,
  * or anything that fails to parse, counts as no token at all.
+ *
+ * anonOwner() is "anon:" plus an id kept in sessionStorage - per tab, not per
+ * device - so two anonymous shoppers on the same shared computer (two tabs,
+ * or one after another with the tab closed and reopened) never land on the
+ * same row just because they were both "anon". Falls back to an id made once
+ * per page load when sessionStorage itself throws.
  *
  * Minted with crypto.randomUUID when it exists; failing that,
  * crypto.getRandomValues as 32 hex characters; failing that too, a string
@@ -34,13 +40,17 @@ import axios from "axios";
 import phoneService from "./phoneService";
 
 const TOKEN_KEY = "checkout-lead-token";
-const ANONYMOUS_OWNER = "anon";
+const ANON_KEY = "checkout-lead-attempt";
 
 export const DEBOUNCE_MS = 1500;
 
 let timer = null;
 let pending = null;
 let pendingOwner = null;
+
+// Used only when sessionStorage itself throws - still one id per page load,
+// not a new one on every call, so repeated captures in that tab still agree.
+let anonFallbackId = null;
 
 function randomChunk() {
     return Math.random().toString(36).slice(2);
@@ -70,6 +80,33 @@ function makeToken() {
     return (randomChunk() + randomChunk() + randomChunk() + Date.now().toString(36)).padEnd(16, "0").slice(0, 40);
 }
 
+/**
+ * "anon:" plus an id scoped to this tab (sessionStorage, not localStorage),
+ * so a second anonymous shopper on the same shared device - a new tab, or
+ * this one reopened - gets their own id rather than reusing whoever typed
+ * here before.
+ */
+function anonOwner() {
+    try {
+        let id = window.sessionStorage.getItem(ANON_KEY);
+
+        if (!id) {
+            id = makeToken();
+            window.sessionStorage.setItem(ANON_KEY, id);
+        }
+
+        return "anon:" + id;
+    } catch (e) {
+        // No sessionStorage (private window): one id for the rest of this
+        // page's life is still better than a new one on every call.
+        if (!anonFallbackId) {
+            anonFallbackId = makeToken();
+        }
+
+        return "anon:" + anonFallbackId;
+    }
+}
+
 /** The stored { token, owner } record, or null for anything else - missing, a legacy bare string, or corrupt JSON. */
 function storedRecord() {
     let raw;
@@ -96,7 +133,7 @@ function storedRecord() {
 }
 
 function token(owner) {
-    const who = owner || ANONYMOUS_OWNER;
+    const who = owner || anonOwner();
     const stored = storedRecord();
 
     if (stored && stored.owner === who) {
@@ -143,6 +180,7 @@ function send(payload, owner) {
 export default {
     DEBOUNCE_MS,
     token,
+    anonOwner,
 
     /** Cart lines as the storefront cart stores them, trimmed to what a lead needs. */
     fromCart(lines, total) {

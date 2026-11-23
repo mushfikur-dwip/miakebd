@@ -310,15 +310,23 @@ export default {
             const profile = this.profile || {};
 
             if (profile.phone) {
+                // AddressResource carries user_id - without this check, an
+                // address left behind by whoever used this browser before
+                // (it is only dropped above when its id is not in THIS
+                // profile's address list, which an anonymous read cannot do)
+                // would be sent as if it were this profile's own.
+                const address = shipping || {};
+                const addressIsProfiles = !!address.user_id && String(address.user_id) === String(profile.id);
+
                 checkoutLead.capture({
                     step: 2,
                     name: profile.name || '',
                     phone: profile.phone,
-                    state: (shipping || {}).state || '',
-                    city: (shipping || {}).city || '',
-                    address: (shipping || {}).address || '',
+                    state: addressIsProfiles ? (address.state || '') : '',
+                    city: addressIsProfiles ? (address.city || '') : '',
+                    address: addressIsProfiles ? (address.address || '') : '',
                     ...checkoutLead.fromCart(this.$store.getters['frontendCart/lists'] || [], this.total),
-                }, { owner: String(profile.id) });
+                }, { owner: profile.id ? String(profile.id) : checkoutLead.anonOwner() });
             }
         },
         changeOrderType: function (e) {

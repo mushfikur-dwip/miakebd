@@ -44,7 +44,7 @@ function storage(initial = {}) {
 // A manual setTimeout/clearTimeout, so the 1.5 s debounce is driven by hand
 // (flush) instead of a real clock - the same trick as pixelIdentify.test.js's
 // tab(), adapted for a timer that can also be cancelled.
-function sandbox({ localStorage = storage(), crypto, failPost = false } = {}) {
+function sandbox({ localStorage = storage(), sessionStorage = storage(), crypto, failPost = false } = {}) {
     const run = { posts: [], timers: new Map(), nextId: 1, failPost };
     run.setTimeout = (fn) => {
         const id = run.nextId++;
@@ -60,6 +60,7 @@ function sandbox({ localStorage = storage(), crypto, failPost = false } = {}) {
 
     const window = {
         localStorage,
+        sessionStorage,
         // Padded to the server's minimum length - a short id like "uuid-1"
         // is realistic for a cheap fake but would fail the pattern tests.
         crypto: crypto === undefined ? { randomUUID: () => ('uuid-' + (run.nextId++)).padEnd(16, '0') } : crypto,
@@ -169,6 +170,49 @@ test('corrupt JSON in storage is treated as no token, without throwing', () => {
 
     assert.doesNotThrow(() => run.service.token('7'));
     assert.match(run.service.token('7'), TOKEN_PATTERN);
+});
+
+// Finding 1, fix round 2 (security review): "anon" was one shared owner for
+// every anonymous visitor on a device - a second person on a shared computer
+// landed on the first person's row. anonOwner() scopes that to the tab.
+test('anonOwner() is stable within one sessionStorage', () => {
+    const run = sandbox();
+
+    const first = run.service.anonOwner();
+    assert.equal(run.service.anonOwner(), first);
+    assert.match(first, /^anon:/);
+});
+
+test('a fresh sessionStorage gives a different anonOwner, and therefore a different token', () => {
+    const a = sandbox({ crypto: { randomUUID: () => 'tab-a-00000000000000000000' } });
+    const b = sandbox({ crypto: { randomUUID: () => 'tab-b-00000000000000000000' } });
+
+    const ownerA = a.service.anonOwner();
+    const ownerB = b.service.anonOwner();
+    assert.notEqual(ownerA, ownerB, 'two tabs (two sessionStorages) never share an owner');
+
+    assert.notEqual(a.service.token(ownerA), b.service.token(ownerB));
+});
+
+test('a throwing sessionStorage gives no throw, and a stable value for the rest of that page load', () => {
+    const broken = {
+        getItem: () => { throw new Error('denied'); },
+        setItem: () => { throw new Error('denied'); },
+        removeItem: () => { throw new Error('denied'); },
+    };
+    const run = sandbox({ sessionStorage: broken });
+
+    let first;
+    assert.doesNotThrow(() => { first = run.service.anonOwner(); });
+    assert.match(first, /^anon:/);
+    assert.equal(run.service.anonOwner(), first, 'still the same id on a later call in the same page load');
+});
+
+test('token(owner) with a falsy owner falls back to anonOwner()', () => {
+    const run = sandbox();
+
+    assert.equal(run.service.token(), run.service.token(run.service.anonOwner()));
+    assert.equal(run.service.token(''), run.service.token(run.service.anonOwner()));
 });
 
 test('capture binds the eventual post to the owner given in options, debounced or immediate', () => {
@@ -295,14 +339,17 @@ async function source(path) {
     return fs.readFile(new URL('../../resources/js/' + path, import.meta.url), 'utf8');
 }
 
-test('GuestGateComponent captures step 1 as "anon" behind a phone-valid guard, and step 2 under the new session owner right after the address is saved', async () => {
+test('GuestGateComponent captures step 1 under the tab-scoped anonymous owner behind a phone-valid guard, and step 2 under the new session owner right after the address is saved', async () => {
     const gate = await source('components/frontend/checkout/checkout/GuestGateComponent.vue');
 
     assert.match(gate, /import checkoutLead from "\.\.\/\.\.\/\.\.\/\.\.\/services\/checkoutLead";/);
 
-    const guardMatch = gate.match(/if \(!phoneService\.isValid\(this\.form\.phone\)\) \{\s*return;\s*\}([\s\S]{0,700})/);
+    const guardMatch = gate.match(/if \(!phoneService\.isValid\(this\.form\.phone\)\) \{\s*return;\s*\}([\s\S]{0,900})/);
     assert.ok(guardMatch, 'a phoneService.isValid guard exists');
-    assert.match(guardMatch[1], /checkoutLead\.capture\(\{[\s\S]*?step: 1[\s\S]*?owner: "anon"/, 'step 1 has no session yet - owner is "anon"');
+    // Finding 1, fix round 2: no bare "anon" any more - every anonymous
+    // capture is scoped to this tab via checkoutLead.anonOwner().
+    assert.match(guardMatch[1], /checkoutLead\.capture\(\{[\s\S]*?step: 1[\s\S]*?owner: checkoutLead\.anonOwner\(\)/, 'step 1 has no session yet');
+    assert.doesNotMatch(guardMatch[1], /owner: "anon"/);
 
     const saved = gate.indexOf('frontendCart/billingAddress');
     const stepTwo = gate.indexOf('step: 2');
@@ -312,13 +359,16 @@ test('GuestGateComponent captures step 1 as "anon" behind a phone-valid guard, a
     assert.ok(saved > 0 && stepTwo > saved, 'step 2 is captured after the address is saved');
     assert.ok(nowTrue > 0 && nowTrue > stepTwo, 'step 2 is sent with { now: true, ... }');
     assert.ok(identified > nowTrue, 'sent before identify()/the router push to payment');
-    assert.match(gate.slice(stepTwo, identified), /owner: String\(this\.\$store\.getters\.authInfo\.id\)/,
-        'step 2 is bound to the guest session this form just started, not "anon" any more');
+    const stepTwoBlock = gate.slice(stepTwo, identified);
+    // Defensive fallback (fix round 2): the new guest session's id when it
+    // came through, never the literal string "undefined".
+    assert.match(stepTwoBlock, /guestId \? String\(guestId\) : checkoutLead\.anonOwner\(\)/,
+        'step 2 is bound to the guest session this form just started, falling back to the tab owner only if that session id is missing');
 
     assert.match(gate, /\$t\('message\.checkout_details_saved'\)/);
 });
 
-test('CheckoutComponent captures step 2 at the end of syncAddresses, name/phone from the profile only, gated on authInfo.phone', async () => {
+test('CheckoutComponent captures step 2 at the end of syncAddresses, name/phone from the profile only, gated on authInfo.phone, and the address only when it is the profile\'s own', async () => {
     const checkout = await source('components/frontend/checkout/checkout/CheckoutComponent.vue');
 
     assert.match(checkout, /import checkoutLead from "\.\.\/\.\.\/\.\.\/\.\.\/services\/checkoutLead";/);
@@ -330,12 +380,19 @@ test('CheckoutComponent captures step 2 at the end of syncAddresses, name/phone 
     assert.match(method, /if \(profile\.phone\)/);
     assert.match(method, /name: profile\.name \|\| ''/);
     assert.match(method, /phone: profile\.phone,/);
-    assert.doesNotMatch(method, /\(shipping \|\| \{\}\)\.phone|address\.full_name|address\.phone/,
+    assert.doesNotMatch(method, /\(shipping \|\| \{\}\)\.phone|address\.full_name|address\.phone \|\|/,
         'name/phone never fall back to the shipping address');
-    assert.match(method, /owner: String\(profile\.id\)/);
+    // Finding 2: the shipping address is only sent once it is confirmed to be
+    // this profile's own address (AddressResource.user_id), never blindly.
+    assert.match(method, /addressIsProfiles\s*=\s*!!address\.user_id\s*&&\s*String\(address\.user_id\)\s*===\s*String\(profile\.id\)/);
+    assert.match(method, /state: addressIsProfiles \? \(address\.state \|\| ''\) : ''/);
+    assert.match(method, /city: addressIsProfiles \? \(address\.city \|\| ''\) : ''/);
+    assert.match(method, /address: addressIsProfiles \? \(address\.address \|\| ''\) : ''/);
+    // Finding 1, fix round 2: never the literal string "undefined".
+    assert.match(method, /owner: profile\.id \? String\(profile\.id\) : checkoutLead\.anonOwner\(\)/);
 });
 
-test('PaymentComponent captures step 3 in mounted, step 4 before frontendOrder/save, resets on success, and binds every capture to the profile id', async () => {
+test('PaymentComponent captures step 3 in mounted, step 4 before frontendOrder/save, resets on success, binds every capture to the profile id (or the tab owner), and sends the address only when it is the profile\'s own', async () => {
     const payment = await source('components/frontend/checkout/payment/PaymentComponent.vue');
 
     assert.match(payment, /import checkoutLead from "\.\.\/\.\.\/\.\.\/\.\.\/services\/checkoutLead";/);
@@ -344,6 +401,18 @@ test('PaymentComponent captures step 3 in mounted, step 4 before frontendOrder/s
     assert.match(leadFields, /name: profile\.name \|\| ''/);
     assert.match(leadFields, /phone: profile\.phone \|\| ''/);
     assert.doesNotMatch(leadFields, /address\.full_name|address\.phone/, 'name/phone never fall back to the shipping address');
+    // Finding 2: the cart's shipping address is read straight from
+    // localStorage and never re-checked elsewhere, so this is the one place
+    // that must confirm it belongs to the signed-in profile before sending
+    // state/city/address at all.
+    assert.match(leadFields, /addressIsProfiles\s*=\s*!!address\.user_id\s*&&\s*String\(address\.user_id\)\s*===\s*String\(profile\.id\)/);
+    assert.match(leadFields, /state: addressIsProfiles \? \(address\.state \|\| ''\) : ''/);
+    assert.match(leadFields, /city: addressIsProfiles \? \(address\.city \|\| ''\) : ''/);
+    assert.match(leadFields, /address: addressIsProfiles \? \(address\.address \|\| ''\) : ''/);
+
+    const leadOwner = payment.slice(payment.indexOf('leadOwner: function'), payment.indexOf('money(amount)'));
+    // Finding 1, fix round 2: never the literal string "undefined".
+    assert.match(leadOwner, /id \? String\(id\) : checkoutLead\.anonOwner\(\)/);
 
     const mounted = payment.slice(payment.indexOf('mounted() {'), payment.indexOf('beforeUnmount()'));
     const leavingGuard = mounted.indexOf('if (this.leaving) {');

@@ -209,4 +209,38 @@ class MetaPixelTest extends TestCase
 
         $this->assertStringNotContainsString('connect.facebook.net', $this->get('/')->assertOk()->getContent());
     }
+
+    public function test_a_snippet_only_pixel_receives_the_server_event_and_click_id(): void
+    {
+        $this->pasteSnippetInAnalytics(self::PIXEL_ID);
+        config(['services.meta_pixel.token' => 'test-token']);
+        \Illuminate\Support\Facades\Http::fake(['graph.facebook.com/*' => \Illuminate\Support\Facades\Http::response(['events_received' => 1])]);
+
+        $response = $this->withHeader('User-Agent', 'Mozilla/5.0 (iPhone) Mobile Safari')
+            ->get('/?fbclid=abc123456789')->assertOk();
+        $meta = app(\App\Services\MetaConversionsService::class);
+        $this->assertSame(self::PIXEL_ID, $meta->pixelId());
+        $this->assertNotNull($this->cookie($response, '_fbc'));
+        $event = \Illuminate\Support\Facades\DB::table('meta_events')->where('event_name', 'PageView')->sole();
+        $this->assertStringContainsString($event->event_id, $response->getContent());
+        $this->assertSame(1, $meta->sendPending());
+        \Illuminate\Support\Facades\Http::assertSent(fn ($r) => str_contains($r->url(), '/' . self::PIXEL_ID . '/events'));
+    }
+
+    public function test_a_configured_dataset_overrides_an_old_snippet_without_loading_a_second_pixel(): void
+    {
+        $this->pasteSnippetInAnalytics('9876543210987654');
+        $section = \App\Models\AnalyticSection::sole();
+        $section->update(['data' => $section->data
+            . '<noscript><img src="https://www.facebook.com/tr?id=9876543210987654&amp;ev=PageView"></noscript>'
+            . '<script>window.unrelatedTag = 123;</script>']);
+        config(['services.meta_pixel.id' => self::PIXEL_ID]);
+        $html = $this->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString("fbq('init', '" . self::PIXEL_ID . "')", $html);
+        $this->assertStringNotContainsString('9876543210987654', $html);
+        $this->assertStringContainsString('https://www.facebook.com/tr?id=' . self::PIXEL_ID . '&amp;ev=PageView', $html);
+        $this->assertStringContainsString('<script>window.unrelatedTag = 123;</script>', $html);
+        $this->assertSame(1, substr_count($html, "fbq('init'"));
+        $this->assertSame(1, substr_count($html, 'connect.facebook.net/en_US/fbevents.js'));
+    }
 }

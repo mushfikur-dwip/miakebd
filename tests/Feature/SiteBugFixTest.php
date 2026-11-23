@@ -15,6 +15,7 @@ use App\Events\SendOrderMail;
 use App\Events\SendOrderPush;
 use App\Events\SendOrderSms;
 use App\Models\Order;
+use App\Services\PlacedOrderNotifications;
 use App\Models\Outlet;
 use App\Models\PaymentGateway;
 use App\Models\User;
@@ -146,6 +147,7 @@ class SiteBugFixTest extends TestCase
     {
         $order = $this->order();
 
+        PlacedOrderNotifications::schedule($order);
         $this->get('/payment/successful/' . $order->id)->assertRedirect();
 
         Event::assertDispatched(SendOrderSms::class);
@@ -160,7 +162,7 @@ class SiteBugFixTest extends TestCase
     {
         $order = $this->order(['active' => Ask::NO]);
 
-        $this->get('/payment/successful/' . $order->id)->assertRedirect();
+        $this->get('/payment/successful/' . $order->id)->assertRedirect('/account/order-details/' . $order->id);
 
         Event::assertNotDispatched(SendOrderSms::class);
         Event::assertNotDispatched(SendOrderGotSms::class);
@@ -179,6 +181,7 @@ class SiteBugFixTest extends TestCase
 
         // The gateway settles it, and the customer lands here again.
         $order->update(['active' => Ask::YES, 'payment_status' => PaymentStatus::PAID]);
+        PlacedOrderNotifications::schedule($order);
         $this->get('/payment/successful/' . $order->id)->assertRedirect();
 
         Event::assertDispatched(SendOrderSms::class);
@@ -188,6 +191,7 @@ class SiteBugFixTest extends TestCase
     {
         $order = $this->order();
 
+        PlacedOrderNotifications::schedule($order);
         $this->get('/payment/successful/' . $order->id);
         $this->get('/payment/successful/' . $order->id);
 

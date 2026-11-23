@@ -158,7 +158,8 @@ class OrderTotalsTest extends TestCase
         $this->order(['subtotal' => 500, 'total' => 595], $lines)->assertStatus(422);
 
         $this->assertSame(0, Order::count());
-        $this->assertSame(0, Stock::count());
+        $this->assertSame(0, Stock::where('model_type', Order::class)->count());
+        $this->assertSame(500, (int) Stock::sole()->quantity);
     }
 
     public function test_a_discount_with_no_coupon_behind_it_is_refused(): void

@@ -19,6 +19,7 @@ use App\Events\SendOrderSms;
 use App\Http\Requests\AddressRequest;
 use App\Models\Address;
 use App\Models\Order;
+use App\Services\PlacedOrderNotifications;
 use App\Models\OrderArea;
 use App\Models\Product;
 use App\Models\User;
@@ -137,6 +138,25 @@ class GuestCheckoutTest extends TestCase
         $this->assertSame((int) User::where('is_guest', Ask::YES)->sole()->id, (int) $order->user_id);
     }
 
+    public function test_checkout_refuses_a_deleted_shipping_or_billing_address(): void
+    {
+        $user = $this->makeGuest();
+        Sanctum::actingAs($user);
+        $valid = Address::create(['user_id' => $user->id] + $this->address());
+        $deleted = Address::create(['user_id' => $user->id] + $this->address());
+        $deleted->delete();
+
+        foreach (['shipping_id', 'billing_id'] as $field) {
+            $payload = $this->orderPayload($valid->id, 120);
+            $payload[$field] = $deleted->id;
+            $this->postJson('/api/frontend/order', $payload)
+                ->assertStatus(422)->assertJsonPath('message', trans('all.message.checkout_address_unavailable'));
+        }
+        $this->assertSame(0, Order::count());
+        $this->assertDatabaseCount('order_addresses', 0);
+        $this->assertDatabaseCount('placed_order_notifications', 0);
+    }
+
     public function test_an_order_priced_before_the_area_list_loaded_is_refused(): void
     {
         $guest = User::create([
@@ -216,8 +236,8 @@ class GuestCheckoutTest extends TestCase
     {
         $order = $this->makeOrder($this->makeGuest());
 
-        // Sent after the redirect now (deferred), and still only on the first
-        // visit - a refresh must not send a second SMS.
+        // Placement schedules the messages once, even when the receipt is reopened.
+        PlacedOrderNotifications::schedule($order);
         $this->get('/payment/successful/' . $order->id)->assertRedirect();
         $this->get('/payment/successful/' . $order->id)->assertRedirect();
 

@@ -144,6 +144,7 @@ class PaymentSecurityTest extends TestCase
 
         $this->bkashCallback($order);
         $this->bkashCallback($order);
+        $this->get('/payment/successful/' . $order->id)->assertRedirect();
 
         $this->assertSame(PaymentStatus::PAID, (int) $order->fresh()->payment_status);
         $this->assertSame(1, Transaction::where('order_id', $order->id)->count());

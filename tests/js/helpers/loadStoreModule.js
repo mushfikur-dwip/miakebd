@@ -4,7 +4,7 @@ import vm from 'node:vm';
 
 // Bundle the real Vuex module, substituting only browser/API dependencies.
 // This exercises actions and mutations together without a browser or database.
-export async function loadStoreModule(url, dependencies = {}) {
+export async function loadStoreModule(url, dependencies = {}, globals = {}) {
     const result = await build({
         entryPoints: [fileURLToPath(url)],
         bundle: true,
@@ -31,6 +31,7 @@ export async function loadStoreModule(url, dependencies = {}) {
     vm.runInNewContext(result.outputFiles[0].text, {
         module,
         exports: module.exports,
+        ...globals,
         testDependencies: {
             axios: {},
             appService: { requestHandler: () => '' },

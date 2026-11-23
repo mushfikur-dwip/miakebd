@@ -171,6 +171,11 @@ class WalletPaymentSafetyTest extends TestCase
         $id    = $this->checkout(['wallet_discount' => 1095])->assertCreated()->json('data.id');
         $order = Order::findOrFail($id);
 
+        Event::assertDispatchedTimes(SendOrderSms::class, 1);
+        Event::assertDispatchedTimes(SendOrderGotSms::class, 1);
+        $this->get('/payment/successful/' . $id)->assertRedirect();
+        Event::assertDispatchedTimes(SendOrderSms::class, 1);
+        Event::assertDispatchedTimes(SendOrderGotSms::class, 1);
         $this->assertEquals(905, $this->balance());
         $this->assertSame(Ask::YES, (int) $order->active, 'a paid order is a placed order');
         $this->assertSame(PaymentStatus::PAID, (int) $order->payment_status);

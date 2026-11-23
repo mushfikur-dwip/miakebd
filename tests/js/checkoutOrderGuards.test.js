@@ -44,6 +44,9 @@ function payment(saves, existing) {
         $t: (key) => key,
         $router: { push() {}, replace() {} },
         $store: {
+            get getters() {
+                return { 'frontendCart/checkoutSnapshot': frontendCart.getters.checkoutSnapshot(cart.state) };
+            },
             dispatch(action, payload) {
                 dispatched.push(action);
                 if (action === 'frontendOrder/save') {

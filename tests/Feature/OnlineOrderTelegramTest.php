@@ -19,6 +19,7 @@ use App\Events\SendOrderSms;
 use App\Libraries\AppLibrary;
 use App\Models\CapturePaymentNotification;
 use App\Models\Order;
+use App\Services\PlacedOrderNotifications;
 use App\Models\OrderAddress;
 use App\Models\PaymentGateway;
 use App\Models\Product;
@@ -30,6 +31,7 @@ use Dipokhalder\Settings\Facades\Settings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as TelegramRequest;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -124,6 +126,7 @@ class OnlineOrderTelegramTest extends TestCase
         $this->item($order, 'CeraVe Moisturising Cream', 1);
         $this->item($order, 'Dove Body Wash & Lotion', 2, 'Size: 250ml');
 
+        PlacedOrderNotifications::schedule($order);
         $this->get('/payment/successful/' . $order->id)->assertRedirect();
 
         $sent = $this->messages();
@@ -150,6 +153,7 @@ class OnlineOrderTelegramTest extends TestCase
     {
         $order = $this->order();
 
+        PlacedOrderNotifications::schedule($order);
         $this->get('/payment/successful/' . $order->id);
         $this->get('/payment/successful/' . $order->id);
         // Even when the alert is asked for again directly.
@@ -172,7 +176,6 @@ class OnlineOrderTelegramTest extends TestCase
 
         $this->get('/payment/cashondelivery/' . $order->id . '/success?token=123456789')
             ->assertRedirectContains('/payment/successful/' . $order->id);
-        $this->get('/payment/successful/' . $order->id);
 
         $this->assertCount(1, $this->messages());
         $this->assertSame(OrderStatus::PENDING, (int) $order->fresh()->status);
@@ -188,9 +191,71 @@ class OnlineOrderTelegramTest extends TestCase
         Event::listen(SendOrderMail::class, fn () => throw new \RuntimeException('Connection could not be established with host smtp'));
 
         $order = $this->order();
+        PlacedOrderNotifications::schedule($order);
         $this->get('/payment/successful/' . $order->id)->assertRedirect();
 
         $this->assertCount(1, $this->messages());
+        Event::assertDispatchedTimes(SendOrderSms::class, 1);
+        $this->assertDatabaseHas('placed_order_notifications', [
+            'order_id' => $order->id, 'channel' => 'customer-mail', 'attempts' => 1, 'dispatched_at' => null,
+        ]);
+        $this->travel(2)->minutes();
+        Event::getFacadeRoot()->dispatcher->forget(SendOrderMail::class);
+        PlacedOrderNotifications::deliver();
+        $this->assertDatabaseMissing('placed_order_notifications', ['order_id' => $order->id, 'dispatched_at' => null]);
+        Event::assertDispatchedTimes(SendOrderSms::class, 1);
+        $this->assertCount(1, $this->messages());
+    }
+
+    public function test_an_interrupted_notification_worker_can_resume_only_unsent_channels(): void
+    {
+        $order = $this->order();
+        PlacedOrderNotifications::schedule($order);
+        $customerSms = DB::table('placed_order_notifications')
+            ->where('order_id', $order->id)->where('channel', 'customer-sms');
+        $customerSms->update(['attempts' => 1, 'available_at' => now()->addMinutes(10)]);
+
+        PlacedOrderNotifications::deliver();
+        Event::assertNotDispatched(SendOrderSms::class);
+        Event::assertDispatchedTimes(SendOrderGotSms::class, 1);
+        $this->travel(11)->minutes();
+        PlacedOrderNotifications::deliver();
+        Event::assertDispatchedTimes(SendOrderSms::class, 1);
+        Event::assertDispatchedTimes(SendOrderGotSms::class, 1);
+        $this->assertSame(2, (int) $customerSms->value('attempts'));
+        $this->assertCount(1, $this->messages());
+    }
+
+    public function test_a_channel_that_keeps_throwing_stops_after_five_attempts(): void
+    {
+        Event::fake([SendOrderSms::class, SendOrderPush::class, SendOrderGotMail::class, SendOrderGotSms::class, SendOrderGotPush::class]);
+        Event::getFacadeRoot()->dispatcher->forget(SendOrderMail::class);
+        Event::listen(SendOrderMail::class, fn () => throw new \RuntimeException('SMTP unavailable'));
+        $order = $this->order();
+        PlacedOrderNotifications::schedule($order);
+        for ($day = 0; $day < 7; $day++) {
+            PlacedOrderNotifications::deliver();
+            $this->travel(1)->day();
+        }
+
+        $this->assertDatabaseHas('placed_order_notifications', [
+            'order_id' => $order->id, 'channel' => 'customer-mail', 'attempts' => 5, 'dispatched_at' => null,
+        ]);
+        Event::assertDispatchedTimes(SendOrderSms::class, 1);
+        $this->assertCount(1, $this->messages());
+    }
+
+    public function test_rolled_back_placement_and_historical_receipt_send_nothing(): void
+    {
+        $order = $this->order();
+        DB::beginTransaction();
+        PlacedOrderNotifications::schedule($order);
+        DB::rollBack();
+
+        $this->get('/payment/successful/' . $order->id)->assertRedirect();
+        $this->assertDatabaseCount('placed_order_notifications', 0);
+        Event::assertNotDispatched(SendOrderSms::class);
+        $this->assertCount(0, $this->messages());
     }
 
     public function test_a_long_order_lists_ten_items_and_counts_the_rest(): void

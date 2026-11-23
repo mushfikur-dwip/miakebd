@@ -70,6 +70,7 @@ test('Buy Now saves the selected quantity before checkout and preserves the exis
 test('Buy Now carries the selected variation ID, name, SKU and price to checkout', async () => {
     const { ctx, cart, routes } = context();
     ctx.initialVariations = [{ id: 6 }];
+    ctx.initProduct.sku = 'LOTION';
     ctx.selectedVariationMethod({ id: 27, sku: '5678', stock: 6, price: 900, old_price: 1000, maximum_purchase_quantity: 4 });
     ctx.temp.quantity = 2;
     await ctx.buyNow();
@@ -77,6 +78,9 @@ test('Buy Now carries the selected variation ID, name, SKU and price to checkout
     assert.equal(line.variation_id, 27);
     assert.equal(line.variation_names, 'Size: 300ml');
     assert.equal(line.sku, '5678');
+    assert.equal(line.product_sku, 'LOTION');
+    assert.equal(events.find(([name]) => name === 'pixel')[1].sku, 'LOTION');
+    assert.equal(events.find(([name]) => name === 'pixel')[1].variation_id, 27);
     assert.equal(line.price, 900);
     assert.equal(line.quantity, 2);
     assert.equal(line.total_price, 1800);

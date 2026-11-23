@@ -13,6 +13,9 @@ use App\Enums\Status;
 use App\Models\Order;
 use App\Models\OrderAddress;
 use App\Models\Product;
+use App\Models\ProductAttribute;
+use App\Models\ProductAttributeOption;
+use App\Models\ProductVariation;
 use App\Models\Stock;
 use App\Models\User;
 use App\Services\MetaConversionsService;
@@ -80,15 +83,15 @@ class MetaConversionsTest extends TestCase
      * Placed the way FrontendOrderService places one: the order row first, then
      * its lines and address, all in one transaction.
      */
-    private function order(int $source = Source::WEB, int $orderType = OrderType::DELIVERY, int $paymentMethod = PaymentGateway::CASH_ON_DELIVERY): Order
+    private function order(int $source = Source::WEB, int $orderType = OrderType::DELIVERY, int $paymentMethod = PaymentGateway::CASH_ON_DELIVERY, int $active = Ask::YES): Order
     {
         $user = $this->customer();
 
-        return DB::transaction(function () use ($user, $source, $orderType, $paymentMethod) {
+        return DB::transaction(function () use ($user, $source, $orderType, $paymentMethod, $active) {
             $order = Order::create([
                 'user_id' => $user->id, 'order_type' => $orderType, 'subtotal' => 1000, 'total' => 1095,
                 'discount' => 0, 'tax' => 0, 'shipping_charge' => 95, 'status' => 1, 'payment_status' => PaymentStatus::UNPAID,
-                'source' => $source, 'payment_method' => $paymentMethod, 'active' => Ask::YES, 'order_datetime' => now(),
+                'source' => $source, 'payment_method' => $paymentMethod, 'active' => $active, 'order_datetime' => now(),
             ]);
 
             Stock::create([
@@ -191,6 +194,51 @@ class MetaConversionsTest extends TestCase
         ])->assertStatus(422);
 
         $this->assertSame(0, DB::table('meta_events')->count());
+    }
+
+    public function test_selected_variations_keep_the_catalogue_id_and_their_own_price_through_checkout(): void
+    {
+        config(['services.meta_pixel.content_id' => 'sku']);
+        $size = ProductAttribute::create(['name' => 'Size']);
+        $variation = ProductVariation::create([
+            'product_id' => $this->product->id, 'product_attribute_id' => $size->id,
+            'product_attribute_option_id' => ProductAttributeOption::create(['product_attribute_id' => $size->id, 'name' => 'Large'])->id,
+            'price' => 850, 'sku' => 'SERUM-LARGE',
+        ]);
+        $line = ['id' => $this->product->id, 'variation_id' => $variation->id, 'quantity' => 2];
+        foreach (['AddToCart', 'InitiateCheckout', 'AddPaymentInfo'] as $event) {
+            $body = $event === 'AddToCart' ? ['product_id' => $line['id']] + $line : ['contents' => [$line]];
+            $this->postJson('/api/frontend/track', ['event' => $event, 'event_id' => $event] + $body)->assertNoContent();
+        }
+        $events = $this->stored();
+        $this->assertCount(3, $events);
+        foreach ($events as $event) {
+            $this->assertSame(['SERUM1'], $event['custom_data']['content_ids']);
+            $this->assertEquals(850, $event['custom_data']['contents'][0]['item_price']);
+            $this->assertEquals(1700, $event['custom_data']['value']);
+        }
+
+        // A browser-only pixel can recover the parent SKU for a cart saved
+        // by an older build, which only recorded the selected variant SKU.
+        config(['services.meta_pixel.token' => null, 'services.tiktok_pixel.token' => null]);
+        $this->postJson('/api/frontend/track', [
+            'event' => 'InitiateCheckout', 'event_id' => 'older-cart', 'resolve_catalogue' => true, 'contents' => [$line],
+        ])->assertOk()->assertJsonPath('contents.0.id', 'SERUM1')->assertJsonPath('contents.0.item_price', 850);
+        $this->assertCount(3, $this->stored());
+    }
+
+    public function test_checkout_events_use_the_running_campaign_price(): void
+    {
+        $campaign = \App\Models\Campaign::create([
+            'name' => 'Sale', 'slug' => 'sale', 'starts_at' => now()->subDay(),
+            'ends_at' => now()->addDay(), 'status' => Status::ACTIVE,
+        ]);
+        \App\Models\CampaignProduct::create(['campaign_id' => $campaign->id, 'product_id' => $this->product->id, 'special_price' => 350]);
+        $this->postJson('/api/frontend/track', [
+            'event' => 'InitiateCheckout', 'event_id' => 'sale-checkout',
+            'contents' => [['id' => $this->product->id, 'quantity' => 2, 'price_source' => 'campaign:' . $campaign->id]],
+        ])->assertNoContent();
+        $this->assertEquals(700, $this->stored()[0]['custom_data']['value']);
     }
 
     public function test_an_unknown_product_reports_nothing(): void
@@ -314,6 +362,70 @@ class MetaConversionsTest extends TestCase
 
         $this->assertTrue($this->stored()[0]['_ready']);
         $this->assertSame(1, app(MetaConversionsService::class)->sendPending());
+    }
+
+    public function test_a_draft_is_held_until_the_gateway_confirms_cash_on_delivery(): void
+    {
+        $online = \App\Models\PaymentGateway::create(['slug' => 'bkash', 'name' => 'bKash']);
+        $cod = \App\Models\PaymentGateway::create(['slug' => 'cashondelivery', 'name' => 'Cash On Delivery']);
+        $order = $this->order(paymentMethod: $online->id, active: Ask::NO);
+        $meta = app(MetaConversionsService::class);
+        Http::fake(['graph.facebook.com/*' => Http::response(['events_received' => 1])]);
+
+        $this->assertFalse($this->stored()[0]['_ready']);
+        $this->assertSame(0, $meta->sendPending());
+        Settings::group('site')->set(['site_cash_on_delivery' => \App\Enums\Activity::ENABLE]);
+        $gateway = app(\App\Http\PaymentGateways\Gateways\Cashondelivery::class);
+        $start = $gateway->payment($order, request());
+        parse_str(parse_url($start->getTargetUrl(), PHP_URL_QUERY), $confirmation);
+        $result = $gateway->success($order, \Illuminate\Http\Request::create('/', 'GET', $confirmation));
+
+        $this->assertSame(route('payment.successful', $order), $result->getTargetUrl());
+        $order->refresh();
+        $this->assertSame($cod->id, $order->payment_method);
+        $this->assertSame(PaymentStatus::UNPAID, $order->payment_status);
+        $this->assertTrue($order->isConfirmedPurchase());
+        $this->assertTrue($this->stored()[0]['_ready']);
+        $this->assertSame(1, $meta->sendPending());
+        $this->assertSame(0, $meta->sendPending());
+    }
+
+    public function test_an_old_cod_draft_counts_only_when_it_is_confirmed(): void
+    {
+        config(['services.tiktok_pixel.id' => 'DAS4C9RC77U88MSO82I0', 'services.tiktok_pixel.token' => 'test-token']);
+        $order = $this->order(active: Ask::NO);
+        $meta = app(MetaConversionsService::class);
+        Http::fake(['graph.facebook.com/*' => Http::response(['events_received' => 1])]);
+        $event = DB::table('meta_events')->where('event_id', 'order-' . $order->id);
+        $this->assertFalse((bool) $event->value('ready'));
+
+        // Also covers a Purchase queued under the previous COD rule.
+        $event->update(['ready' => true, 'created_at' => now()->subDays(8)]);
+        DB::table('tiktok_events')->where('event_name', 'Purchase')->update(['ready' => true, 'created_at' => now()->subDays(8)]);
+        (require database_path('migrations/2026_11_23_000002_hold_unconfirmed_ad_purchases.php'))->up();
+        $meta->prune();
+        app(\App\Services\TikTokEventsService::class)->prune();
+        $this->assertDatabaseHas('meta_events', ['event_id' => 'order-' . $order->id, 'ready' => false]);
+        $this->assertDatabaseHas('tiktok_events', ['event_id' => 'order-' . $order->id, 'ready' => false]);
+        $this->assertSame(0, $meta->sendPending());
+        $order->update(['active' => Ask::YES]);
+        $this->assertDatabaseHas('tiktok_events', ['event_id' => 'order-' . $order->id, 'ready' => true]);
+        $this->assertSame(1, $meta->sendPending());
+    }
+
+    public function test_an_online_settlement_replaces_the_cod_draft_method_on_the_customer_receipt(): void
+    {
+        $cod = \App\Models\PaymentGateway::create(['slug' => 'cashondelivery', 'name' => 'Cash On Delivery']);
+        $online = \App\Models\PaymentGateway::create(['slug' => 'bkash', 'name' => 'bKash']);
+        $order = $this->order(paymentMethod: $cod->id, active: Ask::NO);
+        $this->assertFalse($this->stored()[0]['_ready']);
+        app(\App\Services\PaymentService::class)->payment($order, $online->slug, 'test-bkash-receipt');
+
+        $receipt = (new \App\Http\Resources\OrderDetailsResource($order->fresh()))->resolve(request());
+        $this->assertSame('bkash', $receipt['payment_method_slug']);
+        $this->assertSame('bKash', $receipt['payment_method_name']);
+        $this->assertTrue($receipt['purchase_confirmed']);
+        $this->assertTrue($this->stored()[0]['_ready']);
     }
 
     public function test_a_purchase_is_stored_once_per_order(): void

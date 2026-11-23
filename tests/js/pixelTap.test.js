@@ -26,7 +26,7 @@ const bundle = (await build({
         setup(builder) {
             builder.onResolve({ filter: /^axios$/ }, () => ({ path: 'axios', namespace: 'stub' }));
             builder.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
-                contents: 'export default { post: (url, body) => { globalThis.posts.push({ url, body }); return Promise.resolve(); } };',
+                contents: 'export default { post: (url, body) => { globalThis.posts.push({ url, body }); return Promise.resolve(globalThis.serverResponse); } };',
                 loader: 'js',
             }));
         },
@@ -76,6 +76,37 @@ function tab({ frames = true, timers = true } = {}) {
 const serum = { id: 7, sku: 'SERUM1', flat_price: 500 };
 const nothing = { meta: 0, tiktok: 0, server: 0 };
 const once = { meta: 1, tiktok: 1, server: 1 };
+
+test('variant checkout and payment share the parent SKU and the chosen variant value', () => {
+    const run = tab();
+    run.window.__BOOT_PIXEL__.content_id = 'sku';
+    const lines = [{ product_id: 7, variation_id: 23, sku: 'LARGE', product_sku: 'SERUM1', quantity: 2, price: 850 }];
+    run.service.initiateCheckout(lines);
+    run.service.addPaymentInfo(lines);
+    for (const [, , params] of run.fbq) {
+        assert.equal(params.content_ids[0], 'SERUM1');
+        assert.equal(params.contents[0].item_price, 850);
+        assert.equal(params.value, 1700);
+    }
+    for (const { body } of run.posts) {
+        assert.equal(body.contents[0].variation_id, 23);
+        assert.equal(body.contents[0].quantity, 2);
+        assert.equal(body.contents[0].item_price, undefined);
+    }
+});
+
+test('a persisted variant without its parent SKU uses the server catalogue response', async () => {
+    const run = tab();
+    run.window.__BOOT_PIXEL__.content_id = 'sku';
+    run.serverResponse = { data: { contents: [{ id: 'SERUM1', quantity: 2, item_price: 850 }] } };
+    run.service.initiateCheckout([{ product_id: 7, variation_id: 23, sku: 'LARGE', quantity: 2, price: 850 }]);
+    await new Promise(setImmediate);
+    assert.equal(run.posts.length, 1);
+    assert.equal(run.posts[0].body.resolve_catalogue, true);
+    assert.equal(run.fbq.length, 1);
+    assert.equal(run.fbq[0][2].content_ids[0], 'SERUM1');
+    assert.equal(run.fbq[0][3].eventID, run.posts[0].body.event_id);
+});
 
 test('adding to the cart tells the pixels nothing until the tap has been painted', () => {
     const run = tab();
@@ -190,7 +221,7 @@ test('everything that is not a tap on a product is still said at once', () => {
     assert.deepEqual(payment.said(), once, 'confirming the payment');
 
     const receipt = tab();
-    receipt.service.purchase({ id: 31, payment_method: 1, payment_status: 10, total_amount_price: 500, order_products: lines });
+    receipt.service.purchase({ id: 31, purchase_confirmed: true, total_amount_price: 500, order_products: lines });
     assert.equal(receipt.fbq.length, 1, 'the purchase');
     assert.equal(receipt.fbq[0][1], 'Purchase');
 });

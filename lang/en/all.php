@@ -137,6 +137,7 @@ return [
         'coupon_requires_account'          => 'Coupon codes need an account. Create yours in one click to use this code.',
         'wallet_must_cover_full_total'     => 'Wallet payment must cover the full order total. Please pay the full amount with your wallet or choose another payment method.',
         'insufficient_wallet_balance'      => 'Your wallet balance is not enough to cover this order.',
+        'checkout_address_unavailable' => 'A selected delivery or billing address is no longer available. Choose your addresses again.',
         'address_does_not_belong_to_you'   => 'The selected address does not belong to your account.',
         'invalid_order_quantity'           => 'One of the items in your cart has an invalid quantity. Please review your cart and try again.',
         'review_requires_delivered_order'  => 'You can review a product once an order containing it has been delivered.',

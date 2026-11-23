@@ -6,6 +6,7 @@ use App\Http\Middleware\CaptureTikTokClickId;
 use App\Models\User;
 use App\Support\AdEventsAlert;
 use App\Support\AnonymousEventHold;
+use App\Support\AdPurchaseHold;
 use App\Support\ClientIp;
 use App\Support\TikTokPixel;
 use Illuminate\Http\Request;
@@ -172,6 +173,7 @@ class TikTokEventsService
 
             return DB::table('tiktok_events')->where('id', $row->id)->where('ready', false)->update([
                 'ready'   => true,
+                'created_at' => now(),
                 'payload' => json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             ]) > 0;
         } catch (\Throwable $e) {
@@ -345,7 +347,7 @@ class TikTokEventsService
     public function prune(): void
     {
         DB::table('tiktok_events')->whereNotNull('sent_at')->where('sent_at', '<', now()->subDay())->delete();
-        DB::table('tiktok_events')->whereNull('sent_at')->where('created_at', '<', now()->subDays(self::MAX_AGE_DAYS))->delete();
+        AdPurchaseHold::pruneExpired('tiktok_events', self::MAX_AGE_DAYS);
     }
 
     private function post(array $events): string

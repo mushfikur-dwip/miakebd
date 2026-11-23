@@ -37,8 +37,8 @@ class OrderRequest extends FormRequest
             'total'           => ['required', 'numeric'],
             // Delivery or pickup only - POS is a till order, never a storefront one.
             'order_type'      => ['required', 'numeric', 'in:' . OrderType::DELIVERY . ',' . OrderType::PICK_UP],
-            'shipping_id'     => (int) request('order_type') == OrderType::DELIVERY ? ['required', 'numeric'] : ['nullable'],
-            'billing_id'      => (int) request('order_type') == OrderType::DELIVERY ? ['required', 'numeric'] : ['nullable'],
+            'shipping_id'     => (int) request('order_type') == OrderType::DELIVERY ? ['required', 'integer', 'min:1'] : ['nullable'],
+            'billing_id'      => (int) request('order_type') == OrderType::DELIVERY ? ['required', 'integer', 'min:1'] : ['nullable'],
             'outlet_id'       => (int) request('order_type') == OrderType::PICK_UP ? ['required', 'numeric', 'not_in:0'] : ['nullable'],
             'coupon_id'       => ['nullable', 'numeric'],
             'source'          => ['required', 'numeric'],

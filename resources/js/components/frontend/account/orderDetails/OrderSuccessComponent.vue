@@ -176,7 +176,10 @@ export default {
                 return null;
             }
 
-            if (Number(order.payment_method) !== paymentTypeEnum.CASH_ON_DELIVERY) {
+            const cashOnDelivery = order.payment_method_slug
+                ? order.payment_method_slug === 'cashondelivery'
+                : Number(order.payment_method) === paymentTypeEnum.CASH_ON_DELIVERY;
+            if (!cashOnDelivery) {
                 return null;
             }
 

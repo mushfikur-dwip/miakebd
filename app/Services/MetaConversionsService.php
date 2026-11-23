@@ -2,18 +2,17 @@
 
 namespace App\Services;
 
-use App\Enums\PaymentGateway;
-use App\Enums\PaymentStatus;
 use App\Enums\Source;
-use App\Libraries\AppLibrary;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
 use App\Support\AdEventsAlert;
 use App\Support\AnonymousEventHold;
+use App\Support\AdPurchaseHold;
 use App\Support\ClientIp;
 use App\Support\Divisions;
 use App\Support\MetaPixel;
+use App\Support\OrderPriceGuard;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -66,12 +65,12 @@ class MetaConversionsService
 
     public function enabled(): bool
     {
-        return !blank($this->pixelId()) && !blank(config('services.meta_pixel.token'));
+        return !blank(config('services.meta_pixel.token')) && !blank($this->pixelId());
     }
 
     public function pixelId(): ?string
     {
-        return MetaPixel::resolve()['id'];
+        return MetaPixel::id();
     }
 
     /**
@@ -237,6 +236,7 @@ class MetaConversionsService
 
             return DB::table('meta_events')->where('id', $row->id)->where('ready', false)->update([
                 'ready'   => true,
+                'created_at' => now(),
                 'payload' => json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             ]) > 0;
         } catch (\Throwable $e) {
@@ -482,22 +482,16 @@ class MetaConversionsService
     public function prune(): void
     {
         DB::table('meta_events')->whereNotNull('sent_at')->where('sent_at', '<', now()->subDay())->delete();
-        DB::table('meta_events')->whereNull('sent_at')->where('created_at', '<', now()->subDays(self::MAX_AGE_DAYS))->delete();
+        AdPurchaseHold::pruneExpired('meta_events', self::MAX_AGE_DAYS);
     }
 
     /**
      * What a product is worth right now, priced here rather than taken from
      * the browser - the figure ads optimise on must not be forgeable.
      */
-    public function productValue(Product $product): float
+    public function productValue(Product $product, int $variationId = 0, string $priceSource = 'catalogue'): float
     {
-        $base = $product->variations()->exists() ? (float) $product->variation_price : (float) $product->selling_price;
-
-        if (AppLibrary::isBetweenDate($product->offer_start_date, $product->offer_end_date)) {
-            $base -= ($base / 100) * (float) $product->discount;
-        }
-
-        return round($base, 2);
+        return round(OrderPriceGuard::expectedPrice($product, $variationId, $priceSource), 2);
     }
 
     /**
@@ -508,9 +502,9 @@ class MetaConversionsService
      * information. The catalogue feed carries the names instead, matched on
      * the id - so the ads lose nothing.
      */
-    public function productData(Product $product, int $quantity = 1): array
+    public function productData(Product $product, int $quantity = 1, int $variationId = 0, string $priceSource = 'catalogue'): array
     {
-        $price = $this->productValue($product);
+        $price = $this->productValue($product, $variationId, $priceSource);
         $id    = $this->contentId($product);
 
         return [
@@ -538,8 +532,7 @@ class MetaConversionsService
      */
     public function orderIsSale(Order $order): bool
     {
-        return (int) $order->payment_method === PaymentGateway::CASH_ON_DELIVERY
-            || (int) $order->payment_status === PaymentStatus::PAID;
+        return $order->isConfirmedPurchase();
     }
 
     /** Purchase, from the order itself. */

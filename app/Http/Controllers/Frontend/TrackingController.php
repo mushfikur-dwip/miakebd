@@ -32,21 +32,31 @@ class TrackingController extends Controller
 
     public function store(TrackEventRequest $request): Response
     {
-        // No token configured: the browser pixels are on their own, which is
-        // exactly the behaviour before this endpoint existed.
-        if (!$this->meta->enabled() && !$this->tiktok->enabled()) {
+        // Variant lines persisted by older storefronts have only the variant
+        // SKU. Their browser pixel needs the parent catalogue IDs, even if
+        // server tracking is switched off.
+        $event = $request->validated('event');
+        $basket = in_array($event, ['InitiateCheckout', 'AddPaymentInfo'], true);
+        $resolveCatalogue = $basket && $request->boolean('resolve_catalogue');
+        $enabled = $this->meta->enabled() || $this->tiktok->enabled();
+        if (!$enabled && !$resolveCatalogue) {
             return response()->noContent();
         }
 
         try {
-            $event = $request->validated('event');
-            // Basket events carry the cart; the rest are about one product.
-            $data  = in_array($event, ['InitiateCheckout', 'AddPaymentInfo'], true)
+            $data = $basket
                 ? $this->checkoutData($request->validated('contents', []))
                 : $this->productData($request);
 
             if ($data === null) {
                 return response()->noContent();
+            }
+
+            if ($resolveCatalogue) {
+                $catalogue = response(['contents' => $data['contents']]);
+                if (!$enabled) {
+                    return $catalogue;
+                }
             }
 
             $user = auth('sanctum')->user();
@@ -62,7 +72,7 @@ class TrackingController extends Controller
             // Tracking is never worth a visible error.
         }
 
-        return response()->noContent();
+        return $catalogue ?? response()->noContent();
     }
 
     /**
@@ -103,7 +113,12 @@ class TrackingController extends Controller
             return null;
         }
 
-        return $this->meta->productData($product, (int) ($request->validated('quantity') ?? 1));
+        return $this->meta->productData(
+            $product,
+            (int) ($request->validated('quantity') ?? 1),
+            (int) $request->validated('variation_id', 0),
+            $request->validated('price_source') ?? 'catalogue'
+        );
     }
 
     private function checkoutData(array $lines): ?array
@@ -111,7 +126,7 @@ class TrackingController extends Controller
         $contents = [];
 
         foreach ($lines as $line) {
-            $product = Product::find($line['id'] ?? 0);
+            $product = Product::storefront()->active()->find($line['id'] ?? 0);
 
             if (!$product) {
                 continue;
@@ -120,7 +135,7 @@ class TrackingController extends Controller
             $contents[] = [
                 'id'         => $this->meta->contentId($product),
                 'quantity'   => (int) $line['quantity'],
-                'item_price' => $this->meta->productValue($product),
+                'item_price' => $this->meta->productValue($product, (int) ($line['variation_id'] ?? 0), $line['price_source'] ?? 'catalogue'),
             ];
         }
 

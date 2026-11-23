@@ -46,13 +46,10 @@
 
 import axios from "axios";
 import afterPaint from "./afterPaint";
+import { beginCheckout } from "./checkoutVisit";
 
 /** Purchases already reported, so a refreshed receipt is not counted twice. */
 const PURCHASE_KEY = "pixel-purchased-orders";
-
-/** App\Enums\PaymentGateway::CASH_ON_DELIVERY and App\Enums\PaymentStatus::PAID. */
-const CASH_ON_DELIVERY = 1;
-const PAID = 5;
 
 /**
  * Checkout and basket events this tab reported, for identify(). The server
@@ -170,11 +167,70 @@ function mirrorToServer(event, eventId, body, sourceUrl = window.location.href) 
     }
 
     try {
-        axios.post("frontend/track", { event, event_id: eventId, source_url: sourceUrl, ...body })
+        return axios.post("frontend/track", { event, event_id: eventId, source_url: sourceUrl, ...body })
             .catch(() => {});
     } catch (e) {
         // ignore
     }
+}
+
+function priceSelection(line) {
+    const selection = {};
+    if (Number(line.variation_id) > 0) {
+        selection.variation_id = Number(line.variation_id);
+    }
+    if (line.price_source && line.price_source !== "catalogue") {
+        selection.price_source = line.price_source;
+    }
+    return selection;
+}
+
+function reportBasket(service, event, lines) {
+    const basket = lines.filter((line) => line?.product_id);
+    if (!basket.length) return;
+
+    const eventId = newEventId();
+    const contents = [];
+    const serverLines = [];
+    let resolveCatalogue = false;
+    let quantity = 0;
+    let value = 0;
+    for (const line of basket) {
+        const units = Number(line.quantity) || 1;
+        const price = money(line.price);
+        quantity += units;
+        value += price * units;
+        serverLines.push({ id: line.product_id, quantity: units, ...priceSelection(line) });
+
+        if (contentIdField() === "sku" && Number(line.variation_id) > 0 && line.product_sku == null) {
+            resolveCatalogue = true;
+            continue;
+        }
+        const id = contentId({ id: line.product_id, sku: line.product_sku ?? line.sku });
+        contents.push({ id, quantity: units, item_price: price });
+    }
+
+    const report = (items) => service.track(event, {
+        content_ids: [...new Set(items.map((item) => item.id))],
+        content_type: "product",
+        contents: items,
+        ...(event === "InitiateCheckout" ? { num_items: quantity } : {}),
+        value: money(value),
+        currency: currency(),
+    }, eventId);
+
+    const body = { contents: serverLines };
+    if (resolveCatalogue) {
+        // Older carts saved the selected variant SKU only. The same request
+        // that mirrors this event can supply the public catalogue items.
+        body.resolve_catalogue = true;
+        Promise.resolve(mirrorToServer(event, eventId, body))
+            .then((response) => report(response?.data?.contents ?? contents));
+    } else {
+        report(contents);
+        mirrorToServer(event, eventId, body);
+    }
+    if (event === "InitiateCheckout") rememberForIdentify(eventId);
 }
 
 /** The remembered events still inside the server's hold, oldest first. */
@@ -246,9 +302,11 @@ export default {
      * Meta keeps whichever arrives first and drops the other.
      */
     track(event, params = {}, eventId = null) {
+        let accepted = false;
         if (metaReady()) {
             try {
                 window.fbq("track", event, params, eventId ? { eventID: eventId } : undefined);
+                accepted = true;
             } catch (e) {
                 // ignore
             }
@@ -257,10 +315,12 @@ export default {
         if (tiktokReady()) {
             try {
                 window.ttq.track(event, tiktokParams(params), eventId ? { event_id: eventId } : undefined);
+                accepted = true;
             } catch (e) {
                 // ignore
             }
         }
+        return accepted;
     },
 
     /** Meta only: TikTok's pixel sees the URL change and counts the screen itself. */
@@ -322,7 +382,7 @@ export default {
 
         afterTap(() => {
             this.track("AddToCart", params, eventId);
-            mirrorToServer("AddToCart", eventId, { product_id: product.id, quantity }, tappedOn);
+            mirrorToServer("AddToCart", eventId, { product_id: product.id, quantity, ...priceSelection(product) }, tappedOn);
             rememberForIdentify(eventId);
         });
     },
@@ -354,77 +414,20 @@ export default {
      * between checkout and payment is one checkout, not several, and Meta
      * optimises on the count.
      */
-    initiateCheckoutOnce(lines = [], total = 0) {
-        const signature = "pixel-checkout:" + lines
-            .map((line) => line.product_id + "x" + line.quantity)
-            .sort()
-            .join(",");
-
-        try {
-            if (window.sessionStorage.getItem(signature)) {
-                return;
-            }
-            window.sessionStorage.setItem(signature, "1");
-        } catch (e) {
-            // No storage (private window): report it; one extra is harmless.
+    initiateCheckoutOnce(lines = []) {
+        if (beginCheckout(lines)) {
+            this.initiateCheckout(lines);
         }
-
-        this.initiateCheckout(lines, total);
     },
 
     /** The shopper pressed Confirm on the payment step. */
-    addPaymentInfo(lines = [], total = 0) {
-        const contents = lines
-            .map((line) => {
-                const id = contentId(line.product_id ? { id: line.product_id, sku: line.sku } : null);
-                return id ? { id, quantity: line.quantity, item_price: money(line.price) } : null;
-            })
-            .filter(Boolean);
-
-        const eventId = newEventId();
-
-        this.track("AddPaymentInfo", {
-            content_ids: [...new Set(contents.map((c) => c.id))],
-            content_type: "product",
-            contents,
-            value: money(total),
-            currency: currency(),
-        }, eventId);
-
-        mirrorToServer("AddPaymentInfo", eventId, {
-            contents: lines
-                .filter((line) => line.product_id)
-                .map((line) => ({ id: line.product_id, quantity: Number(line.quantity) || 1 })),
-        });
+    addPaymentInfo(lines = []) {
+        reportBasket(this, "AddPaymentInfo", lines);
     },
 
     /** Cart lines as the storefront cart stores them. */
-    initiateCheckout(lines = [], total = 0) {
-        const contents = lines
-            .map((line) => {
-                const id = contentId(line.product_id ? { id: line.product_id, sku: line.sku } : null);
-                return id ? { id, quantity: line.quantity, item_price: money(line.price) } : null;
-            })
-            .filter(Boolean);
-
-        const eventId = newEventId();
-
-        this.track("InitiateCheckout", {
-            content_ids: [...new Set(contents.map((c) => c.id))],
-            content_type: "product",
-            contents,
-            num_items: contents.reduce((sum, c) => sum + (Number(c.quantity) || 0), 0),
-            value: money(total),
-            currency: currency(),
-        }, eventId);
-
-        // Product ids and quantities only: the server re-prices the basket.
-        mirrorToServer("InitiateCheckout", eventId, {
-            contents: lines
-                .filter((line) => line.product_id)
-                .map((line) => ({ id: line.product_id, quantity: Number(line.quantity) || 1 })),
-        });
-        rememberForIdentify(eventId);
+    initiateCheckout(lines = []) {
+        reportBasket(this, "InitiateCheckout", lines);
     },
 
     /**
@@ -471,23 +474,20 @@ export default {
      */
     purchase(order) {
         const orderId = order?.id;
-        if ((!metaReady() && !tiktokReady()) || !orderId) {
-            return;
-        }
-
-        if (Number(order.payment_method) !== CASH_ON_DELIVERY && Number(order.payment_status) !== PAID) {
-            return;
+        if ((!metaReady() && !tiktokReady()) || !orderId || order.purchase_confirmed !== true) {
+            return false;
         }
 
         let reported = [];
         try {
-            reported = JSON.parse(window.localStorage.getItem(PURCHASE_KEY) || "[]");
+            const saved = JSON.parse(window.localStorage.getItem(PURCHASE_KEY) || "[]");
+            reported = Array.isArray(saved) ? saved.map(String) : [];
         } catch (e) {
             reported = [];
         }
 
-        if (reported.includes(orderId)) {
-            return;
+        if (reported.includes(String(orderId))) {
+            return true;
         }
 
         const contents = (order.order_products || order.products || [])
@@ -501,7 +501,7 @@ export default {
         // from OrderObserver, where no ad blocker can reach it, and Meta keeps
         // whichever copy arrives first. Never mirrored from here - a purchase
         // the browser could declare would be a forgeable conversion.
-        this.track("Purchase", {
+        const accepted = this.track("Purchase", {
             content_ids: [...new Set(contents.map((c) => c.id))],
             content_type: "product",
             contents,
@@ -511,11 +511,13 @@ export default {
             value: money(order.total_amount_price ?? order.total),
             currency: currency(),
         }, "order-" + orderId);
+        if (!accepted) return false;
 
         try {
-            window.localStorage.setItem(PURCHASE_KEY, JSON.stringify([...reported, orderId].slice(-50)));
+            window.localStorage.setItem(PURCHASE_KEY, JSON.stringify([...reported, String(orderId)].slice(-50)));
         } catch (e) {
             // A private window cannot store this; a duplicate is better than a lost sale.
         }
+        return true;
     },
 };

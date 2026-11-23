@@ -55,6 +55,10 @@ class OrderDetailsResource extends JsonResource
             'order_datetime'                 => AppLibrary::datetime($this->order_datetime),
             'payment_method'                 => $this->payment_method,
             'payment_method_name'            => $this->paymentMethod?->name,
+            'payment_method_slug'            => $this->paymentMethod?->slug,
+            'purchase_confirmed'             => $this->resource instanceof Order
+                && !$this->resource->isTillOrder() && !$this->resource->isManual()
+                && $this->resource->isConfirmedPurchase(),
             'payment_status'                 => $this->payment_status,
             'status'                         => $this->status,
             'reason'                         => $this->reason,

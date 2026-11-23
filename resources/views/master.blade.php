@@ -472,7 +472,7 @@
             @if (!blank($analytic->analyticSections))
                 @foreach ($analytic->analyticSections as $section)
                     @if ($section->section == \App\Enums\AnalyticSection::HEAD)
-                        {!! $section->data !!}
+                        {!! \App\Support\MetaPixel::snippetHtml((string) $section->data, $metaPixel ?? [], $landingEvents['page_view'] ?? null) !!}
                     @endif
                 @endforeach
             @endif
@@ -537,7 +537,7 @@
             @if (!blank($analytic->analyticSections))
                 @foreach ($analytic->analyticSections as $section)
                     @if ($section->section == \App\Enums\AnalyticSection::BODY)
-                        {!! $section->data !!}
+                        {!! \App\Support\MetaPixel::snippetHtml((string) $section->data, $metaPixel ?? [], $landingEvents['page_view'] ?? null) !!}
                     @endif
                 @endforeach
             @endif
@@ -947,7 +947,7 @@
             @if (!blank($analytic->analyticSections))
                 @foreach ($analytic->analyticSections as $section)
                     @if ($section->section == \App\Enums\AnalyticSection::FOOTER)
-                        {!! $section->data !!}
+                        {!! \App\Support\MetaPixel::snippetHtml((string) $section->data, $metaPixel ?? [], $landingEvents['page_view'] ?? null) !!}
                     @endif
                 @endforeach
             @endif

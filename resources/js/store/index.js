@@ -1,6 +1,7 @@
 import { createStore } from "vuex";
 
 import createPersistedState from "vuex-persistedstate";
+import { subscribeWithCurrentCart } from "./persistedCart";
 import { auth } from "./modules/auth";
 import { company } from "./modules/company";
 import { cookies } from "./modules/cookies";
@@ -93,6 +94,7 @@ const store = new createStore({
     plugins: [
         createPersistedState({
             paths: ["auth", "globalState", "frontendCart", "posCart"],
+            subscriber: subscribeWithCurrentCart,
         }),
     ],
 });

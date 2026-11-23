@@ -1139,6 +1139,7 @@ export default {
                 variation_names: '',
                 variation_id: this.temp.variationId,
                 sku: this.temp.sku,
+                product_sku: this.initProduct.sku || '',
                 stock: this.temp.stock,
                 taxes: this.temp.taxes,
                 shipping: this.temp.shipping,
@@ -1175,7 +1176,10 @@ export default {
             // The guard stays on until checkout navigation has finished.
             try {
                 try {
-                    pixelService.addToCart({ id: line.product_id, sku: line.sku, name: line.name, price: line.price }, quantity);
+                    pixelService.addToCart({
+                        id: line.product_id, sku: line.product_sku,
+                        variation_id: line.variation_id, price: line.price,
+                    }, quantity);
                 } catch (_) {}
 
                 if (options.checkout === true && this.$route.params.slug === slug) {

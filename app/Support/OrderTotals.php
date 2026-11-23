@@ -73,7 +73,7 @@ class OrderTotals
      *
      * @throws Exception 422 when the browser's total disagrees, or the coupon is not usable.
      */
-    public static function resolve(array $attributes, array $products, int $userId): array
+    public static function resolve(array $attributes, array $products, int $userId, ?Address $shippingAddress = null): array
     {
         $decimals = (int) env('CURRENCY_DECIMAL_POINT', 2);
 
@@ -120,7 +120,11 @@ class OrderTotals
             ];
         }
 
-        $shipping = self::shipping($attributes, $lines);
+        $orderType = (int) ($attributes['order_type'] ?? 0);
+        if ($orderType === OrderType::DELIVERY && $shippingAddress === null) {
+            $shippingAddress = Address::find($attributes['shipping_id'] ?? 0);
+        }
+        $shipping = self::deliveryCharge($orderType, $shippingAddress?->country, $shippingAddress?->state, $lines, $shippingAddress?->city);
         $discount = self::discount($attributes, $subtotal, $userId);
         $total    = $subtotal - $discount + $tax + $shipping;
 
@@ -197,17 +201,6 @@ class OrderTotals
         }
 
         return [$perUnit * $quantity, $taxes];
-    }
-
-    /**
-     * The checkout screen's shipping rules, read from the same settings and
-     * order areas it uses. Pickup orders carry no shipping.
-     */
-    private static function shipping(array $attributes, array $lines): float
-    {
-        $address = Address::find($attributes['shipping_id'] ?? 0);
-
-        return self::deliveryCharge((int) ($attributes['order_type'] ?? 0), $address?->country, $address?->state, $lines, $address?->city);
     }
 
     /**

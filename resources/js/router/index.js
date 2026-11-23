@@ -208,8 +208,11 @@ router.beforeEach(async (to, from, next) => {
  * `from.name` is null only for that first navigation, which the base code has
  * already counted - counting it again would double every landing.
  */
-router.afterEach((to, from) => {
-    if (from.name) {
+router.afterEach((to, from, failure) => {
+    if (failure) return;
+    const cleanedReceipt = from.name === 'frontend.account.orderDetails' && from.path === to.path
+        && from.query.status === 'success' && to.query.status === undefined;
+    if (from.name && !cleanedReceipt) {
         pixelService.pageView();
     }
 

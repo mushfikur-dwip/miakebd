@@ -40,7 +40,7 @@ class CaptureMetaClickIds
                 return $response;
             }
 
-            if (MetaPixel::configuredId() === null) {
+            if (MetaPixel::id() === null) {
                 return $response;
             }
 

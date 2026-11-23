@@ -63,6 +63,7 @@ class ScheduleFallback
         return [
             'meta-events' => [60, fn () => self::sendMetaEvents()],
             'tiktok-events' => [60, fn () => self::sendTikTokEvents()],
+            'placed-order-notifications' => [60, fn () => \App\Services\PlacedOrderNotifications::deliver()],
             // Steadfast parcel statuses for the Online Orders list (and the
             // order turning Delivered when Steadfast delivered it).
             'steadfast-status' => [600, fn () => Artisan::call('steadfast:sync-status', ['--limit' => 40])],

@@ -7,16 +7,10 @@ use App\Enums\Ask;
 use App\Models\User;
 use App\Enums\Status;
 use App\Models\Order;
+use App\Models\PaymentGateway;
 use App\Models\Stock;
-use App\Enums\OrderStatus;
 use App\Models\Transaction;
 use App\Enums\PaymentStatus;
-use App\Events\SendOrderSms;
-use App\Events\SendOrderMail;
-use App\Events\SendOrderPush;
-use App\Events\SendOrderGotSms;
-use App\Events\SendOrderGotMail;
-use App\Events\SendOrderGotPush;
 use App\Libraries\QueryExceptionLibrary;
 use App\Support\OnlinePacking;
 use Illuminate\Support\Facades\DB;
@@ -71,6 +65,7 @@ class PaymentService
                     ]);
                 }
                 $this->transaction     = $transaction;
+                $order->payment_method = PaymentGateway::where('slug', $gatewaySlug)->value('id') ?? $order->payment_method;
                 $order->active         = Ask::YES;
                 $order->payment_status = PaymentStatus::PAID;
                 $order->save();
@@ -81,18 +76,11 @@ class PaymentService
                 // Its units are off the shelf now: one down to its last is announced.
                 app(StockGuard::class)->settle(app(StockGuard::class)->changesOf($placed, 1, false), false, true);
 
-                SendOrderMail::dispatch(['order_id' => $order->id, 'status' => OrderStatus::PENDING]);
-                SendOrderSms::dispatch(['order_id' => $order->id, 'status' => OrderStatus::PENDING]);
-                SendOrderPush::dispatch(['order_id' => $order->id, 'status' => OrderStatus::PENDING]);
-
-                SendOrderGotMail::dispatch(['order_id' => $order->id]);
-                SendOrderGotSms::dispatch(['order_id' => $order->id]);
-                SendOrderGotPush::dispatch(['order_id' => $order->id]);
+                PlacedOrderNotifications::schedule($order);
             });
             return $this->transaction;
         } catch (Exception $exception) {
             Log::info($exception->getMessage());
-            DB::rollBack();
             throw new Exception(QueryExceptionLibrary::message($exception), 422);
         }
     }

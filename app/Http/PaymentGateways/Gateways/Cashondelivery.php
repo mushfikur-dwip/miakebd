@@ -11,6 +11,8 @@ use App\Models\Stock;
 use App\Enums\Activity;
 use App\Models\PaymentGateway;
 use App\Services\PaymentService;
+use App\Services\PlacedOrderNotifications;
+use App\Support\OrderSettled;
 use App\Services\PaymentAbstract;
 use App\Services\StockGuard;
 use App\Support\PaymentErrorMessage;
@@ -83,6 +85,7 @@ class Cashondelivery extends PaymentAbstract
                     return;
                 }
 
+                $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
                 $capturePaymentNotification = DB::table('capture_payment_notifications')->where([
                     ['token', $request->token]
                 ]);
@@ -95,7 +98,10 @@ class Cashondelivery extends PaymentAbstract
                 // One confirmation at a time per order, and per product: two
                 // customers confirming the last unit together queue here, so
                 // the second sees what the first took.
-                Order::whereKey($order->id)->lockForUpdate()->first();
+                if (OrderSettled::check($order)) {
+                    $this->response = true;
+                    return;
+                }
                 // A delivery order's lines come off the branch that packs the
                 // website's orders (Stock page), when one is chosen.
                 app(OnlinePacking::class)->assign($order);
@@ -119,12 +125,15 @@ class Cashondelivery extends PaymentAbstract
                 app(StockGuard::class)->settle(app(StockGuard::class)->changesOf($placed, 1, false), true, true);
 
                 $order->active = Ask::YES;
+                $order->payment_method = PaymentGateway::where('slug', 'cashondelivery')->value('id')
+                    ?? \App\Enums\PaymentGateway::CASH_ON_DELIVERY;
                 $order->save();
+                PlacedOrderNotifications::schedule($order);
                 $capturePaymentNotification->delete();
                 $this->response = true;
             });
 
-            if ($this->response && $order->active == Ask::YES) {
+            if ($this->response) {
                 return redirect()->route('payment.successful', ['order' => $order])->with('success', trans('all.message.payment_successful'));
             }
             return redirect()->route('payment.fail', ['order' => $order, 'paymentGateway' => 'cashondelivery'])->with('error', trans('all.message.something_wrong'));

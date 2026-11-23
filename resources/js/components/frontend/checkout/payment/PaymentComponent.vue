@@ -175,7 +175,7 @@ export default {
             // twice - while a later visit (an abandoned bKash payment, say,
             // which leaves the cart and placedOrderId behind) gets a fresh
             // page and can still buy.
-            placedHere: false,
+            placedHere: null,
             form: {}
         }
     },
@@ -202,9 +202,6 @@ export default {
         },
         // Set while this cart is being turned into an order; it outlives the
         // document, so a restored page knows the basket is already sold.
-        placedOrderId: function () {
-            return this.$store.getters['frontendCart/placedOrderId'];
-        },
         // Every way to pay this order, in the order they are offered: cash on
         // delivery, the wallet (only while it is not already applied), then
         // the online gateways.
@@ -316,7 +313,7 @@ export default {
         // hardest, and the step Meta optimises towards before a purchase exists.
         // Normally already sent from the checkout step; this covers a shopper
         // who lands here directly. Once per basket either way.
-        pixelService.initiateCheckoutOnce(this.products, this.total);
+        pixelService.initiateCheckoutOnce(this.products);
 
         window.addEventListener('pageshow', this.onPageShow);
 
@@ -410,7 +407,7 @@ export default {
             // order was made from, so unlocking Confirm Order here would place
             // the whole basket a second time: a second delivery, a second
             // stock deduction. Stay locked and go to the order instead.
-            const placed = this.placedHere ? this.placedOrderId : null;
+            const placed = this.placedHere;
             if (placed) {
                 this.placing = false;
                 this.submitting = true;
@@ -502,9 +499,9 @@ export default {
 
             // Belt and braces for the restored-document case above: even an
             // unlocked button cannot sell the same basket twice.
-            if (this.placedHere && this.placedOrderId) {
+            if (this.placedHere) {
                 this.submitting = true;
-                this.$router.replace({ name: 'frontend.account.orderDetails', params: { id: this.placedOrderId } });
+                this.$router.replace({ name: 'frontend.account.orderDetails', params: { id: this.placedHere } });
                 return;
             }
 
@@ -565,23 +562,17 @@ export default {
             this.submitting = true;
             this.placing = true;
 
-            pixelService.addPaymentInfo(this.products, this.remainingAmount);
+            pixelService.addPaymentInfo(this.products);
 
+            const snapshot = this.$store.getters['frontendCart/checkoutSnapshot'];
             this.$store.dispatch('frontendOrder/save', this.form).then(orderResponse => {
                 const orderId = orderResponse.data.data.id;
 
                 // Remember it before leaving the SPA: the cart is only cleared
                 // in the next document, so this is what stops a back/forward
                 // restore of this page from ordering the basket again.
-                this.placedHere = true;
-                this.$store.dispatch('frontendCart/placedOrderId', orderId).then().catch();
-
-                // The coupon is spent the moment the order row exists. The
-                // cart is only cleared once the customer reaches the success
-                // page, which never happens if they abandon the gateway — and
-                // the stale coupon would then be sent with their next order
-                // and rejected. Drop it as soon as the order is created.
-                this.$store.dispatch('frontendCart/destroyCoupon').then().catch();
+                this.placedHere = orderId;
+                this.$store.dispatch('frontendCart/placedOrderId', { id: orderId, snapshot });
 
                 // Refresh wallet balance if wallet was used
                 if (this.appliedWalletAmount > 0) {

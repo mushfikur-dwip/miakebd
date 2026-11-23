@@ -29,6 +29,9 @@ Schedule::command('seo:llms')->dailyAt('02:10')->withoutOverlapping();
 // refreshes generated rows as prices change. See GenerateProductSeo.
 Schedule::command('seo:generate')->dailyAt('02:20')->withoutOverlapping();
 
+// Recover committed order confirmations left by interrupted requests.
+Schedule::call(fn () => \App\Services\PlacedOrderNotifications::deliver())->name('placed-order-notifications')->everyMinute()->withoutOverlapping(10);
+
 // Meta Conversions API: the storefront only stores events; this sends them in
 // one batch a minute. See App\Services\MetaConversionsService.
 Schedule::command('meta:send-events')->everyMinute()->withoutOverlapping(5);

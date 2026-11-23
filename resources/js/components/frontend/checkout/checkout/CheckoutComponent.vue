@@ -217,7 +217,7 @@ export default {
         // The step most shoppers abandon on, so this is where "started
         // checkout but did not buy" has to begin - it used to wait for the
         // payment step, and everyone who left at the address form was lost.
-        pixelService.initiateCheckoutOnce(this.$store.getters['frontendCart/lists'] || [], this.total);
+        pixelService.initiateCheckoutOnce(this.$store.getters['frontendCart/lists'] || []);
     },
     watch: {
         // Not while the guest form is on screen: its session starts part-way

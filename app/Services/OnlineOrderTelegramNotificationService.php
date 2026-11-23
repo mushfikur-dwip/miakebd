@@ -14,7 +14,7 @@ use Throwable;
 
 /**
  * "New Online Order" in the shop's Telegram chat - the same chat as the POS
- * alerts. Sent from PaymentController::sendOrderNotifications(), so only for
+ * alerts. Sent after placement, so only for
  * orders that were actually confirmed (cash on delivery confirmed, online
  * payment completed, or paid from the wallet), never for abandoned checkouts.
  */

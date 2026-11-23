@@ -143,6 +143,27 @@ class Order extends Model
         return (int) $this->source === Source::POS || (int) $this->order_type === OrderType::POS;
     }
 
+    /** The payment cleared, or a cash-on-delivery order finished confirmation. */
+    public function isConfirmedPurchase(): bool
+    {
+        if (in_array((int) $this->status, [OrderStatus::CANCELED, OrderStatus::REJECTED], true)) {
+            return false;
+        }
+
+        if ((int) $this->payment_status === PaymentStatus::PAID) {
+            return true;
+        }
+
+        if ((int) $this->active !== Ask::YES) {
+            return false;
+        }
+
+        $gateway = $this->paymentMethod;
+
+        return $gateway ? $gateway->slug === 'cashondelivery'
+            : (int) $this->payment_method === \App\Enums\PaymentGateway::CASH_ON_DELIVERY;
+    }
+
     /**
      * Typed in by staff from a chat or a call (Facebook, Messenger, WhatsApp,
      * ...) rather than placed on the website. Never reported to the ad

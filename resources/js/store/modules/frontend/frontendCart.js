@@ -6,6 +6,8 @@ import ShippingTypeEnum from "../../../enums/modules/shippingTypeEnum";
 import AskEnum from "../../../enums/modules/askEnum";
 import alertService from "../../../services/alertService";
 import { areaCost } from "../../../services/deliveryArea";
+import { rememberPlacedOrder } from "../../../services/checkoutVisit";
+import { persistedCart } from "../../persistedCart";
 import i18n from "../../../i18n";
 
 /**
@@ -55,6 +57,17 @@ function clearWallet(context) {
 // otherwise put back a discount for a cart that has since changed.
 let couponQuote = 0;
 
+// Keep the order response bound to the basket actually submitted, even if a
+// shopper changes it in another tab while the request is on the wire.
+function checkoutSnapshot(cart) {
+    const lines = Array.isArray(cart.lists) ? cart.lists : [];
+    return JSON.stringify([
+        cart.placedOrderId, lines.map((line) => [line.product_id, line.variation_id, line.price_source, line.quantity, line.price]),
+        cart.coupon?.id, cart.appliedWalletAmount, cart.orderType, cart.shippingAddress?.id,
+        cart.billingAddress?.id, cart.outletAddress?.id, cart.paymentMethod?.id,
+    ]);
+}
+
 export const frontendCart = {
     namespaced: true,
     state: {
@@ -82,6 +95,7 @@ export const frontendCart = {
         placedOrderId: null,
     },
     getters: {
+        checkoutSnapshot,
         lists: function (state) {
             return state.lists;
         },
@@ -190,6 +204,9 @@ export const frontendCart = {
                                     reject({ message: "maximum_quantity", status: false });
                                 } else {
                                     context.state.lists[listKey].quantity = quantity;
+                                    if (payload.product_sku !== undefined) {
+                                        context.state.lists[listKey].product_sku = payload.product_sku;
+                                    }
                                     changed = true;
                                 }
                             }
@@ -214,6 +231,7 @@ export const frontendCart = {
                             variation_names: payload.variation_names,
                             variation_id: payload.variation_id,
                             sku: payload.sku,
+                            product_sku: payload.product_sku,
                             stock: payload.stock,
                             taxes: payload.taxes,
                             shipping: payload.shipping,
@@ -243,7 +261,6 @@ export const frontendCart = {
                 if (changed) {
                     // A new basket - the last order must not go on holding the
                     // payment step locked.
-                    context.commit('placedOrderId', null);
                     context.dispatch('linesChanged').then().catch();
                 }
                 resolve({ data: context.state.lists, status: true });
@@ -288,6 +305,7 @@ export const frontendCart = {
          * longer applies (e.g. the cart fell under its minimum order).
          */
         linesChanged: function (context) {
+            if (context.state.placedOrderId) context.commit('placedOrderId', null);
             clearWallet(context);
             if (context.state.lists.length === 0) {
                 context.commit('coupon', {});
@@ -541,7 +559,29 @@ export const frontendCart = {
             context.commit('paymentMethod', payload);
         },
         placedOrderId: function (context, payload) {
-            context.commit('placedOrderId', payload);
+            const id = payload?.id ?? payload;
+            if (id) rememberPlacedOrder(id);
+            if (payload?.snapshot !== undefined) {
+                const saved = persistedCart();
+                if (saved && checkoutSnapshot(saved) !== payload.snapshot) {
+                    context.commit('restoreCart', saved);
+                    return;
+                }
+                if (checkoutSnapshot(context.state) !== payload.snapshot) return;
+                // Only the submitted basket spent this coupon.
+                context.dispatch('destroyCoupon');
+            }
+            context.commit('placedOrderId', id);
+        },
+        resetPlacedCart: function (context, orderId) {
+            if (String(context.state.placedOrderId) !== String(orderId)) return;
+            const saved = persistedCart();
+            if (saved && String(saved.placedOrderId) !== String(orderId)) {
+                // Another tab edited or checked out the basket while this receipt loaded.
+                context.commit('restoreCart', saved);
+                return;
+            }
+            context.commit('resetCart');
         },
         resetCart: function (context) {
             context.commit('resetCart');
@@ -707,6 +747,10 @@ export const frontendCart = {
         },
         placedOrderId: function (state, payload) {
             state.placedOrderId = payload || null;
+        },
+        restoreCart: function (state, cart) {
+            ++couponQuote;
+            Object.assign(state, cart);
         },
         resetCart: function (state) {
             ++couponQuote;

@@ -5,7 +5,6 @@ namespace App\Observers;
 use App\Enums\AddressType;
 use App\Enums\Ask;
 use App\Enums\OrderStatus;
-use App\Enums\PaymentStatus;
 use App\Enums\Status;
 use App\Models\Order;
 use App\Models\Stock;
@@ -229,13 +228,17 @@ class OrderObserver
             $this->syncCashDrawer($order);
         }
 
-        // The online payment went through: the Purchase stored when the order
-        // was placed can go to Meta and TikTok now. A no-op for anything
-        // already sent.
-        if ($order->isDirty('payment_status') && (int) $order->payment_status === PaymentStatus::PAID && !$this->isTillOrder($order)) {
+        // COD is confirmed by activation and online payments by settlement.
+        // The event retains the shopper's details captured at draft creation.
+        if ($order->wasChanged(['active', 'payment_status', 'payment_method']) && !$this->isTillOrder($order)) {
             try {
-                app(MetaConversionsService::class)->release('order-' . $order->id);
-                app(TikTokEventsService::class)->release('order-' . $order->id);
+                if ($order->wasChanged('payment_method')) {
+                    $order->unsetRelation('paymentMethod');
+                }
+                if ($order->isConfirmedPurchase()) {
+                    app(MetaConversionsService::class)->release('order-' . $order->id);
+                    app(TikTokEventsService::class)->release('order-' . $order->id);
+                }
             } catch (\Throwable $e) {
                 Log::warning('Could not release the Purchase event: ' . $e->getMessage());
             }

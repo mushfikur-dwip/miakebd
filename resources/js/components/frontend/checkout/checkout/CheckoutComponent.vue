@@ -172,6 +172,9 @@ export default {
         authStatus: function () {
             return this.$store.getters.authStatus;
         },
+        profile: function () {
+            return this.$store.getters.authInfo;
+        },
         setting: function () {
             return this.$store.getters['frontendSetting/lists'];
         },
@@ -301,19 +304,21 @@ export default {
             // A signed-in shopper who chose or already had an address but
             // never reaches payment - never reached while the guest form is
             // on screen, since it is only on from here on (the watch above).
-            const profile = this.$store.getters.authInfo || {};
-            const phone = profile.phone || (shipping || {}).phone || '';
+            // Name and phone come from the profile only, never the address:
+            // on a shared device the persisted cart's address can still be
+            // whoever used this browser before.
+            const profile = this.profile || {};
 
-            if (phone) {
+            if (profile.phone) {
                 checkoutLead.capture({
                     step: 2,
-                    name: profile.name || (shipping || {}).full_name || '',
-                    phone: phone,
+                    name: profile.name || '',
+                    phone: profile.phone,
                     state: (shipping || {}).state || '',
                     city: (shipping || {}).city || '',
                     address: (shipping || {}).address || '',
                     ...checkoutLead.fromCart(this.$store.getters['frontendCart/lists'] || [], this.total),
-                });
+                }, { owner: String(profile.id) });
             }
         },
         changeOrderType: function (e) {

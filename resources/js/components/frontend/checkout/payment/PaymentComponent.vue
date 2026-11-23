@@ -320,7 +320,7 @@ export default {
             step: 3,
             ...this.leadFields(),
             ...checkoutLead.fromCart(this.products, this.total),
-        });
+        }, { owner: this.leadOwner() });
 
         // "Reached checkout but did not buy" - the audience worth retargeting
         // hardest, and the step Meta optimises towards before a purchase exists.
@@ -356,20 +356,28 @@ export default {
         window.removeEventListener('pageshow', this.onPageShow);
     },
     methods: {
-        // The customer's name/phone and chosen address, for checkoutLead - a
-        // pick-up order has no shipping address, only its outlet, and the
-        // profile's own details are what is left to call back on.
+        // The customer's name/phone and chosen address, for checkoutLead.
+        // Name and phone come from the profile only, never the address: on a
+        // shared device the persisted cart's address can still be whoever
+        // used this browser before. A pick-up order has no shipping address,
+        // only its outlet, so state/city/address are left blank for one.
         leadFields: function () {
             const profile = this.profile || {};
             const address = this.orderType === orderTypeEnum.PICK_UP ? {} : (this.getShippingAddress || {});
 
             return {
-                name: profile.name || address.full_name || '',
-                phone: profile.phone || address.phone || '',
+                name: profile.name || '',
+                phone: profile.phone || '',
                 state: address.state || '',
                 city: address.city || '',
                 address: address.address || '',
             };
+        },
+        // Who the stored token must belong to - this session's own user id,
+        // so a second person on the same device never lands on the first
+        // person's row.
+        leadOwner: function () {
+            return String((this.profile || {}).id);
         },
         money(amount) {
             const setting = this.setting || {};
@@ -599,7 +607,7 @@ export default {
                 step: 4,
                 ...this.leadFields(),
                 ...checkoutLead.fromCart(this.products, this.total),
-            }, { now: true });
+            }, { now: true, owner: this.leadOwner() });
 
             this.$store.dispatch('frontendOrder/save', this.form).then(orderResponse => {
                 const orderId = orderResponse.data.data.id;

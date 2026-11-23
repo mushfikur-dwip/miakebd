@@ -101,7 +101,9 @@ export default {
                         this.$store.getters["frontendCart/lists"] || [],
                         this.$store.getters["frontendCart/total"]
                     ),
-                });
+                    // No session yet - this browser is nobody's row until the
+                    // guest session below starts one.
+                }, { owner: "anon" });
             },
         },
     },
@@ -182,7 +184,10 @@ export default {
                         this.$store.getters["frontendCart/lists"] || [],
                         this.$store.getters["frontendCart/total"]
                     ),
-                }, { now: true });
+                    // The guest session above now owns a real user id - keep
+                    // this and the "anon" row above as two different people,
+                    // never the same row on a shared device.
+                }, { now: true, owner: String(this.$store.getters.authInfo.id) });
 
                 // The checkout and basket events reported before this form
                 // knew nobody; now the server can fill them in with this

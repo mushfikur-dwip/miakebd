@@ -7,12 +7,20 @@
  * endpoint always answers 204 and nothing here reads the response - a
  * capture must never surface an error to the customer or hold up a tap.
  *
- * One token per browser - crypto.randomUUID when it exists, otherwise a
- * string built from several Math.random() calls plus the clock, long enough
- * and from the same characters the server's token regex accepts
- * (^[A-Za-z0-9_-]{16,64}$) - kept in localStorage so a visitor who comes
- * back to finish an earlier attempt updates that same row instead of
- * starting a new one.
+ * The token is bound to its owner - String(authInfo.id) once a session
+ * exists, or "anon" on the guest form before one does - and kept in
+ * localStorage as { token, owner } rather than a bare string. A shared
+ * device signing out of one account and into (or as a guest into) another
+ * must start a new row, never overwrite the first person's with the
+ * second's; token(owner) only hands back the stored token when its owner
+ * still matches, and mints a fresh one otherwise. A plain old string value,
+ * or anything that fails to parse, counts as no token at all.
+ *
+ * Minted with crypto.randomUUID when it exists; failing that,
+ * crypto.getRandomValues as 32 hex characters; failing that too, a string
+ * built from several Math.random() calls plus the clock, padded so it is
+ * always at least 16 characters. Every shape stays inside the characters
+ * the server's token regex accepts (^[A-Za-z0-9_-]{16,64}$).
  *
  * Debounced, with one pending payload and one timer for the whole module
  * rather than per page instance: typing in the guest form fires this on
@@ -26,44 +34,85 @@ import axios from "axios";
 import phoneService from "./phoneService";
 
 const TOKEN_KEY = "checkout-lead-token";
+const ANONYMOUS_OWNER = "anon";
 
 export const DEBOUNCE_MS = 1500;
 
 let timer = null;
 let pending = null;
+let pendingOwner = null;
 
 function randomChunk() {
     return Math.random().toString(36).slice(2);
 }
 
+function randomHex(bytes) {
+    const values = new Uint8Array(bytes);
+    window.crypto.getRandomValues(values);
+    return Array.from(values, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 /** Always 16-64 characters of [A-Za-z0-9_-] - the only tokens the server keeps. */
 function makeToken() {
     try {
-        if (typeof window !== "undefined" && window.crypto && window.crypto.randomUUID) {
-            return window.crypto.randomUUID();
+        if (typeof window !== "undefined" && window.crypto) {
+            if (window.crypto.randomUUID) {
+                return window.crypto.randomUUID();
+            }
+            if (window.crypto.getRandomValues) {
+                return randomHex(16);
+            }
         }
     } catch (e) {
         // falls through to the manual fallback
     }
 
-    return (randomChunk() + randomChunk() + randomChunk() + Date.now().toString(36)).slice(0, 40);
+    return (randomChunk() + randomChunk() + randomChunk() + Date.now().toString(36)).padEnd(16, "0").slice(0, 40);
 }
 
-function token() {
-    try {
-        const stored = window.localStorage.getItem(TOKEN_KEY);
-        if (stored) {
-            return stored;
-        }
+/** The stored { token, owner } record, or null for anything else - missing, a legacy bare string, or corrupt JSON. */
+function storedRecord() {
+    let raw;
 
-        const made = makeToken();
-        window.localStorage.setItem(TOKEN_KEY, made);
-        return made;
+    try {
+        raw = window.localStorage.getItem(TOKEN_KEY);
+    } catch (e) {
+        return null;
+    }
+
+    if (!raw) {
+        return null;
+    }
+
+    try {
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === "object" && typeof parsed.token === "string" && typeof parsed.owner === "string"
+            ? parsed
+            : null;
+    } catch (e) {
+        // A legacy plain-string token, or junk - either way, not a record.
+        return null;
+    }
+}
+
+function token(owner) {
+    const who = owner || ANONYMOUS_OWNER;
+    const stored = storedRecord();
+
+    if (stored && stored.owner === who) {
+        return stored.token;
+    }
+
+    const made = makeToken();
+
+    try {
+        window.localStorage.setItem(TOKEN_KEY, JSON.stringify({ token: made, owner: who }));
     } catch (e) {
         // No storage (private window): a token that only lives for this one
         // call is better than throwing out of a checkout step.
-        return makeToken();
     }
+
+    return made;
 }
 
 function clearTimer() {
@@ -73,10 +122,10 @@ function clearTimer() {
     }
 }
 
-function send(payload) {
+function send(payload, owner) {
     try {
         axios.post("frontend/checkout-lead", {
-            token: token(),
+            token: token(owner),
             step: payload.step,
             name: payload.name || "",
             phone: phoneService.local(payload.phone || ""),
@@ -109,23 +158,30 @@ export default {
         };
     },
 
+    /** options: { now, owner } - owner is who the token is bound to, see above. */
     capture(payload, options) {
+        const opts = options || {};
         pending = payload;
+        pendingOwner = opts.owner;
         clearTimer();
 
-        if (options && options.now) {
+        if (opts.now) {
             const toSend = pending;
+            const owner = pendingOwner;
             pending = null;
-            send(toSend);
+            pendingOwner = null;
+            send(toSend, owner);
             return;
         }
 
         timer = globalThis.setTimeout(() => {
             timer = null;
             const toSend = pending;
+            const owner = pendingOwner;
             pending = null;
+            pendingOwner = null;
             if (toSend) {
-                send(toSend);
+                send(toSend, owner);
             }
         }, DEBOUNCE_MS);
     },
@@ -134,6 +190,7 @@ export default {
     reset() {
         clearTimer();
         pending = null;
+        pendingOwner = null;
 
         try {
             window.localStorage.removeItem(TOKEN_KEY);

@@ -237,4 +237,29 @@ class CheckoutLead extends Model
 
         return $stamped;
     }
+
+    /**
+     * The earliest qualifying purchase (Order::purchase()) on this local
+     * number at or after $since - the same "on the number" rule stampChunk()
+     * uses (every legacy phone shape, country_code in COUNTRY_CODES or null),
+     * but for one number and one caller-given cutoff rather than a lead's own
+     * created_at. Used by the backfill command to decide whether a guest who
+     * never opened a CheckoutLead row already bought something after they
+     * were seen, so it is not duplicated there.
+     */
+    public static function earliestPurchaseSince(string $localPhone, Carbon $since): ?Order
+    {
+        $matchingUsers = User::query()
+            ->select(['id', 'phone'])
+            ->whereIn('phone', self::phoneForms($localPhone))
+            ->where(fn ($query) => $query->whereIn('country_code', self::COUNTRY_CODES)->orWhereNull('country_code'));
+
+        return Order::query()->purchase()
+            ->joinSub($matchingUsers, 'matched_users', 'matched_users.id', '=', 'orders.user_id')
+            ->where('orders.created_at', '>=', $since)
+            ->orderBy('orders.created_at')
+            ->orderBy('orders.id')
+            ->select('orders.*')
+            ->first();
+    }
 }

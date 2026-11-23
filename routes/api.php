@@ -102,6 +102,7 @@ use App\Http\Controllers\Frontend\AddressController as FrontendAddressController
 use App\Http\Controllers\Frontend\BenefitController as FrontendBenefitController;
 use App\Http\Controllers\Frontend\BlogController as FrontendBlogController;
 use App\Http\Controllers\Frontend\CampaignController as FrontendCampaignController;
+use App\Http\Controllers\Frontend\CheckoutLeadController;
 use App\Http\Controllers\Frontend\CookiesController as FrontendCookiesController;
 use App\Http\Controllers\Frontend\CountryCodeController as FrontendCountryCodeController;
 use App\Http\Controllers\Frontend\CountryStateCityController as FrontendCountryStateCityController;
@@ -1282,6 +1283,9 @@ Route::group(['prefix' => 'frontend'], function () {
     // The guest form or a sign-in naming the anonymous checkout events it
     // came after, so they carry the customer (App\Support\AnonymousEventHold).
     Route::post('/track/identify', [TrackingController::class, 'identify'])->middleware('throttle:20,1,track-identify');
+    // The checkout form's autosave - saves the shopper's details and basket
+    // as they type, so staff can call about it if they never finish (App\Services\CheckoutLeadCapture).
+    Route::post('/checkout-lead', [CheckoutLeadController::class, 'store'])->middleware('throttle:120,1,checkout-lead');
 
     Route::prefix('country-state-city')->group(function () {
         Route::get('/countries', [FrontendCountryStateCityController::class, 'countries']);

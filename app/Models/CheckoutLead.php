@@ -99,6 +99,12 @@ class CheckoutLead extends Model
         return $query->notOrdered()->where('status', self::STATUS_NOT_INTERESTED);
     }
 
+    /** Instance-level mirror of scopeOpen(), for code (e.g. CheckoutLeadCapture) deciding about one already-loaded row. */
+    public function isOpen(): bool
+    {
+        return $this->ordered_order_id === null && (int) $this->status !== self::STATUS_NOT_INTERESTED;
+    }
+
     /**
      * The shapes a legacy `users.phone` row might carry for this local number
      * (mirrors App\Services\ManualOrderService::customersOn(), minus its

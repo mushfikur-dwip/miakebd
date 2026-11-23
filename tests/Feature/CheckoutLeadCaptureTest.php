@@ -45,6 +45,18 @@ class CheckoutLeadCaptureTest extends TestCase
             ->postJson('/api/frontend/checkout-lead', $payload);
     }
 
+    /**
+     * A valid browser token: letters/digits/-/_ only, 16-64 chars - the real
+     * browser sends a UUID. Hashing the label (instead of zero-padding it)
+     * means distinct labels can never collide into the same token - e.g.
+     * zero-padding 'tok-1' and 'tok-10' to the same length would otherwise
+     * both land on 'tok-100000000000'.
+     */
+    private function token(string $label = ''): string
+    {
+        return 'tok-' . md5($label);
+    }
+
     private function product(string $name, float $price = 500): Product
     {
         $n = ++$this->sequence;
@@ -106,7 +118,7 @@ class CheckoutLeadCaptureTest extends TestCase
         $banana = $this->product('Banana Cream', 550);
 
         $this->capture([
-            'token'   => 't-1',
+            'token'   => $this->token('1'),
             'step'    => 1,
             'name'    => 'Rima',
             'phone'   => '01712345678',
@@ -141,8 +153,10 @@ class CheckoutLeadCaptureTest extends TestCase
 
     public function test_other_number_shapes_land_on_the_same_row(): void
     {
-        $this->capture(['token' => 't-1', 'phone' => '+8801712345678'])->assertNoContent();
-        $this->capture(['token' => 't-1', 'phone' => '8801712345678'])->assertNoContent();
+        $token = $this->token('1');
+
+        $this->capture(['token' => $token, 'phone' => '+8801712345678'])->assertNoContent();
+        $this->capture(['token' => $token, 'phone' => '8801712345678'])->assertNoContent();
 
         $this->assertSame(1, CheckoutLead::count());
         $this->assertSame('1712345678', CheckoutLead::first()->phone);
@@ -150,18 +164,32 @@ class CheckoutLeadCaptureTest extends TestCase
 
     public function test_an_invalid_or_missing_number_saves_nothing_and_still_answers_204(): void
     {
-        $this->capture(['token' => 't-1', 'phone' => '0171234'])->assertNoContent();
-        $this->capture(['token' => 't-2', 'phone' => 'abc'])->assertNoContent();
-        $this->capture(['token' => 't-3'])->assertNoContent();
+        $this->capture(['token' => $this->token('1'), 'phone' => '0171234'])->assertNoContent();
+        $this->capture(['token' => $this->token('2'), 'phone' => 'abc'])->assertNoContent();
+        $this->capture(['token' => $this->token('3')])->assertNoContent();
         $this->capture(['phone' => '01712345678'])->assertNoContent();
+
+        $this->assertSame(0, CheckoutLead::count());
+    }
+
+    public function test_a_malformed_token_is_ignored(): void
+    {
+        $tooShort = str_repeat('a', 15);
+        $tooLong  = str_repeat('a', 65);
+
+        foreach (['t-1', $tooShort, $tooLong, 'abc def ghi jkl mno'] as $badToken) {
+            $this->capture(['token' => $badToken, 'phone' => '1712345678'])->assertNoContent();
+        }
 
         $this->assertSame(0, CheckoutLead::count());
     }
 
     public function test_a_corrected_typo_updates_the_same_row(): void
     {
-        $this->capture(['token' => 't-1', 'phone' => '01712345678'])->assertNoContent();
-        $this->capture(['token' => 't-1', 'phone' => '01712345679'])->assertNoContent();
+        $token = $this->token('1');
+
+        $this->capture(['token' => $token, 'phone' => '01712345678'])->assertNoContent();
+        $this->capture(['token' => $token, 'phone' => '01712345679'])->assertNoContent();
 
         $this->assertSame(1, CheckoutLead::count());
         $this->assertSame('1712345679', CheckoutLead::first()->phone);
@@ -169,9 +197,11 @@ class CheckoutLeadCaptureTest extends TestCase
 
     public function test_the_step_only_goes_up(): void
     {
-        $this->capture(['token' => 't-1', 'phone' => '1712345678', 'step' => 3])->assertNoContent();
+        $token = $this->token('1');
+
+        $this->capture(['token' => $token, 'phone' => '1712345678', 'step' => 3])->assertNoContent();
         $this->capture([
-            'token'   => 't-1',
+            'token'   => $token,
             'phone'   => '1712345678',
             'step'    => 1,
             'name'    => 'Later Name',
@@ -186,21 +216,110 @@ class CheckoutLeadCaptureTest extends TestCase
 
     public function test_a_second_browser_with_the_same_number_reuses_the_open_row(): void
     {
-        $this->capture(['token' => 't-1', 'phone' => '1712345678'])->assertNoContent();
-        $this->capture(['token' => 't-2', 'phone' => '1712345678'])->assertNoContent();
+        $tokenA = $this->token('a');
+        $tokenB = $this->token('b');
+
+        $this->capture(['token' => $tokenA, 'phone' => '1712345678', 'name' => 'First Name'])->assertNoContent();
+
+        // A second browser, same phone, no sign-in: an unverified phone match.
+        // It must not steal the row's token or overwrite what is already
+        // saved, but a field that was never filled in (address) still gets it.
+        $this->capture([
+            'token'   => $tokenB,
+            'phone'   => '1712345678',
+            'name'    => 'Second Name',
+            'address' => 'Second Address',
+        ])->assertNoContent();
 
         $this->assertSame(1, CheckoutLead::count());
-        $this->assertSame('t-2', CheckoutLead::first()->token);
+
+        $lead = CheckoutLead::first();
+        $this->assertSame($tokenA, $lead->token);
+        $this->assertSame('First Name', $lead->name);
+        $this->assertSame('Second Address', $lead->address);
+    }
+
+    public function test_a_phone_only_match_never_overwrites_saved_values(): void
+    {
+        $productA = $this->product('Product A', 100);
+        $productB = $this->product('Product B', 200);
+
+        $tokenA = $this->token('a');
+        $tokenB = $this->token('b');
+
+        $this->capture([
+            'token' => $tokenA,
+            'phone' => '1712345678',
+            'name'  => 'Owner Name',
+            'items' => [['product_id' => $productA->id, 'quantity' => 1, 'price' => 100]],
+            'total' => 100,
+        ])->assertNoContent();
+
+        // Nobody signed in to prove this phone is theirs - just the same
+        // number, a different token. It may bump the step, but it must not
+        // overwrite the name, basket or total already saved on the row.
+        $this->capture([
+            'token' => $tokenB,
+            'phone' => '1712345678',
+            'name'  => 'Impersonator',
+            'items' => [['product_id' => $productB->id, 'quantity' => 5, 'price' => 200]],
+            'total' => 999,
+            'step'  => 3,
+        ])->assertNoContent();
+
+        $this->assertSame(1, CheckoutLead::count());
+        $lead = CheckoutLead::first();
+
+        $this->assertSame($tokenA, $lead->token);
+        $this->assertSame('Owner Name', $lead->name);
+        $this->assertCount(1, $lead->items);
+        $this->assertSame($productA->id, $lead->items[0]['product_id']);
+        $this->assertSame('100.00', $lead->total);
+        $this->assertSame(3, $lead->step);
+    }
+
+    public function test_a_signed_in_owner_matched_by_phone_updates_fully(): void
+    {
+        $owner = $this->customer('1712345678', ['name' => 'Owner Name']);
+
+        $tokenA = $this->token('a');
+        $tokenB = $this->token('b');
+
+        $this->capture([
+            'token'   => $tokenA,
+            'phone'   => '1712345678',
+            'name'    => 'Owner Name',
+            'address' => 'Old Address',
+        ])->assertNoContent();
+
+        Sanctum::actingAs($owner);
+
+        // A different browser, but this capture's phone is the signed-in
+        // user's own - fully trusted, so it may claim the token and overwrite.
+        $this->capture([
+            'token'   => $tokenB,
+            'name'    => 'Updated Name',
+            'address' => 'New Address',
+        ])->assertNoContent();
+
+        $this->assertSame(1, CheckoutLead::count());
+        $lead = CheckoutLead::first();
+
+        $this->assertSame($tokenB, $lead->token);
+        $this->assertSame('Updated Name', $lead->name);
+        $this->assertSame('New Address', $lead->address);
+        $this->assertSame($owner->id, $lead->user_id);
     }
 
     public function test_a_closed_or_ordered_or_stale_row_is_not_reused(): void
     {
         // Case 1: status Not interested - a staff member already closed it out.
-        $this->capture(['token' => 'closed', 'phone' => '1711111111'])->assertNoContent();
+        $closedToken = $this->token('closed');
+        $this->capture(['token' => $closedToken, 'phone' => '1711111111'])->assertNoContent();
         $closed = CheckoutLead::where('phone', '1711111111')->first();
         $closed->update(['status' => CheckoutLead::STATUS_NOT_INTERESTED, 'name' => 'Closed Person']);
 
-        $this->capture(['token' => 'closed', 'phone' => '1711111111'])->assertNoContent();
+        $this->capture(['token' => $closedToken, 'phone' => '1711111111'])->assertNoContent();
 
         $this->assertSame(2, CheckoutLead::where('phone', '1711111111')->count());
         $closed->refresh();
@@ -208,13 +327,14 @@ class CheckoutLeadCaptureTest extends TestCase
         $this->assertSame('Closed Person', $closed->name);
 
         // Case 2: a purchase landed on this number after the row started, not yet stamped.
-        $this->capture(['token' => 'ordered', 'phone' => '1722222222'])->assertNoContent();
+        $orderedToken = $this->token('ordered');
+        $this->capture(['token' => $orderedToken, 'phone' => '1722222222'])->assertNoContent();
         $orderedRow = CheckoutLead::where('phone', '1722222222')->first();
         $orderedRow->update(['name' => 'Ordered Person']);
         $customer = $this->customer('1722222222');
         $this->order($customer, [], now()->addMinute());
 
-        $this->capture(['token' => 'ordered', 'phone' => '1722222222'])->assertNoContent();
+        $this->capture(['token' => $orderedToken, 'phone' => '1722222222'])->assertNoContent();
 
         $this->assertSame(2, CheckoutLead::where('phone', '1722222222')->count());
         $orderedRow->refresh();
@@ -223,11 +343,12 @@ class CheckoutLeadCaptureTest extends TestCase
         $this->assertSame('Ordered Person', $orderedRow->name);
 
         // Case 3: stale - last_seen_at more than 7 days ago.
-        $this->capture(['token' => 'stale', 'phone' => '1733333333'])->assertNoContent();
+        $staleToken = $this->token('stale');
+        $this->capture(['token' => $staleToken, 'phone' => '1733333333'])->assertNoContent();
         $staleRow = CheckoutLead::where('phone', '1733333333')->first();
         $staleRow->update(['last_seen_at' => now()->subDays(8), 'name' => 'Stale Person']);
 
-        $this->capture(['token' => 'stale', 'phone' => '1733333333'])->assertNoContent();
+        $this->capture(['token' => $staleToken, 'phone' => '1733333333'])->assertNoContent();
 
         $this->assertSame(2, CheckoutLead::where('phone', '1733333333')->count());
         $staleRow->refresh();
@@ -240,7 +361,7 @@ class CheckoutLeadCaptureTest extends TestCase
         $nusrat = $this->customer('1733333333', ['name' => 'Nusrat']);
         Sanctum::actingAs($nusrat);
 
-        $this->capture(['token' => 't-1', 'step' => 3])->assertNoContent();
+        $this->capture(['token' => $this->token('1'), 'step' => 3])->assertNoContent();
 
         $lead = CheckoutLead::first();
         $this->assertNotNull($lead);
@@ -253,9 +374,10 @@ class CheckoutLeadCaptureTest extends TestCase
     public function test_unknown_products_and_bad_quantities_are_dropped_or_clamped(): void
     {
         $known = $this->product('Known Product', 100);
+        $token = $this->token('1');
 
         $this->capture([
-            'token' => 't-1',
+            'token' => $token,
             'phone' => '1712345678',
             'items' => [
                 ['product_id' => 999999, 'quantity' => 1, 'price' => 100],
@@ -272,7 +394,7 @@ class CheckoutLeadCaptureTest extends TestCase
 
         // Quantity clamp at the top end, and a long variation label truncated.
         $this->capture([
-            'token' => 't-1',
+            'token' => $token,
             'phone' => '1712345678',
             'items' => [
                 [
@@ -290,7 +412,7 @@ class CheckoutLeadCaptureTest extends TestCase
 
         // More than 50 lines -> only the first 50 are kept.
         $lines = array_fill(0, 60, ['product_id' => $known->id, 'quantity' => 1, 'price' => 100]);
-        $this->capture(['token' => 't-1', 'phone' => '1712345678', 'items' => $lines])->assertNoContent();
+        $this->capture(['token' => $token, 'phone' => '1712345678', 'items' => $lines])->assertNoContent();
 
         $lead->refresh();
         $this->assertCount(50, $lead->items);
@@ -298,7 +420,7 @@ class CheckoutLeadCaptureTest extends TestCase
 
     public function test_an_empty_basket_still_saves_the_person(): void
     {
-        $this->capture(['token' => 't-1', 'phone' => '1712345678'])->assertNoContent();
+        $this->capture(['token' => $this->token('1'), 'phone' => '1712345678'])->assertNoContent();
 
         $lead = CheckoutLead::first();
         $this->assertNotNull($lead);
@@ -309,9 +431,10 @@ class CheckoutLeadCaptureTest extends TestCase
     {
         $productA = $this->product('Product A', 100);
         $productB = $this->product('Product B', 200);
+        $token    = $this->token('1');
 
         $this->capture([
-            'token'   => 't-1',
+            'token'   => $token,
             'phone'   => '1712345678',
             'name'    => 'Rima',
             'address' => 'House 4',
@@ -322,7 +445,7 @@ class CheckoutLeadCaptureTest extends TestCase
         ])->assertNoContent();
 
         $this->capture([
-            'token' => 't-1',
+            'token' => $token,
             'phone' => '1712345678',
             'name'  => '   ',
             'items' => [],
@@ -334,7 +457,7 @@ class CheckoutLeadCaptureTest extends TestCase
         $this->assertCount(2, $lead->items);
 
         $this->capture([
-            'token' => 't-1',
+            'token' => $token,
             'phone' => '1712345678',
             'items' => [
                 ['product_id' => $productA->id, 'quantity' => 1, 'price' => 100],
@@ -348,18 +471,23 @@ class CheckoutLeadCaptureTest extends TestCase
 
     public function test_more_than_thirty_new_rows_from_one_ip_in_an_hour_are_refused(): void
     {
+        $firstToken = null;
+
         for ($i = 1; $i <= 31; $i++) {
             $phone = '17' . sprintf('%08d', $i);
-            $this->capture(['token' => 't-' . $i, 'phone' => $phone])->assertNoContent();
+            $token = $this->token((string) $i);
+            $firstToken ??= $token;
+
+            $this->capture(['token' => $token, 'phone' => $phone])->assertNoContent();
         }
 
         $this->assertSame(30, CheckoutLead::count());
 
         // Updating an existing token still works even though the per-IP budget is spent.
-        $this->capture(['token' => 't-1', 'phone' => '1700000001', 'step' => 2])->assertNoContent();
+        $this->capture(['token' => $firstToken, 'phone' => '1700000001', 'step' => 2])->assertNoContent();
 
         $this->assertSame(30, CheckoutLead::count());
-        $lead = CheckoutLead::where('token', 't-1')->first();
+        $lead = CheckoutLead::where('token', $firstToken)->first();
         $this->assertNotNull($lead);
         $this->assertSame(2, $lead->step);
     }

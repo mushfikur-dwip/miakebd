@@ -18,7 +18,16 @@ use Illuminate\Support\Facades\RateLimiter;
  * Never throws and never writes a field it was not given: a blank name or an
  * empty basket must never erase something an earlier call already saved. A
  * broken capture is also never worth breaking checkout over, so every
- * exception is logged and swallowed - the caller always answers 204.
+ * exception is logged (without the message, which can carry a shopper's own
+ * details via SQL bindings) and swallowed - the caller always answers 204.
+ *
+ * Phone is also how two different browsers fold into one row, and that is
+ * an opening for one shopper to touch another's saved row just by knowing
+ * (or guessing) their number. A match found by TOKEN, or by phone when that
+ * phone is the signed-in shopper's own, trusts the caller fully. A match
+ * found ONLY by phone, for a phone nobody signed in to prove they own, is
+ * treated as unverified: it may fill in blanks and bump the step, but it
+ * never overwrites a saved value, and it never takes the row's token.
  */
 class CheckoutLeadCapture
 {
@@ -33,7 +42,11 @@ class CheckoutLeadCapture
         try {
             return $this->resolve($input, $user, $ip);
         } catch (\Throwable $e) {
-            Log::info('checkout-lead capture failed', ['error' => $e->getMessage()]);
+            Log::info('checkout-lead capture failed', [
+                'error' => $e::class,
+                'code'  => $e->getCode(),
+                'at'    => basename($e->getFile()) . ':' . $e->getLine(),
+            ]);
 
             return null;
         }
@@ -47,8 +60,9 @@ class CheckoutLeadCapture
             return null;
         }
 
-        $phone = $user ? CheckoutLead::localPhone($user->phone) : null;
-        $phone ??= CheckoutLead::localPhone($input['phone'] ?? null);
+        $phoneFromUser   = $user ? CheckoutLead::localPhone($user->phone) : null;
+        $phoneIsFromUser = $phoneFromUser !== null;
+        $phone           = $phoneFromUser ?? CheckoutLead::localPhone($input['phone'] ?? null);
 
         if ($phone === null) {
             return null;
@@ -56,16 +70,19 @@ class CheckoutLeadCapture
 
         $cutoff = now()->subDays(self::REUSE_WINDOW_DAYS);
 
-        $row = $this->findRow($token, $phone, $cutoff, $ip);
+        ['row' => $row, 'restricted' => $restricted] = $this->findRow($token, $phone, $phoneIsFromUser, $cutoff, $ip);
 
         if ($row === null) {
             return null;
         }
 
+        // Same value the row was found under (or will be created with), so
+        // writing it is never an overwrite of someone else's saved number -
+        // safe even on a restricted, phone-only match.
         $row->phone        = $phone;
         $row->country_code = '+880';
 
-        $this->fill($row, $input, $user);
+        $this->fill($row, $input, $user, $restricted, $phoneIsFromUser);
 
         $row->last_seen_at = now();
         $row->save();
@@ -74,18 +91,27 @@ class CheckoutLeadCapture
     }
 
     /**
-     * The row this capture should write to: the browser's own token row when
-     * it is still open and recent; else the newest open row on this phone
-     * (seen within the reuse window); else a brand new row, guarded by the
-     * per-IP rate limit. A token row that loses out gives its token up (the
-     * column is unique) so a fresh row can claim it.
+     * The row this capture should write to, and whether that match is fully
+     * trusted ("restricted" => false) or only an unverified phone match
+     * ("restricted" => true, see the class docblock).
+     *
+     * Priority: the browser's own token row when it is still open and
+     * recent (fully trusted - the token is this browser's own secret); else
+     * the newest open row on this phone, seen within the reuse window - fully
+     * trusted only when this capture's phone came from the signed-in user,
+     * otherwise restricted; else a brand new row (fully trusted: nothing of
+     * anyone else's to protect), guarded by the per-IP rate limit. A token
+     * row that loses out gives its token up (the column is unique) so a
+     * fresh row can claim it.
+     *
+     * @return array{row: ?CheckoutLead, restricted: bool}
      */
-    private function findRow(string $token, string $phone, Carbon $cutoff, string $ip): ?CheckoutLead
+    private function findRow(string $token, string $phone, bool $phoneIsFromUser, Carbon $cutoff, string $ip): array
     {
         $tokenRow = CheckoutLead::query()->where('token', $token)->first();
 
         if ($this->reusable($tokenRow, $cutoff)) {
-            return $tokenRow;
+            return ['row' => $tokenRow, 'restricted' => false];
         }
 
         if ($tokenRow !== null) {
@@ -94,23 +120,34 @@ class CheckoutLeadCapture
 
         $phoneRow = CheckoutLead::query()
             ->where('phone', $phone)
-            ->where('status', '!=', CheckoutLead::STATUS_NOT_INTERESTED)
-            ->whereNull('ordered_order_id')
+            ->open()
             ->where('last_seen_at', '>=', $cutoff)
             ->latest('id')
             ->first();
 
         if ($this->reusable($phoneRow, $cutoff)) {
-            $phoneRow->token = $token;
+            if ($phoneIsFromUser) {
+                $phoneRow->token = $token;
 
-            return $phoneRow;
+                return ['row' => $phoneRow, 'restricted' => false];
+            }
+
+            // This capture's own phone number was never verified (no
+            // sign-in) - it only matched someone else's already-saved row by
+            // coincidence or by a guessed number. Keep that row's own token
+            // and let fill() only patch its blanks, never its saved values.
+            return ['row' => $phoneRow, 'restricted' => true];
         }
 
+        // The newest phone match existed but was not reusable (closed,
+        // stale, or - just stamped by refreshOrdered() above - ordered).
+        // Falling through here creates a new row on purpose; the next
+        // capture on this browser or phone will find and reuse that new row.
         if (!RateLimiter::attempt('checkout-lead-new:' . $ip, 30, fn () => true, 3600)) {
-            return null;
+            return ['row' => null, 'restricted' => false];
         }
 
-        return new CheckoutLead(['phone' => $phone, 'token' => $token]);
+        return ['row' => new CheckoutLead(['phone' => $phone, 'token' => $token]), 'restricted' => false];
     }
 
     /**
@@ -121,28 +158,26 @@ class CheckoutLeadCapture
      */
     private function reusable(?CheckoutLead $row, Carbon $cutoff): bool
     {
-        if ($row === null) {
-            return false;
-        }
-
-        if ((int) $row->status === CheckoutLead::STATUS_NOT_INTERESTED) {
+        if ($row === null || !$row->isOpen()) {
             return false;
         }
 
         CheckoutLead::refreshOrdered([$row]);
         $row->refresh();
 
-        return $row->ordered_order_id === null
+        return $row->isOpen()
             && $row->last_seen_at !== null
             && $row->last_seen_at->gte($cutoff);
     }
 
     /**
-     * Writes only what this call actually carries: a blank name/state/city/
-     * address never erases a saved one, an empty basket never replaces a
-     * non-empty one, and step only ever goes up.
+     * Writes what this call carries - freely on a fully trusted match, or
+     * (when $restricted) only into fields the row does not already have a
+     * saved value for. Step still only ever goes up and last_seen_at always
+     * moves on, in both cases - neither reveals anything the row did not
+     * already have.
      */
-    private function fill(CheckoutLead $row, array $input, ?User $user): void
+    private function fill(CheckoutLead $row, array $input, ?User $user, bool $restricted, bool $phoneIsFromUser): void
     {
         $name = $this->text($input['name'] ?? null, 120);
 
@@ -150,35 +185,46 @@ class CheckoutLeadCapture
             $name = $this->text($user->name, 120);
         }
 
-        if ($name !== null) {
-            $row->name = $name;
-        }
+        $this->assignText($row, 'name', $name, $restricted);
 
         foreach (['state' => 100, 'city' => 100, 'address' => 500] as $field => $max) {
-            $value = $this->text($input[$field] ?? null, $max);
-
-            if ($value !== null) {
-                $row->{$field} = $value;
-            }
+            $this->assignText($row, $field, $this->text($input[$field] ?? null, $max), $restricted);
         }
 
-        $items = $this->buildItems(is_array($input['items'] ?? null) ? $input['items'] : []);
+        $items         = $this->buildItems(is_array($input['items'] ?? null) ? $input['items'] : []);
+        $canWriteItems = !$restricted || blank($row->items);
 
-        if ($items !== []) {
+        if ($items !== [] && $canWriteItems) {
             $row->items = $items;
-        } elseif ($row->items === null) {
+        } elseif ($items === [] && $row->items === null && $canWriteItems) {
             $row->items = [];
         }
 
-        if (isset($input['total']) && is_numeric($input['total'])) {
+        if (isset($input['total']) && is_numeric($input['total']) && (!$restricted || $row->total === null)) {
             $row->total = max(0, (float) $input['total']);
         }
 
         $this->fillStep($row, $input);
 
-        if ($user !== null) {
+        // Only ever the shopper this row's phone actually belongs to - never
+        // whoever happens to be signed in while typing someone else's number.
+        if ($phoneIsFromUser && $user !== null) {
             $row->user_id = $user->id;
         }
+    }
+
+    /** Writes a text field freely, or (when $restricted) only when the row does not already have a saved value there. */
+    private function assignText(CheckoutLead $row, string $field, ?string $value, bool $restricted): void
+    {
+        if ($value === null) {
+            return;
+        }
+
+        if ($restricted && !blank($row->{$field})) {
+            return;
+        }
+
+        $row->{$field} = $value;
     }
 
     /** Step only ever goes up for an existing row; a fresh row defaults to 1 on anything odd. */
@@ -252,20 +298,10 @@ class CheckoutLeadCapture
         return $result;
     }
 
-    /** Required, non-blank, at most 64 chars after trim - otherwise the whole request is ignored. */
+    /** A browser-generated id (a UUID in practice): letters, digits, `_`/`-`, 16-64 chars - anything else is ignored. */
     private function sanitizeToken($value): ?string
     {
-        if (!is_string($value)) {
-            return null;
-        }
-
-        $trimmed = trim($value);
-
-        if ($trimmed === '' || mb_strlen($trimmed) > 64) {
-            return null;
-        }
-
-        return $trimmed;
+        return is_string($value) && preg_match('/^[A-Za-z0-9_-]{16,64}$/', $value) === 1 ? $value : null;
     }
 
     /** Trimmed and length-capped; blank after trim means "not carried", not "clear it". */

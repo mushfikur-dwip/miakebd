@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Frontend;
 
 use App\Http\Controllers\Controller;
 use App\Services\CheckoutLeadCapture;
+use App\Support\ClientIp;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
@@ -22,7 +23,11 @@ class CheckoutLeadController extends Controller
 
     public function store(Request $request): Response
     {
-        $this->capture->capture($request->all(), $request->user('sanctum'), (string) $request->ip());
+        // The site sits behind Hostinger's CDN; $request->ip() can be the CDN
+        // edge, not the shopper - ClientIp::of() reads the real visitor address
+        // the same way MetaConversionsService does, so the per-IP new-row limit
+        // actually limits one visitor, not every shopper behind the same edge.
+        $this->capture->capture($request->all(), $request->user('sanctum'), (string) ClientIp::of($request));
 
         return response()->noContent();
     }

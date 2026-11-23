@@ -489,7 +489,8 @@
         "blog_posts": "Blog Posts",
         "blog_categories": "Blog Categories",
         "blog_tags": "Concerns & Tags",
-        "campaigns": "الحملات"
+        "campaigns": "الحملات",
+        "incomplete_orders": "Incomplete Orders"
     },
     "label": {
         "what_happens_next": "ما يحدث بعد ذلك",
@@ -1253,7 +1254,23 @@
         "rate_your_products": "قيّم منتجاتك",
         "you_can_use": "يمكنك استخدام",
         "manage_photos": "إضافة الصور أو حذفها",
-        "review_link_hint": "رابط التقييم، يعمل بعد توصيل الطلب"
+        "review_link_hint": "رابط التقييم، يعمل بعد توصيل الطلب",
+        "lead_tab_open": "To call",
+        "lead_tab_ordered": "Ordered",
+        "lead_tab_closed": "Not interested",
+        "lead_tab_all": "All",
+        "lead_step_1": "Typing details",
+        "lead_step_2": "Pressed Continue",
+        "lead_step_3": "On payment page",
+        "lead_step_4": "Pressed Confirm Order",
+        "lead_status_1": "New",
+        "lead_status_2": "No answer",
+        "lead_status_3": "Call back",
+        "lead_status_4": "Not interested",
+        "lead_saved": "Saved",
+        "basket": "Basket",
+        "no_items": "No basket saved",
+        "whatsapp": "WhatsApp"
     },
     "button": {
         "view_all_categories": "عرض كل الفئات",

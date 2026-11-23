@@ -1,0 +1,270 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import vm from 'node:vm';
+import { transform } from 'esbuild';
+import { parse } from '@vue/compiler-sfc';
+
+// Task 5 of the Incomplete Orders feature: the admin worklist for abandoned
+// checkouts. The API (Task 4) is already live at admin/incomplete-orders; this
+// page is the first thing to call it. See task-5-brief.md for the exact
+// labels/copy and the ambiguity resolutions this file encodes as assertions.
+
+const root = new URL('../../', import.meta.url);
+const read = file => fs.readFile(new URL(file, root), 'utf8');
+
+const COMPONENT = 'resources/js/components/admin/incompleteOrders/IncompleteOrdersComponent.vue';
+const ROUTE_MODULE = 'resources/js/router/modules/incompleteOrderRoutes.js';
+
+// Every label the component is expected to call through $t. Keeping this list
+// explicit (rather than only scraping the source) means a key typo in the
+// component shows up as a mismatch against this list too.
+const REQUIRED_KEYS = [
+    'menu.incomplete_orders',
+    'label.search',
+    'label.lead_tab_open',
+    'label.lead_tab_ordered',
+    'label.lead_tab_closed',
+    'label.lead_tab_all',
+    'label.customer',
+    'label.guest',
+    'label.whatsapp',
+    'label.address',
+    'label.basket',
+    'label.no_items',
+    'label.total',
+    'label.lead_step_1',
+    'label.lead_step_2',
+    'label.lead_step_3',
+    'label.lead_step_4',
+    'label.status',
+    'label.lead_status_1',
+    'label.lead_status_2',
+    'label.lead_status_3',
+    'label.lead_status_4',
+    'label.note',
+    'label.lead_saved',
+    'message.no_data_found',
+    'courier.ago_now',
+    'courier.ago_minutes',
+    'courier.ago_hours',
+    'courier.ago_days',
+];
+
+/** The component's script block, run with its imports stubbed. */
+async function loadScript(file, axios) {
+    const { descriptor } = parse(await read(file));
+    const code = (await transform(descriptor.script.content, { format: 'cjs', loader: 'js' })).code;
+    const module = { exports: {} };
+    vm.runInNewContext(code, {
+        module,
+        exports: module.exports,
+        setTimeout, clearTimeout,
+        require(path) {
+            const name = path.split('/').pop().replace(/\.(js|vue|css)$/, '');
+            if (name === 'axios') return { __esModule: true, default: axios };
+            if (name === 'alertService') return { __esModule: true, default: { error() {}, success() {}, downloadError() {} } };
+            if (name === 'steadfastCourier') {
+                return {
+                    __esModule: true,
+                    timeAgo(iso) {
+                        if (!iso) return null;
+                        const minutes = Math.max(0, Math.floor((Date.parse('2026-11-23T12:00:00Z') - Date.parse(iso)) / 60000));
+                        if (minutes < 1) return ['courier.ago_now', {}];
+                        if (minutes < 60) return ['courier.ago_minutes', { n: minutes }];
+                        const hours = Math.floor(minutes / 60);
+                        if (hours < 24) return ['courier.ago_hours', { n: hours }];
+                        return ['courier.ago_days', { n: Math.floor(hours / 24) }];
+                    },
+                };
+            }
+            return { __esModule: true, default: { render: () => null } };
+        },
+    });
+    return module.exports.default;
+}
+
+/** A component instance without Vue: data, methods and live computed getters. */
+function instance(component, props = {}) {
+    const ctx = { $t: (key, params) => (params ? key + JSON.stringify(params) : key), $emit() {}, $nextTick: fn => fn() };
+    Object.assign(ctx, props);
+    Object.assign(ctx, component.data ? component.data.call(ctx) : {});
+    Object.assign(ctx, component.methods || {});
+    for (const [name, fn] of Object.entries(component.computed || {})) {
+        Object.defineProperty(ctx, name, { get: () => fn.call(ctx), configurable: true });
+    }
+    return ctx;
+}
+
+const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+// Values built inside the vm realm have a different Array/Object prototype
+// than this file's, so assert/strict's deepEqual calls them unequal even when
+// every value matches. A JSON round trip drops the foreign prototype.
+const plain = value => JSON.parse(JSON.stringify(value));
+
+function fakeAxios(responses = {}) {
+    const calls = [];
+    return {
+        calls,
+        get(url, config) {
+            calls.push({ method: 'GET', url, config });
+            return Promise.resolve(responses.get || { data: { data: [], meta: {}, links: {} } });
+        },
+        patch(url, body) {
+            calls.push({ method: 'PATCH', url, body });
+            return Promise.resolve(responses.patch || { data: { data: {} } });
+        },
+    };
+}
+
+test('the route declares the admin path, name and permission', async () => {
+    const source = await read(ROUTE_MODULE);
+    assert.match(source, /path:\s*"\/admin\/incomplete-orders"/);
+    assert.match(source, /name:\s*"admin\.incompleteOrders"/);
+    assert.match(source, /permissionUrl:\s*"incomplete-orders"/);
+    assert.match(source, /breadcrumb:\s*"incomplete_orders"/);
+    assert.match(source, /isFrontend:\s*false/);
+    assert.match(source, /auth:\s*true/);
+});
+
+test('router/index.js imports and registers the incomplete orders route module', async () => {
+    const index = await read('resources/js/router/index.js');
+    assert.match(index, /import incompleteOrderRoutes from "\.\/modules\/incompleteOrderRoutes"/);
+    assert.match(index, /^\s*incompleteOrderRoutes,?$/m);
+});
+
+test('the component compiles', async () => {
+    const { compileTemplate } = await import('@vue/compiler-sfc');
+    const { descriptor } = parse(await read(COMPONENT));
+    const compiled = compileTemplate({ filename: COMPONENT, id: 'incomplete-orders', source: descriptor.template.content, ssr: true, ssrCssVars: [] });
+    assert.deepEqual(compiled.errors, []);
+});
+
+test('it loads the list, the summary, and saves a status change by PATCH', async () => {
+    const axios = fakeAxios({
+        get: { data: { data: [{ id: 5, name: 'Rima', phone: '01711111111', dial: 'tel:+8801711111111', whatsapp: 'https://wa.me/8801711111111', status: 1, step: 2, note: '', items: [], total: 500 }], meta: { from: 1, to: 1, total: 1 }, links: {} } },
+        patch: { data: { data: { id: 5, status: 3, note: '' } } },
+    });
+    const Component = await loadScript(COMPONENT, axios);
+    const ctx = instance(Component);
+
+    ctx.load();
+    await flush();
+
+    const listCall = axios.calls.find(call => call.method === 'GET' && call.url === 'admin/incomplete-orders');
+    assert.ok(listCall, 'GET admin/incomplete-orders was called');
+    assert.equal(listCall.config.params.tab, 'open', 'defaults to the open tab');
+    assert.equal(ctx.leads.length, 1);
+    assert.equal(ctx.leads[0].name, 'Rima');
+
+    ctx.loadSummary();
+    await flush();
+    assert.ok(axios.calls.some(call => call.method === 'GET' && call.url === 'admin/incomplete-orders/summary'));
+
+    const lead = ctx.leads[0];
+    lead.status = 3;
+    ctx.saveStatus(lead);
+    await flush();
+    const patchCall = axios.calls.find(call => call.method === 'PATCH');
+    assert.ok(patchCall, 'a PATCH was sent');
+    assert.equal(patchCall.url, 'admin/incomplete-orders/5');
+    assert.equal(patchCall.body.status, 3);
+});
+
+test('switching tabs resets to page one and keeps the tab in the request', async () => {
+    const axios = fakeAxios();
+    const Component = await loadScript(COMPONENT, axios);
+    const ctx = instance(Component);
+
+    ctx.search.page = 4;
+    ctx.selectTab('ordered');
+    await flush();
+
+    const call = axios.calls.find(call => call.method === 'GET' && call.url === 'admin/incomplete-orders');
+    assert.equal(call.config.params.tab, 'ordered');
+    assert.equal(call.config.params.page, 1);
+    assert.equal(ctx.search.tab, 'ordered');
+});
+
+test('a note saves on blur only when it changed', async () => {
+    const axios = fakeAxios({
+        get: { data: { data: [{ id: 9, name: 'Karim', note: 'first', status: 1, step: 1, items: [], total: 0 }], meta: {}, links: {} } },
+        patch: { data: { data: { id: 9, note: 'second', status: 1 } } },
+    });
+    const Component = await loadScript(COMPONENT, axios);
+    const ctx = instance(Component);
+
+    ctx.load();
+    await flush();
+    const lead = ctx.leads[0];
+
+    // Unchanged: blurring without editing sends nothing.
+    ctx.saveNote(lead);
+    await flush();
+    assert.equal(axios.calls.filter(call => call.method === 'PATCH').length, 0);
+
+    lead.note = 'second';
+    ctx.saveNote(lead);
+    await flush();
+    const patchCall = axios.calls.find(call => call.method === 'PATCH');
+    assert.ok(patchCall);
+    assert.equal(patchCall.url, 'admin/incomplete-orders/9');
+    assert.equal(patchCall.body.note, 'second');
+});
+
+test('the four tabs are open, ordered, closed and all', async () => {
+    const axios = fakeAxios();
+    const Component = await loadScript(COMPONENT, axios);
+    const ctx = instance(Component);
+    assert.deepEqual(plain(ctx.tabs.map(tab => tab.id)), ['open', 'ordered', 'closed', 'all']);
+    assert.deepEqual(plain(ctx.tabs.map(tab => tab.label)), ['label.lead_tab_open', 'label.lead_tab_ordered', 'label.lead_tab_closed', 'label.lead_tab_all']);
+});
+
+test('the status select offers 1-4 labelled from label.lead_status_*', async () => {
+    const axios = fakeAxios();
+    const Component = await loadScript(COMPONENT, axios);
+    const ctx = instance(Component);
+    assert.deepEqual(plain(ctx.statusOptions), [1, 2, 3, 4]);
+    for (const status of [1, 2, 3, 4]) {
+        assert.equal(ctx.statusLabel(status), 'label.lead_status_' + status);
+    }
+});
+
+test('a basket line reads name, optional variation, and quantity', async () => {
+    const axios = fakeAxios();
+    const Component = await loadScript(COMPONENT, axios);
+    const ctx = instance(Component);
+    assert.equal(ctx.basketLine({ name: 'Soap', variation: null, quantity: 2 }), 'Soap × 2');
+    assert.equal(ctx.basketLine({ name: 'Soap', variation: '100ml', quantity: 1 }), 'Soap (100ml) × 1');
+});
+
+test('the template dials and WhatsApps the lead with Font Awesome icons, never the blank Iconly glyph', async () => {
+    const source = await read(COMPONENT);
+    assert.match(source, /:href="lead\.dial"/);
+    assert.match(source, /:href="lead\.whatsapp"/);
+    assert.match(source, /target="_blank"/);
+    assert.match(source, /rel="noopener"/);
+    assert.match(source, /fa-solid fa-phone/);
+    assert.match(source, /fa-brands fa-whatsapp/);
+    assert.doesNotMatch(source, /lab-line-call/);
+});
+
+test('the template renders only literal $t keys that are in the required list', async () => {
+    const source = await read(COMPONENT);
+    const literalKeys = [...source.matchAll(/\$t\(\s*['"]([\w.]+)['"]/g)].map(match => match[1]);
+    assert.ok(literalKeys.length > 10, 'the component actually calls $t with literal keys');
+    for (const key of literalKeys) {
+        assert.ok(REQUIRED_KEYS.includes(key), `${key} is not in REQUIRED_KEYS (or REQUIRED_KEYS is stale)`);
+    }
+});
+
+test('every label the component uses exists in en.json, bn.json and ar.json', async () => {
+    for (const language of ['en', 'bn', 'ar']) {
+        const content = await read(`resources/js/languages/${language}.json`);
+        for (const key of REQUIRED_KEYS) {
+            const leaf = key.split('.').pop();
+            assert.ok(content.includes(`"${leaf}":`), `${language}.json is missing "${leaf}" (for ${key})`);
+        }
+    }
+});

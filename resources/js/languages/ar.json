@@ -1496,6 +1496,7 @@
         "guest_checkout_intro": "اطلب في أقل من دقيقة. اسمك ورقم جوالك فقط، بدون كلمة مرور.",
         "guest_phone_hint": "نستخدمه لتأكيد التوصيل وإرسال تحديثات الطلب.",
         "guest_can_create_account_later": "يمكنك إنشاء حسابك بنقرة واحدة في الخطوة التالية.",
+        "checkout_details_saved": "We keep these details so we can help if your order doesn't go through.",
         "sign_in_for_faster_checkout": "سجّل الدخول لاستخدام بياناتك المحفوظة.",
         "perk_saved_addresses": "عناوين التوصيل المحفوظة",
         "perk_order_history": "كل طلباتك السابقة في مكان واحد",

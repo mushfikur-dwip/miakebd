@@ -1682,6 +1682,7 @@
         "guest_checkout_intro": "Order in under a minute. Just your name and a mobile number, no password to remember.",
         "guest_phone_hint": "We use this to confirm your delivery and send order updates.",
         "guest_can_create_account_later": "You can create your account in one click on the next step.",
+        "checkout_details_saved": "We keep these details so we can help if your order doesn't go through.",
         "sign_in_for_faster_checkout": "Sign in to use your saved details.",
         "perk_saved_addresses": "Your saved delivery addresses",
         "perk_order_history": "Every past order in one place",

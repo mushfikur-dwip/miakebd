@@ -24,6 +24,8 @@
         <form class="co-card-body block w-full" @submit.prevent="submit" novalidate>
             <DeliveryAddressFields :form="form" :errors="errors" :phoneHint="true" />
 
+            <p class="guest-save-note">{{ $t('message.checkout_details_saved') }}</p>
+
             <p class="guest-tip">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -52,6 +54,7 @@
 
 <script>
 import alertService from "../../../../services/alertService";
+import checkoutLead from "../../../../services/checkoutLead";
 import deliveryFormService from "../../../../services/deliveryFormService";
 import phoneService from "../../../../services/phoneService";
 import pixelService from "../../../../services/pixelService";
@@ -75,6 +78,32 @@ export default {
     },
     mounted() {
         this.areas = this.loadAreas();
+    },
+    watch: {
+        // Captured as the shopper types, not on submit: most people who start
+        // this form never press the button, and they are exactly who staff
+        // need to be able to call back.
+        form: {
+            deep: true,
+            handler: function () {
+                if (!phoneService.isValid(this.form.phone)) {
+                    return;
+                }
+
+                checkoutLead.capture({
+                    step: 1,
+                    name: this.form.full_name,
+                    phone: this.form.phone,
+                    state: this.form.state,
+                    city: this.form.city,
+                    address: this.form.address,
+                    ...checkoutLead.fromCart(
+                        this.$store.getters["frontendCart/lists"] || [],
+                        this.$store.getters["frontendCart/total"]
+                    ),
+                });
+            },
+        },
     },
     methods: {
         loadAreas: function () {
@@ -139,6 +168,22 @@ export default {
                 await this.$store.dispatch("frontendCart/shippingAddress", address);
                 await this.$store.dispatch("frontendCart/billingAddress", address);
 
+                // The address exists now - send this capture immediately
+                // rather than waiting out the debounce, in case the next tap
+                // takes the tab away from here (the payment page).
+                checkoutLead.capture({
+                    step: 2,
+                    name: this.form.full_name,
+                    phone: this.form.phone,
+                    state: this.form.state,
+                    city: this.form.city,
+                    address: this.form.address,
+                    ...checkoutLead.fromCart(
+                        this.$store.getters["frontendCart/lists"] || [],
+                        this.$store.getters["frontendCart/total"]
+                    ),
+                }, { now: true });
+
                 // The checkout and basket events reported before this form
                 // knew nobody; now the server can fill them in with this
                 // customer, district included (App\Support\AnonymousEventHold).
@@ -176,6 +221,15 @@ export default {
 <style scoped>
 /* Card chrome comes from the shared .co-card set so this reads as the same
    card as delivery, address and summary. Only the form is styled here. */
+
+/* Plain text, no icon or background - subtler than .guest-tip below, so the
+   page does not read as two stacked callouts. */
+.guest-save-note {
+    margin: 10px 0 0;
+    font-size: 12.5px;
+    color: rgb(var(--muted));
+}
+
 .guest-tip {
     display: flex;
     gap: 8px;

@@ -145,6 +145,7 @@ import ExtraComponent from "../ExtraComponent.vue";
 import router from "../../../../router";
 import alertService from "../../../../services/alertService";
 import appService from "../../../../services/appService";
+import checkoutLead from "../../../../services/checkoutLead";
 import statusEnum from "../../../../enums/modules/statusEnum";
 import activityEnum from "../../../../enums/modules/activityEnum";
 import pixelService from "../../../../services/pixelService";
@@ -295,6 +296,24 @@ export default {
 
             if (!owns(this.getBillingAddress)) {
                 this.$store.dispatch('frontendCart/billingAddress', this.shippingAndBillingCheck ? shipping : {}).then().catch();
+            }
+
+            // A signed-in shopper who chose or already had an address but
+            // never reaches payment - never reached while the guest form is
+            // on screen, since it is only on from here on (the watch above).
+            const profile = this.$store.getters.authInfo || {};
+            const phone = profile.phone || (shipping || {}).phone || '';
+
+            if (phone) {
+                checkoutLead.capture({
+                    step: 2,
+                    name: profile.name || (shipping || {}).full_name || '',
+                    phone: phone,
+                    state: (shipping || {}).state || '',
+                    city: (shipping || {}).city || '',
+                    address: (shipping || {}).address || '',
+                    ...checkoutLead.fromCart(this.$store.getters['frontendCart/lists'] || [], this.total),
+                });
             }
         },
         changeOrderType: function (e) {

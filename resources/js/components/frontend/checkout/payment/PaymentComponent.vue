@@ -137,6 +137,7 @@ import appService from "../../../../services/appService";
 import sourceEnum from "../../../../enums/modules/sourceEnum";
 import askEnum from "../../../../enums/modules/askEnum";
 import ENV from "../../../../config/env";
+import checkoutLead from "../../../../services/checkoutLead";
 import phoneService from "../../../../services/phoneService";
 import pixelService from "../../../../services/pixelService";
 import ActivityEnum from "../../../../enums/modules/activityEnum";
@@ -312,6 +313,15 @@ export default {
             return;
         }
 
+        // Reached the payment page with something to pay for - captured here
+        // too, not only on the address step, for a shopper who comes back
+        // straight to a bookmarked payment URL.
+        checkoutLead.capture({
+            step: 3,
+            ...this.leadFields(),
+            ...checkoutLead.fromCart(this.products, this.total),
+        });
+
         // "Reached checkout but did not buy" - the audience worth retargeting
         // hardest, and the step Meta optimises towards before a purchase exists.
         // Normally already sent from the checkout step; this covers a shopper
@@ -346,6 +356,21 @@ export default {
         window.removeEventListener('pageshow', this.onPageShow);
     },
     methods: {
+        // The customer's name/phone and chosen address, for checkoutLead - a
+        // pick-up order has no shipping address, only its outlet, and the
+        // profile's own details are what is left to call back on.
+        leadFields: function () {
+            const profile = this.profile || {};
+            const address = this.orderType === orderTypeEnum.PICK_UP ? {} : (this.getShippingAddress || {});
+
+            return {
+                name: profile.name || address.full_name || '',
+                phone: profile.phone || address.phone || '',
+                state: address.state || '',
+                city: address.city || '',
+                address: address.address || '',
+            };
+        },
         money(amount) {
             const setting = this.setting || {};
 
@@ -567,6 +592,15 @@ export default {
 
             pixelService.addPaymentInfo(this.products, this.remainingAmount);
 
+            // Pressed Confirm Order - sent at once, not debounced: the next
+            // thing that happens is the browser leaving for a payment gateway
+            // or the order page, and a pending capture would never fire.
+            checkoutLead.capture({
+                step: 4,
+                ...this.leadFields(),
+                ...checkoutLead.fromCart(this.products, this.total),
+            }, { now: true });
+
             this.$store.dispatch('frontendOrder/save', this.form).then(orderResponse => {
                 const orderId = orderResponse.data.data.id;
 
@@ -574,6 +608,10 @@ export default {
                 // in the next document, so this is what stops a back/forward
                 // restore of this page from ordering the basket again.
                 this.placedHere = true;
+                // An order exists now - the next capture (another tab, a
+                // second guest checkout on this browser) must start its own
+                // lead, not keep updating this one.
+                checkoutLead.reset();
                 this.$store.dispatch('frontendCart/placedOrderId', orderId).then().catch();
 
                 // The coupon is spent the moment the order row exists. The

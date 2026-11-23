@@ -27,6 +27,7 @@ use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\EmployeeAddressController;
 use App\Http\Controllers\Admin\EmployeeController;
 use App\Http\Controllers\Admin\AttendanceController;
+use App\Http\Controllers\Admin\IncompleteOrderController;
 use App\Http\Controllers\Admin\LanguageController;
 use App\Http\Controllers\Admin\LicenseController;
 use App\Http\Controllers\Admin\MailController;
@@ -705,6 +706,15 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'branch',
         Route::get('/export', [CustomerFollowUpController::class, 'export']);
         Route::get('/notes/{customer}', [CustomerFollowUpController::class, 'notes']);
         Route::post('/notes/{customer}', [CustomerFollowUpController::class, 'storeNote']);
+    });
+
+    // The Incomplete Orders worklist: abandoned checkouts saved by the
+    // storefront's autosave (CheckoutLead). Sits beside customer-follow-up
+    // for the same reason - the page calls /api/admin/incomplete-orders.
+    Route::prefix('incomplete-orders')->group(function () {
+        Route::get('/', [IncompleteOrderController::class, 'index']);
+        Route::get('/summary', [IncompleteOrderController::class, 'summary']);
+        Route::patch('/{lead}', [IncompleteOrderController::class, 'update']);
     });
 
     Route::prefix('search-log')->group(function () {

@@ -77,6 +77,12 @@ class CheckoutLead extends Model
         return $this->belongsTo(User::class, 'handled_by');
     }
 
+    /** The signed-in session (if any) this attempt was captured under - null for a guest browser. */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
     public function scopeOrdered($query)
     {
         return $query->whereNotNull('ordered_order_id');

@@ -638,6 +638,18 @@ class PermissionTableSeeder extends Seeder
                 'created_at' => now(),
                 'updated_at' => now(),
             ],
+            // Incomplete Orders: abandoned-checkout worklist. Given to every
+            // role that holds `customers` (see RolePermissionTableSeeder), the
+            // same staff who already work Customer Follow-up. See
+            // 2026_11_23_100002_add_incomplete_orders_permission_and_menu.php.
+            [
+                'title'      => 'Incomplete Orders',
+                'name'       => 'incomplete-orders',
+                'guard_name' => 'sanctum',
+                'url'        => 'incomplete-orders',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
             [
                 'title'      => 'Transactions',
                 'name'       => 'transactions',

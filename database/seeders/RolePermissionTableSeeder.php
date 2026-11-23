@@ -38,6 +38,10 @@ class RolePermissionTableSeeder extends Seeder
                 ['name' => 'customers_edit'],
                 ['name' => 'customers_delete'],
                 ['name' => 'customers_show'],
+                // Same staff who work Customer Follow-up (holds `customers`)
+                // also work the Incomplete Orders worklist - see
+                // 2026_11_23_100002_add_incomplete_orders_permission_and_menu.php.
+                ['name' => 'incomplete-orders'],
                 ['name' => 'employees'],
                 ['name' => 'employees_create'],
                 ['name' => 'employees_edit'],

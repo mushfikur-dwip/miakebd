@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "3565bbddb34d59e3dfdf72c8d7b79117",
+    "content-hash": "046acd09b090005916d5bebbc6f6c305",
     "packages": [
         {
             "name": "2checkoutv2/2checkout-php-sdk",
@@ -14509,8 +14509,7 @@
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
-        "php": "^8.2",
-        "ext-http": "*"
+        "php": "^8.2"
     },
     "platform-dev": {},
     "plugin-api-version": "2.9.0"

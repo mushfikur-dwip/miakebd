@@ -1,0 +1,607 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\AddressType;
+use App\Enums\Ask;
+use App\Enums\OrderStatus;
+use App\Enums\OrderType;
+use App\Enums\PaymentGateway as PaymentGatewayId;
+use App\Enums\PaymentStatus;
+use App\Enums\Role as EnumRole;
+use App\Enums\Status;
+use App\Events\SendOnlineOrderTelegram;
+use App\Events\SendOrderMail;
+use App\Events\SendOrderPush;
+use App\Events\SendOrderSms;
+use App\Libraries\AppLibrary;
+use App\Libraries\QueryExceptionLibrary;
+use App\Models\Address;
+use App\Models\Order;
+use App\Models\OrderAddress;
+use App\Models\OrderOutletAddress;
+use App\Models\Outlet;
+use App\Models\PaymentGateway;
+use App\Models\Product;
+use App\Models\ProductVariation;
+use App\Models\Stock;
+use App\Models\StockTax;
+use App\Models\User;
+use App\Support\BranchAccess;
+use App\Support\OrderPriceGuard;
+use App\Support\OrderTotals;
+use App\Support\StockPolicy;
+use App\Support\StorefrontOrderGuard;
+use Exception;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+
+/**
+ * Online Orders -> Add Order (2026-11-10): orders staff type in from
+ * Facebook, Messenger, WhatsApp, Instagram or a phone call.
+ *
+ * Such an order is placed the moment it is saved - the customer already said
+ * yes in the chat - so it is written CONFIRMED and active, and its items come
+ * off the branch that packs the parcel at once: stock rows ACTIVE against
+ * that branch, then StockGuard, exactly like a till sale. Refused when the
+ * branch is short while "stock cannot be zero" is on; sold and marked beyond
+ * stock while it is off. Cancelling it later hands the units back
+ * (OrderObserver::syncStock), as for every order.
+ *
+ * Prices and tax come from the catalogue (the website's figures, offer
+ * included), never from the form; staff adjust with an order discount. The
+ * total the form showed is checked against the server's, because staff have
+ * already quoted it to the customer.
+ */
+class ManualOrderService
+{
+    public const COUNTRY      = 'Bangladesh';
+    public const COUNTRY_CODE = '+880';
+
+    /** Products a search looks at, and items it answers with at most. */
+    private const PRODUCT_LIMIT = 20;
+    private const ITEM_LIMIT    = 40;
+
+    /** Earlier delivery addresses offered for one-click fill. */
+    private const ADDRESS_LIMIT = 5;
+
+    private const BENGALI_DIGITS = [
+        '০' => '0', '১' => '1', '২' => '2', '৩' => '3', '৪' => '4',
+        '৫' => '5', '৬' => '6', '৭' => '7', '৮' => '8', '৯' => '9',
+    ];
+
+    public function __construct(
+        private readonly StockGuard $stockGuard,
+        private readonly ProductVariationService $variationService,
+    ) {
+    }
+
+    /**
+     * A Bangladeshi mobile number as accounts and order addresses store it:
+     * "01712-345678", "+880 1712 345678", "8801712345678" and the same typed
+     * in Bengali digits all become "1712345678".
+     */
+    public static function normalisePhone(mixed $raw): string
+    {
+        $digits = preg_replace('/[^0-9]/', '', strtr((string) $raw, self::BENGALI_DIGITS));
+        $digits = ltrim($digits, '0');
+
+        if (str_starts_with($digits, '880')) {
+            $digits = substr($digits, 3);
+        }
+
+        return ltrim($digits, '0');
+    }
+
+    /**
+     * Sellable items matching a name or SKU, with the stock the packing branch
+     * holds: every product without variations, and each variation that can
+     * be sold (the ones with a SKU) of a product that has them. An exact SKU -
+     * a scanned barcode - comes first and is flagged.
+     */
+    public function items(string $query, mixed $outletId): array
+    {
+        $query = trim($query);
+        if ($query === '') {
+            return [];
+        }
+
+        // A staff member limited to branches never sees another one's shelf.
+        $outletId = BranchAccess::current()->outletIdFor(blank($outletId) ? null : (int) $outletId);
+        $like     = '%' . $query . '%';
+
+        $products = Product::with(['media', 'variations' => fn($variations) => $variations->whereNotNull('sku')->orderBy('id')])
+            ->withCount('variations')
+            ->where('status', Status::ACTIVE)
+            ->where(fn($match) => $match->where('name', 'like', $like)
+                ->orWhere('sku', 'like', $like)
+                ->orWhereHas('variations', fn($variation) => $variation->where('sku', 'like', $like)))
+            ->orderBy('name')
+            ->limit(self::PRODUCT_LIMIT)
+            ->get();
+
+        $items = [];
+        foreach ($products as $product) {
+            if ((int) $product->variations_count > 0) {
+                foreach ($product->variations as $variation) {
+                    $items[] = $this->item($product, $variation, $query);
+                }
+            } else {
+                $items[] = $this->item($product, null, $query);
+            }
+        }
+
+        // A scanned barcode first, then as listed.
+        usort($items, fn(array $a, array $b) => (int) $b['exact'] <=> (int) $a['exact']);
+        $items = array_slice($items, 0, self::ITEM_LIMIT);
+
+        $held    = $this->heldMany($items, $outletId);
+        $limited = app(StockPolicy::class)->cannotBeZero();
+
+        return array_map(function (array $item) use ($held, $limited) {
+            $key = ($item['variation_id'] ? ProductVariation::class : Product::class) . '|' . ($item['variation_id'] ?: $item['product_id']);
+
+            $item['stock']         = (int) ($held[$key] ?? 0);
+            $item['stock_limited'] = $limited && $item['counted'];
+
+            return $item;
+        }, $items);
+    }
+
+    /**
+     * Who a phone number belongs to, for the form to show before the order is
+     * placed: the customer the order would go to, how many orders that number
+     * has placed, and the delivery addresses it used before.
+     */
+    public function customer(mixed $rawPhone): array
+    {
+        $phone = self::normalisePhone($rawPhone);
+        if (!preg_match('/^1[3-9][0-9]{8}$/', $phone)) {
+            return ['customer' => null, 'addresses' => []];
+        }
+
+        $rows     = $this->customersOn($phone);
+        $customer = $this->pick($rows);
+        if (!$customer) {
+            return ['customer' => null, 'addresses' => []];
+        }
+
+        $ids = $rows->pluck('id');
+
+        return [
+            'customer'  => [
+                'id'           => $customer->id,
+                'name'         => $customer->name,
+                'phone'        => $phone,
+                'country_code' => self::COUNTRY_CODE,
+                'is_guest'     => (int) $customer->is_guest === Ask::YES,
+                'orders'       => Order::whereIn('user_id', $ids)->where('active', Ask::YES)->count(),
+            ],
+            'addresses' => $this->recentAddresses($ids),
+        ];
+    }
+
+    /**
+     * What the form shows before it is saved: each line's price and tax from
+     * the catalogue and what the packing branch holds of it, and the delivery
+     * charge the shop's shipping settings suggest for the district (the
+     * checkout's own rule).
+     *
+     * @throws Exception
+     */
+    public function quote(array $input): array
+    {
+        try {
+            $priced   = $this->priceLines($input['lines'] ?? []);
+            $outletId = BranchAccess::current()->outletIdFor(blank($input['outlet_id'] ?? null) ? null : (int) $input['outlet_id']);
+            $held     = $this->heldMany($priced['lines'], $outletId);
+            $limited  = app(StockPolicy::class)->cannotBeZero();
+
+            return [
+                'lines'           => array_map(function (array $line) use ($held, $limited) {
+                    $counted = (int) $line['product']->can_purchasable !== Ask::NO;
+                    $key     = ($line['variation_id'] ? ProductVariation::class : Product::class) . '|' . ($line['variation_id'] ?: $line['product_id']);
+
+                    return [
+                        'product_id'    => $line['product_id'],
+                        'variation_id'  => $line['variation_id'],
+                        'price'         => $line['price'],
+                        'tax'           => $line['tax'],
+                        'stock'         => (int) ($held[$key] ?? 0),
+                        'counted'       => $counted,
+                        'stock_limited' => $limited && $counted,
+                    ];
+                }, $priced['lines']),
+                'subtotal'        => $priced['subtotal'],
+                'tax'             => $priced['tax'],
+                'shipping_charge' => round(OrderTotals::deliveryCharge(
+                    (int) ($input['order_type'] ?? OrderType::DELIVERY),
+                    self::COUNTRY,
+                    blank($input['state'] ?? null) ? null : (string) $input['state'],
+                    $priced['lines']
+                ), $this->decimals()),
+            ];
+        } catch (Exception $exception) {
+            Log::info($exception->getMessage());
+            throw new Exception(QueryExceptionLibrary::message($exception), 422);
+        }
+    }
+
+    /**
+     * Places the order. Everything is written in one transaction, so a refused
+     * order (stock, price, discount) leaves nothing behind - not even a new
+     * customer row.
+     *
+     * @param array $data ManualOrderRequest::validated()
+     * @throws Exception 422 with the reason
+     */
+    public function store(array $data, User $staff): Order
+    {
+        try {
+            $order = DB::transaction(function () use ($data, $staff) {
+                $decimals = $this->decimals();
+                $priced   = $this->priceLines($data['lines']);
+                $subtotal = $priced['subtotal'];
+                $tax      = $priced['tax'];
+
+                $discount = round((float) ($data['discount'] ?? 0), $decimals);
+                if ($discount > $subtotal) {
+                    throw new Exception(trans('all.message.manual_order_discount_too_big'), 422);
+                }
+
+                $delivery = (int) $data['order_type'] === OrderType::DELIVERY;
+                $shipping = $delivery ? round((float) ($data['shipping_charge'] ?? 0), $decimals) : 0.0;
+                $total    = round($subtotal - $discount + $tax + $shipping, $decimals);
+
+                // Staff have already told the customer a figure: a price that
+                // moved since the form priced it is pointed out, not swapped in.
+                if (abs($total - round((float) $data['total'], $decimals)) > 0.01) {
+                    throw new Exception(trans('all.message.manual_order_total_changed'), 422);
+                }
+
+                $outlet   = Outlet::findOrFail((int) $data['outlet_id']);
+                $customer = $this->findOrCreateCustomer($data['phone'], $data['full_name']);
+
+                $order = Order::create([
+                    'user_id'                   => $customer->id,
+                    'outlet_id'                 => $outlet->id,
+                    'subtotal'                  => $subtotal,
+                    'tax'                       => $tax,
+                    'discount'                  => $discount,
+                    'shipping_charge'           => $shipping,
+                    'total'                     => $total,
+                    // What the customer pays, as for a website order.
+                    'total_amount_for_cashback' => $total,
+                    'order_type'                => (int) $data['order_type'],
+                    'order_datetime'            => now()->format('Y-m-d H:i:s'),
+                    'payment_method'            => $this->cashOnDelivery(),
+                    'payment_status'            => !empty($data['paid']) ? PaymentStatus::PAID : PaymentStatus::UNPAID,
+                    'status'                    => OrderStatus::CONFIRMED,
+                    'source'                    => (int) $data['source'],
+                    'active'                    => Ask::YES,
+                    'created_by_id'             => $staff->id,
+                    'staff_note'                => filled($data['note'] ?? null) ? $data['note'] : null,
+                ]);
+
+                $changes = [];
+                foreach ($priced['lines'] as $line) {
+                    $isVariation = $line['variation_id'] !== null;
+                    $itemType    = $isVariation ? ProductVariation::class : Product::class;
+                    $itemId      = $isVariation ? $line['variation_id'] : $line['product_id'];
+
+                    $row = Stock::create([
+                        'product_id'      => $line['product_id'],
+                        // The branch that packs the parcel gives up the units.
+                        'outlet_id'       => $outlet->id,
+                        'model_type'      => Order::class,
+                        'model_id'        => $order->id,
+                        'item_type'       => $itemType,
+                        'item_id'         => $itemId,
+                        'variation_names' => $line['variation_names'],
+                        'sku'             => $line['sku'],
+                        'price'           => $line['price'],
+                        'quantity'        => -$line['quantity'],
+                        'discount'        => 0,
+                        'tax'             => number_format($line['tax'], $decimals, '.', ''),
+                        'subtotal'        => $line['subtotal'],
+                        'total'           => $line['total'],
+                        'status'          => Status::ACTIVE,
+                    ]);
+
+                    if ($line['taxes']) {
+                        StockTax::insert(array_map(fn(array $lineTax) => [
+                            'stock_id'   => $row->id,
+                            'product_id' => $line['product_id'],
+                            'tax_id'     => $lineTax['id'],
+                            'name'       => $lineTax['name'],
+                            'code'       => $lineTax['code'],
+                            'tax_rate'   => $lineTax['tax_rate'],
+                            'tax_amount' => $lineTax['tax_amount'],
+                            'created_at' => now(),
+                            'updated_at' => now(),
+                        ], $line['taxes']));
+                    }
+
+                    $changes[] = [
+                        'product_id' => $line['product_id'],
+                        'item_type'  => $itemType,
+                        'item_id'    => $itemId,
+                        'outlet_id'  => $outlet->id,
+                        'quantity'   => -$line['quantity'],
+                        'stock_id'   => (int) $row->id,
+                        'model_type' => Order::class,
+                    ];
+                }
+
+                // The branch must hold what it sends out (switch on), or the
+                // lines past its count are marked beyond stock (switch off).
+                $this->stockGuard->settle($changes);
+
+                $order->order_serial_no = date('dmy') . $order->id;
+                $order->save();
+
+                $this->writeAddress($order, $data, $outlet);
+
+                return $order;
+            });
+        } catch (Exception $exception) {
+            // No DB::rollBack() here: the transaction above has rolled itself
+            // back, and another would reach past it.
+            Log::info($exception->getMessage());
+            throw new Exception(QueryExceptionLibrary::message($exception), 422);
+        }
+
+        // After the response, like a till sale: the SMS gateway and Telegram
+        // can each keep a request waiting for seconds.
+        $orderId = $order->id;
+        app()->terminating(fn() => $this->announce($orderId));
+
+        return $order;
+    }
+
+    /**
+     * Each line priced from the catalogue, with its tax.
+     *
+     * @throws Exception
+     */
+    private function priceLines(array $lines): array
+    {
+        $decimals   = $this->decimals();
+        $productIds = array_map(fn($line) => (int) ($line['product_id'] ?? 0), $lines);
+
+        // Switched off or deleted since it was added to the form: not sold.
+        StorefrontOrderGuard::assertOnSale($productIds);
+
+        $products = Product::with('taxes.tax')->withCount([
+            'variations as sellable_variations_count' => fn($variations) => $variations->whereNotNull('sku'),
+        ])->whereIn('id', $productIds)->get()->keyBy('id');
+
+        $priced   = [];
+        $subtotal = 0.0;
+        $tax      = 0.0;
+
+        foreach ($lines as $line) {
+            $product     = $products->get((int) $line['product_id']);
+            $variationId = (int) ($line['variation_id'] ?? 0);
+            $quantity    = (int) $line['quantity'];
+            $variation   = null;
+
+            if ($variationId > 0) {
+                $variation = ProductVariation::where('id', $variationId)->where('product_id', $product->id)->whereNotNull('sku')->first();
+                if (!$variation) {
+                    throw new Exception(trans('all.message.product_not_available'), 422);
+                }
+            } elseif ((int) $product->sellable_variations_count > 0) {
+                // A product sold in sizes or colours is never sold as itself.
+                throw new Exception(trans('all.message.manual_order_choose_variation', ['name' => $product->name]), 422);
+            }
+
+            $price               = round(OrderPriceGuard::cataloguePrice($product, $variationId), $decimals);
+            [$lineTax, $taxes]   = OrderTotals::lineTax($product, $price, $quantity);
+            $lineSubtotal        = $price * $quantity;
+
+            $priced[] = [
+                'product'         => $product,
+                'product_id'      => (int) $product->id,
+                'variation_id'    => $variation ? (int) $variation->id : null,
+                'variation_names' => $variation ? $this->variationService->ancestorsToString($variation) : '',
+                'sku'             => $variation ? $variation->sku : $product->sku,
+                'quantity'        => $quantity,
+                'price'           => $price,
+                'subtotal'        => $lineSubtotal,
+                'tax'             => round($lineTax, $decimals),
+                'taxes'           => $taxes,
+                'total'           => $lineSubtotal + round($lineTax, $decimals),
+            ];
+
+            $subtotal += $lineSubtotal;
+            $tax      += round($lineTax, $decimals);
+        }
+
+        return ['lines' => $priced, 'subtotal' => round($subtotal, $decimals), 'tax' => round($tax, $decimals)];
+    }
+
+    /** One search result. Stock is filled in afterwards, for all of them at once. */
+    private function item(Product $product, ?ProductVariation $variation, string $query): array
+    {
+        $decimals = $this->decimals();
+        $sku      = $variation ? (string) $variation->sku : (string) $product->sku;
+        $base     = $variation
+            ? (float) $variation->price
+            : ((int) $product->variations_count > 0 ? (float) $product->variation_price : (float) $product->selling_price);
+
+        return [
+            'key'             => $product->id . '-' . ($variation?->id ?? 0),
+            'product_id'      => (int) $product->id,
+            'variation_id'    => $variation ? (int) $variation->id : null,
+            'name'            => $product->name,
+            'variation_names' => $variation ? $this->variationService->ancestorsToString($variation) : '',
+            'sku'             => $sku,
+            'image'           => $product->thumb,
+            'price'           => round(OrderPriceGuard::cataloguePrice($product, (int) ($variation?->id ?? 0)), $decimals),
+            'old_price'       => round($base, $decimals),
+            'counted'         => (int) $product->can_purchasable !== Ask::NO,
+            'exact'           => $sku !== '' && strcasecmp($sku, $query) === 0,
+        ];
+    }
+
+    /** What the branch (or, with none, the whole shop) holds of each item, in one query. */
+    private function heldMany(array $items, mixed $outletId): array
+    {
+        $productIds   = array_values(array_unique(array_column(array_filter($items, fn($item) => !$item['variation_id']), 'product_id')));
+        $variationIds = array_values(array_unique(array_column(array_filter($items, fn($item) => (bool) $item['variation_id']), 'variation_id')));
+
+        if (!$productIds && !$variationIds) {
+            return [];
+        }
+
+        return Stock::where('status', Status::ACTIVE)
+            ->when(!blank($outletId), fn($query) => $query->where('outlet_id', $outletId))
+            ->where(fn($query) => $query
+                ->where(fn($products) => $products->where('item_type', Product::class)->whereIn('item_id', $productIds ?: [0]))
+                ->orWhere(fn($variations) => $variations->where('item_type', ProductVariation::class)->whereIn('item_id', $variationIds ?: [0])))
+            ->groupBy('item_type', 'item_id')
+            ->selectRaw('item_type, item_id, SUM(quantity) as quantity')
+            ->get()
+            ->mapWithKeys(fn($row) => [$row->item_type . '|' . $row->item_id => (int) $row->quantity])
+            ->all();
+    }
+
+    /**
+     * Every customer row on this number. Numbers were stored both with and
+     * without the leading 0 before they were normalised, so both are matched.
+     * Staff and admin accounts are never customers here.
+     */
+    private function customersOn(string $phone): Collection
+    {
+        return User::role(EnumRole::CUSTOMER)
+            ->whereIn('phone', [$phone, '0' . $phone, '880' . $phone, '+880' . $phone])
+            ->where(fn($code) => $code->whereIn('country_code', [self::COUNTRY_CODE, '880'])->orWhereNull('country_code')->orWhere('country_code', ''))
+            ->get();
+    }
+
+    /** A real account before a guest row; the newest of either. */
+    private function pick(Collection $rows): ?User
+    {
+        return $rows->sortBy(fn(User $user) => [(int) $user->is_guest === Ask::YES ? 1 : 0, -$user->id])->first();
+    }
+
+    private function findOrCreateCustomer(string $phone, string $name): User
+    {
+        $existing = $this->pick($this->customersOn($phone));
+        if ($existing) {
+            return $existing;
+        }
+
+        // The same kind of row the till's "add customer" writes: it records who
+        // bought and where the order SMS goes. Nobody can sign in with it; the
+        // customer can claim it by OTP later, which merges their orders.
+        $user = User::create([
+            'name'              => $name,
+            'username'          => AppLibrary::username($name),
+            'email'             => null,
+            'phone'             => $phone,
+            'country_code'      => self::COUNTRY_CODE,
+            'password'          => Hash::make(Str::random(40)),
+            'email_verified_at' => now(),
+            'status'            => Status::ACTIVE,
+            'is_guest'          => Ask::YES,
+        ]);
+        $user->assignRole(EnumRole::CUSTOMER);
+
+        return $user;
+    }
+
+    /** The delivery addresses this number used before, newest first. */
+    private function recentAddresses(Collection $userIds): array
+    {
+        $fromOrders = OrderAddress::whereIn('user_id', $userIds)->where('address_type', AddressType::SHIPPING)
+            ->orderByDesc('id')->limit(30)->get(['full_name', 'state', 'address']);
+        $saved      = Address::whereIn('user_id', $userIds)->orderByDesc('id')->limit(10)->get(['full_name', 'state', 'address']);
+
+        return $fromOrders->concat($saved)
+            ->filter(fn($address) => filled($address->address))
+            ->unique(fn($address) => mb_strtolower(trim($address->full_name . '|' . $address->state . '|' . $address->address)))
+            ->take(self::ADDRESS_LIMIT)
+            ->map(fn($address) => [
+                'full_name' => (string) $address->full_name,
+                'state'     => (string) $address->state,
+                'address'   => (string) $address->address,
+            ])
+            ->values()
+            ->all();
+    }
+
+    private function writeAddress(Order $order, array $data, Outlet $outlet): void
+    {
+        if ((int) $order->order_type === OrderType::PICK_UP) {
+            OrderOutletAddress::create([
+                'order_id'     => $order->id,
+                'user_id'      => $order->user_id,
+                'name'         => $outlet->name,
+                'email'        => $outlet->email,
+                'phone'        => $outlet->phone,
+                'country_code' => $outlet->country_code,
+                'latitude'     => $outlet->latitude,
+                'longitude'    => $outlet->longitude,
+                'city'         => $outlet->city,
+                'state'        => $outlet->state,
+                'zip_code'     => $outlet->zip_code,
+                'address'      => $outlet->address,
+            ]);
+
+            return;
+        }
+
+        // Shipping and billing alike, as a website order writes them.
+        foreach ([AddressType::SHIPPING, AddressType::BILLING] as $type) {
+            OrderAddress::create([
+                'order_id'     => $order->id,
+                'user_id'      => $order->user_id,
+                'address_type' => $type,
+                'full_name'    => $data['full_name'],
+                'email'        => null,
+                'country_code' => self::COUNTRY_CODE,
+                'phone'        => $data['phone'],
+                'country'      => self::COUNTRY,
+                'state'        => $data['state'],
+                'address'      => $data['address'],
+            ]);
+        }
+    }
+
+    /**
+     * The customer's order messages (each follows Settings > Notification
+     * Alert, as when a website order is accepted) and the shop's Telegram
+     * chat. One failing never stops the others.
+     */
+    private function announce(int $orderId): void
+    {
+        foreach ([SendOrderSms::class, SendOrderMail::class, SendOrderPush::class] as $event) {
+            try {
+                $event::dispatch(['order_id' => $orderId, 'status' => OrderStatus::CONFIRMED]);
+            } catch (\Throwable $exception) {
+                Log::warning('Manual order ' . $orderId . ': ' . class_basename($event) . ' failed: ' . $exception->getMessage());
+            }
+        }
+
+        try {
+            SendOnlineOrderTelegram::dispatch(['order_id' => $orderId]);
+        } catch (\Throwable $exception) {
+            Log::warning('Manual order ' . $orderId . ': Telegram failed: ' . $exception->getMessage());
+        }
+    }
+
+    private function cashOnDelivery(): int
+    {
+        return (int) (PaymentGateway::where('slug', 'cashondelivery')->value('id') ?? PaymentGatewayId::CASH_ON_DELIVERY);
+    }
+
+    private function decimals(): int
+    {
+        return (int) env('CURRENCY_DECIMAL_POINT', 2);
+    }
+}

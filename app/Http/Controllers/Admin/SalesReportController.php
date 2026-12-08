@@ -80,10 +80,7 @@ class SalesReportController extends AdminController implements HasMiddleware
             $copyright   = Settings::group('site')->get('site_copyright');
             $orders = $this->orderService->list($request);
 
-            $imagePath = ThemeSetting::where(['key' => 'theme_logo'])->first()?->logo;
-            $response = Http::withOptions(['verify' => false])->get($imagePath);
-            $data = $response->body();
-            $theme_logo = 'data:image/png;base64,' . base64_encode($data);
+            $theme_logo = \App\Support\ThemeLogoDataUri::get();
 
             $pdf = Pdf::loadView('reports.salesReport', compact('company', 'theme_logo', 'orders', 'copyright'))
                 ->setPaper('a4')->setOption(['defaultFont' => 'Urbanist']);;

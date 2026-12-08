@@ -109,8 +109,12 @@ class CampaignProductService
                     'products.selling_price',
                     'products.variation_price',
                     'products.maximum_purchase_quantity',
-                    'products.status'
+                    'products.status',
+                    // What the card's stock is reported from (StorefrontStock).
+                    'products.can_purchasable',
+                    'products.show_stock_out'
                 )
+                ->withStockQuantity()
                 ->withReviewRating()
                 ->with('media', 'variations', 'taxes')
                 // CampaignProductResource renders (bool) $this->wishlist. Without

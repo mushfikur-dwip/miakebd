@@ -19,6 +19,14 @@ class AppServiceProvider extends ServiceProvider
 
         // Every .env write refuses values that would break or extend the file.
         $this->app->bind(\Dipokhalder\EnvEditor\EnvEditor::class, \App\Support\SafeEnvEditor::class);
+
+        // Every upload is stored under the extension of what its bytes are,
+        // never the one the client gave it. See the class.
+        $this->app->bind(\Spatie\MediaLibrary\MediaCollections\FileAdder::class, \App\Support\SafeFileAdder::class);
+
+        // Shared, so the "stock cannot be zero" switch is read once per
+        // request rather than once per stock row.
+        $this->app->singleton(\App\Support\StockPolicy::class);
     }
 
     /**
@@ -27,6 +35,13 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Schema::defaultStringLength(191);
+
+        // A token nobody has used for a while is refused and deleted
+        // (config sanctum.idle, App\Support\TokenIdle). Runs inside Sanctum's
+        // own validity check, before last_used_at is stamped for this request.
+        \Laravel\Sanctum\Sanctum::authenticateAccessTokensUsing(
+            fn(\Laravel\Sanctum\PersonalAccessToken $token, bool $isValid) => $isValid && !\App\Support\TokenIdle::expired($token)
+        );
 
         // Every export: customer-typed text starting with "=" is written as
         // text, never as a live formula. See the class.

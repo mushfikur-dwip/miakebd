@@ -11,6 +11,7 @@ use App\Models\Outlet;
 use App\Models\User;
 use App\Services\CashLedgerService;
 use App\Services\CashPinService;
+use App\Support\BranchAccess;
 use App\Support\CashException;
 use Carbon\Carbon;
 use Closure;
@@ -40,7 +41,7 @@ class CashCalculationController extends AdminController implements HasMiddleware
         return [
             new Middleware('permission:cash-calculation', only: [
                 'page', 'outlets', 'employees', 'summary', 'entries', 'add', 'mfs', 'count',
-                'withdraw', 'transfer', 'reverse', 'mfsToggle', 'changePin', 'reset',
+                'withdraw', 'transfer', 'reverse', 'mfsToggle', 'changePin', 'methodPin', 'reset',
             ]),
             new Middleware('permission:cash-calculation_balance', only: ['alerts']),
         ];
@@ -251,9 +252,24 @@ class CashCalculationController extends AdminController implements HasMiddleware
         });
     }
 
+    /**
+     * The shop-wide PIN that corrects a till sale's payment method, changed
+     * with its current value.
+     */
+    public function methodPin(CashMovementRequest $request)
+    {
+        return $this->attempt(function () use ($request) {
+            $this->pins->changeMethodPin($request->integer('outlet_id'), (string) $request->current_pin, (string) $request->new_pin);
+
+            return response(['status' => true]);
+        });
+    }
+
     private function outletList()
     {
-        return Outlet::where('status', Status::ACTIVE)
+        // Staff assigned to particular branches get those tabs only; the
+        // middleware refuses any other branch named in a request anyway.
+        return BranchAccess::current()->scope(Outlet::where('status', Status::ACTIVE), 'id')
             ->orderBy('id')
             ->get(['id', 'name', 'mfs_enabled'])
             ->map(fn(Outlet $outlet) => [
@@ -263,13 +279,23 @@ class CashCalculationController extends AdminController implements HasMiddleware
             ]);
     }
 
+    /**
+     * With each person's branches (none = every branch), so the "counted by"
+     * picker can offer the current branch's people first.
+     */
     private function employeeList()
     {
         return User::employees()
             ->where('status', Status::ACTIVE)
+            ->worksAt(BranchAccess::current()->ids())
+            ->with('outlets:outlets.id')
             ->orderBy('name')
             ->get(['id', 'name'])
-            ->map(fn(User $user) => ['id' => $user->id, 'name' => $user->name]);
+            ->map(fn(User $user) => [
+                'id'         => $user->id,
+                'name'       => $user->name,
+                'outlet_ids' => $user->outlets->pluck('id')->map(fn($id) => (int) $id)->values()->all(),
+            ]);
     }
 
     private function summaryData(Outlet $outlet, Carbon $date, bool $full): array
@@ -302,6 +328,10 @@ class CashCalculationController extends AdminController implements HasMiddleware
 
     private function entryPage(CashQueryRequest $request, Outlet $outlet, bool $full, array $filters)
     {
+        // On the request the resource is rendered with: the form request is a
+        // copy with attributes of its own, so a flag set only there never
+        // reached it and the owner's "Balance after" column came out empty.
+        request()->attributes->set('cash_full', $full);
         $request->attributes->set('cash_full', $full);
 
         return CashEntryResource::collection($this->ledger->entries($outlet, $filters, $full));

@@ -272,6 +272,28 @@ class MetaConversionsService
         return round($base, 2);
     }
 
+    /**
+     * One product's event data - ViewContent, AddToCart, AddToWishlist.
+     *
+     * No content_name: product names here read "acne", "salicylic",
+     * "eczema", and Meta restricts pixels it judges to be sending health
+     * information. The catalogue feed carries the names instead, matched on
+     * the id - so the ads lose nothing.
+     */
+    public function productData(Product $product, int $quantity = 1): array
+    {
+        $price = $this->productValue($product);
+        $id    = $this->contentId($product);
+
+        return [
+            'content_ids'  => [$id],
+            'content_type' => 'product',
+            'contents'     => [['id' => $id, 'quantity' => $quantity, 'item_price' => $price]],
+            'value'        => round($price * $quantity, 2),
+            'currency'     => MetaPixel::resolve()['currency'],
+        ];
+    }
+
     /** The catalogue's id for a product - see services.meta_pixel.content_id. */
     public function contentId(Product $product): string
     {

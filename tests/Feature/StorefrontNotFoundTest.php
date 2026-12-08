@@ -32,10 +32,33 @@ class StorefrontNotFoundTest extends TestCase
     {
         $html = $this->get($path)->assertNotFound()->getContent();
 
-        $this->assertStringContainsString('<div id="app"></div>', $html, $path);
+        // The app container now carries the crawler-visible block (PrerenderTest).
+        $this->assertStringContainsString('<div id="app">', $html, $path);
         $this->assertStringContainsString('<meta name="robots" content="noindex, follow">', $html, $path);
         $this->assertStringNotContainsString('rel="canonical"', $html, $path);
+        // Language alternates belong to a page that may be indexed; a 404
+        // advertising them invites Google to crawl the same dead URL again.
+        $this->assertStringNotContainsString('rel="alternate"', $html, $path);
         $this->assertSame('Page Not Found | Suglow', $this->title($html), $path);
+    }
+
+    /**
+     * The shop's pages are served at one address per page and switch language
+     * client-side, so each language's alternate is that same address - and
+     * x-default covers a visitor whose language the shop does not serve.
+     * Without these the en/bn/ar views of a page compete as duplicates.
+     */
+    public function test_an_indexable_page_names_its_language_alternates(): void
+    {
+        $html = $this->get('/')->assertOk()->getContent();
+
+        foreach (['en', 'bn', 'bn-BD', 'x-default'] as $language) {
+            $this->assertStringContainsString(
+                '<link rel="alternate" hreflang="' . $language . '" href="https://suglow.com/">',
+                $html,
+                $language
+            );
+        }
     }
 
     public function test_an_unknown_address_is_a_real_404_with_the_shop_around_it(): void
@@ -69,7 +92,7 @@ class StorefrontNotFoundTest extends TestCase
         foreach (['/account/order-history', '/checkout/cart-list', '/signup', '/wishlist', '/admin/dashboard'] as $path) {
             $html = $this->get($path)->assertOk()->getContent();
 
-            $this->assertStringContainsString('<div id="app"></div>', $html, $path);
+            $this->assertStringContainsString('<div id="app">', $html, $path);
             $this->assertStringContainsString('<meta name="robots" content="noindex, follow">', $html, $path);
         }
     }

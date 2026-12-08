@@ -8,7 +8,6 @@ use App\Models\User;
 use App\Models\Order;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
-use App\Enums\PaymentStatus;
 use App\Enums\Source;
 use Illuminate\Http\Request;
 use App\Libraries\AppLibrary;
@@ -17,6 +16,7 @@ use App\Libraries\QueryExceptionLibrary;
 use App\Models\Product;
 use App\Models\Outlet;
 use App\Models\ReturnAndRefund;
+use App\Support\BranchAccess;
 use Illuminate\Support\Facades\Log;
 
 class DashboardService
@@ -107,7 +107,7 @@ class DashboardService
         $date = date_diff(date_create($first_date), date_create($last_date), false);
         $date_diff = (int)$date->format("%a");
 
-        $total_sales     = AppLibrary::flatAmountFormat($order->whereDate('order_datetime', '>=', $first_date)->whereDate('order_datetime', '<=', $last_date)->where('payment_status', PaymentStatus::PAID)->sum('total'));
+        $total_sales     = AppLibrary::flatAmountFormat(Order::countedAsSale()->whereDate('order_datetime', '>=', $first_date)->whereDate('order_datetime', '<=', $last_date)->sum('total'));
 
         $dateRangeArray = [];
         for ($currentDate = strtotime($first_date); $currentDate <= strtotime($last_date); $currentDate += (86400)) {
@@ -118,23 +118,21 @@ class DashboardService
 
         $dateRangeValueArray = [];
         for ($i = 0; $i <= count($dateRangeArray) - 1; $i++) {
-            $per_day     = AppLibrary::flatAmountFormat($order->whereDate('order_datetime', $dateRangeArray[$i])->where('payment_status', PaymentStatus::PAID)->sum('total'));
+            $per_day     = AppLibrary::flatAmountFormat(Order::countedAsSale()->whereDate('order_datetime', $dateRangeArray[$i])->sum('total'));
             $dateRangeValueArray[] = floatval($per_day);
         }
 
 
-        $salesSummaryArray = [];
-        if ($date_diff > 0) {
-            $salesSummaryArray['total_sales']   = AppLibrary::currencyAmountFormat($total_sales);
-            $salesSummaryArray['avg_per_day']   = AppLibrary::currencyAmountFormat($total_sales / $date_diff);
-            $salesSummaryArray['per_day_sales'] = $dateRangeValueArray;
-        } else {
-            $salesSummaryArray['total_sales']   = AppLibrary::currencyAmountFormat($total_sales);
-            $salesSummaryArray['avg_per_day']   = AppLibrary::currencyAmountFormat($total_sales);
-            $salesSummaryArray['per_day_sales'] = $dateRangeValueArray;
-        }
+        // Both ends count: the 1st to the 2nd is two days, not one. The gap
+        // between the dates was the divisor, so 300 sold over those two days
+        // showed an average of 300 a day, and one day was a special case.
+        $days = $date_diff + 1;
 
-        return $salesSummaryArray;
+        return [
+            'total_sales'   => AppLibrary::currencyAmountFormat($total_sales),
+            'avg_per_day'   => AppLibrary::currencyAmountFormat($total_sales / $days),
+            'per_day_sales' => $dateRangeValueArray,
+        ];
     }
 
     public function customerStates(Request $request)
@@ -178,11 +176,15 @@ class DashboardService
         }
     }
 
-    /** All-time, or only orders placed between first_date and last_date (the month view). */
+    /**
+     * All-time, or only orders placed between first_date and last_date (the
+     * month view). Paid and still standing: a cancelled or rejected order is
+     * not a sale, even when it had been paid.
+     */
     public function totalSales(Request $request)
     {
         try {
-            return Order::where('payment_status', PaymentStatus::PAID)
+            return Order::countedAsSale()
                 ->placedBetween($request->first_date, $request->last_date)->sum('total');
         } catch (Exception $exception) {
             Log::info($exception->getMessage());
@@ -228,13 +230,14 @@ class DashboardService
             $monthStart = Carbon::now()->startOfMonth()->toDateString();
             $monthEnd = Carbon::now()->endOfMonth()->toDateString();
 
-            return Outlet::whereNotNull('id')->where(function ($query) {
+            // Staff assigned to particular branches see those rows only.
+            return BranchAccess::current()->scope(Outlet::whereNotNull('id'), 'id')->where(function ($query) {
                 $query->where('name', 'like', '%RMC%')
                     ->orWhere('name', 'like', '%Prime%');
             })->get()->map(function ($outlet) use ($todayStart, $monthStart, $monthEnd) {
                 $baseQuery = Order::where('order_type', OrderType::POS)
                     ->where('source', Source::POS)
-                    ->where('payment_status', PaymentStatus::PAID)
+                    ->countedAsSale()
                     ->where('outlet_id', $outlet->id);
 
                 return [

@@ -21,10 +21,12 @@ use App\Http\Controllers\Admin\CreditBalanceReportController;
 use App\Http\Controllers\Admin\CurrencyController;
 use App\Http\Controllers\Admin\CustomerAddressController;
 use App\Http\Controllers\Admin\CustomerController;
+use App\Http\Controllers\Admin\CustomerFollowUpController;
 use App\Http\Controllers\Admin\DamageController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\EmployeeAddressController;
 use App\Http\Controllers\Admin\EmployeeController;
+use App\Http\Controllers\Admin\AttendanceController;
 use App\Http\Controllers\Admin\LanguageController;
 use App\Http\Controllers\Admin\LicenseController;
 use App\Http\Controllers\Admin\MailController;
@@ -63,6 +65,7 @@ use App\Http\Controllers\Admin\ReturnReasonController;
 use App\Http\Controllers\Admin\ReviewController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\SalesReportController;
+use App\Http\Controllers\Admin\SearchLogController;
 use App\Http\Controllers\Admin\ShippingSetupController;
 use App\Http\Controllers\Admin\SimpleUserController;
 use App\Http\Controllers\Admin\SiteController;
@@ -72,6 +75,7 @@ use App\Http\Controllers\Admin\SmsGatewayController;
 use App\Http\Controllers\Admin\SocialMediaController;
 use App\Http\Controllers\Admin\StateController;
 use App\Http\Controllers\Admin\StockController;
+use App\Http\Controllers\Admin\SoldBeyondStockController;
 use App\Http\Controllers\Admin\StockAdjustmentController;
 use App\Http\Controllers\Admin\CashCalculationController;
 use App\Http\Controllers\Admin\StoreSalesReportController;
@@ -102,10 +106,12 @@ use App\Http\Controllers\Frontend\LanguageController as FrontendLanguageControll
 use App\Http\Controllers\Frontend\OrderAreaController as FrontendOrderAreaController;
 use App\Http\Controllers\Frontend\OrderController as FrontendOrderController;
 use App\Http\Controllers\Frontend\OutletController as FrontendOutletController;
+use App\Http\Controllers\Frontend\StoresController as FrontendStoresController;
 use App\Http\Controllers\Frontend\OverviewController;
 use App\Http\Controllers\Frontend\PageController as FrontendPageController;
 use App\Http\Controllers\Frontend\PaymentGatewayController as FrontendPaymentGatewayController;
 use App\Http\Controllers\Frontend\ProductBrandController as FrontendProductBrandController;
+use App\Http\Controllers\Frontend\CollectionSeoController as FrontendCollectionSeoController;
 use App\Http\Controllers\Frontend\ProductCategoryController as FrontendProductCategoryController;
 use App\Http\Controllers\Frontend\ProductController as FrontendProductController;
 use App\Http\Controllers\Frontend\ProductReviewController;
@@ -115,6 +121,7 @@ use App\Http\Controllers\Frontend\ProductVariationController as FrontendProductV
 use App\Http\Controllers\Frontend\ProfileController;
 use App\Http\Controllers\Frontend\PromotionController as FrontendPromotionController;
 use App\Http\Controllers\Frontend\PromotionProductController as FrontendPromotionProductController;
+use App\Http\Controllers\Frontend\RateLinkController;
 use App\Http\Controllers\Frontend\ReturnAndRefundController as FrontendReturnAndRefundController;
 use App\Http\Controllers\Frontend\ReturnReasonController as FrontendReturnReasonController;
 use App\Http\Controllers\Frontend\SettingController as FrontendSettingController;
@@ -142,34 +149,50 @@ Route::match(['get', 'post'], '/login', function () {
     return response()->json(['errors' => 'unauthenticated'], 401);
 })->name('login');
 
+// Every numbered throttle in this file names its own bucket - the third
+// argument, as in 'throttle:10,1,login'. Without one, Laravel keys the counter
+// on the visitor alone (their IP, or their user id once signed in), so every
+// unnamed limit on the site shared ONE counter: the tracking calls a shopper
+// fires while browsing used up the 10 a minute meant for placing an order, and
+// a group limit plus a route limit counted each OTP request twice.
+// ThrottleBucketsTest fails on a numbered throttle without a bucket name.
+
 // Throttled: it takes a token and mints another, so an unthrottled endpoint was
 // a free oracle for guessing them.
-Route::match(['get', 'post'], '/refresh-token', [RefreshTokenController::class, 'refreshToken'])->middleware(['installed', 'throttle:10,1']);
+Route::match(['get', 'post'], '/refresh-token', [RefreshTokenController::class, 'refreshToken'])->middleware(['installed', 'throttle:10,1,refresh-token']);
 
 Route::prefix('auth')->middleware(['installed', 'apiKey', 'localization'])->namespace('Auth')->group(function () {
     // Throttled against password spraying — nothing in this group was rate
     // limited, and the app registers no global API limiter.
-    Route::post('/login', [LoginController::class, 'login'])->middleware('throttle:10,1');
+    Route::post('/login', [LoginController::class, 'login'])->middleware('throttle:10,1,login');
+    // The second step of a staff sign-in (App\Support\StaffLoginOtp): the
+    // code is six digits and a challenge allows five guesses, so these limits
+    // are about not letting one address hammer the cache, not about guessing.
+    Route::post('/login/otp', [LoginController::class, 'loginOtp'])->middleware('throttle:10,1,login-otp');
+    Route::post('/login/otp/resend', [LoginController::class, 'loginOtpResend'])->middleware('throttle:3,1,login-otp-resend');
+    // Moves a token the page still holds into the HttpOnly cookie (one-off,
+    // for sessions that began before the cookie existed - AuthCookie).
+    Route::post('/cookie', [LoginController::class, 'cookie'])->middleware(['auth:sanctum', 'throttle:10,1,auth-cookie']);
 
     // The OTP is only otp_digit_limit digits (4 by default) and a code stays
     // usable until it expires, so an unthrottled verify endpoint is a few
     // thousand requests away from any account. send-otp costs a real SMS.
-    Route::prefix('forgot-password')->middleware('throttle:15,1')->group(function () {
+    Route::prefix('forgot-password')->middleware('throttle:15,1,forgot-password')->group(function () {
         Route::post('/', [ForgotPasswordController::class, 'forgotPassword']);
-        Route::post('/otp-phone', [ForgotPasswordController::class, 'otpPhone'])->middleware('throttle:5,1');
-        Route::post('/otp-email', [ForgotPasswordController::class, 'otpEmail'])->middleware('throttle:5,1');
-        Route::post('/verify-phone', [ForgotPasswordController::class, 'verifyPhone'])->middleware('throttle:6,1');
-        Route::post('/verify-email', [ForgotPasswordController::class, 'verifyEmail'])->middleware('throttle:6,1');
-        Route::post('/reset-password', [ForgotPasswordController::class, 'resetPassword'])->middleware('throttle:6,1');
+        Route::post('/otp-phone', [ForgotPasswordController::class, 'otpPhone'])->middleware('throttle:5,1,forgot-otp-phone');
+        Route::post('/otp-email', [ForgotPasswordController::class, 'otpEmail'])->middleware('throttle:5,1,forgot-otp-email');
+        Route::post('/verify-phone', [ForgotPasswordController::class, 'verifyPhone'])->middleware('throttle:6,1,forgot-verify-phone');
+        Route::post('/verify-email', [ForgotPasswordController::class, 'verifyEmail'])->middleware('throttle:6,1,forgot-verify-email');
+        Route::post('/reset-password', [ForgotPasswordController::class, 'resetPassword'])->middleware('throttle:6,1,forgot-reset');
     });
 
-    Route::prefix('signup')->middleware('throttle:15,1')->group(function () {
-        Route::post('/otp-phone', [SignupController::class, 'otpPhone'])->middleware('throttle:5,1');
-        Route::post('/otp-email', [SignupController::class, 'otpEmail'])->middleware('throttle:5,1');
-        Route::post('/verify-phone', [SignupController::class, 'verifyPhone'])->middleware('throttle:6,1');
-        Route::post('/verify-email', [SignupController::class, 'verifyEmail'])->middleware('throttle:6,1');
+    Route::prefix('signup')->middleware('throttle:15,1,signup')->group(function () {
+        Route::post('/otp-phone', [SignupController::class, 'otpPhone'])->middleware('throttle:5,1,signup-otp-phone');
+        Route::post('/otp-email', [SignupController::class, 'otpEmail'])->middleware('throttle:5,1,signup-otp-email');
+        Route::post('/verify-phone', [SignupController::class, 'verifyPhone'])->middleware('throttle:6,1,signup-verify-phone');
+        Route::post('/verify-email', [SignupController::class, 'verifyEmail'])->middleware('throttle:6,1,signup-verify-email');
         Route::post('/register', [SignupController::class, 'register']);
-        Route::post('/login-verify', [SignupController::class, 'signupLoginVerify'])->middleware('throttle:6,1');
+        Route::post('/login-verify', [SignupController::class, 'signupLoginVerify'])->middleware('throttle:6,1,signup-login-verify');
         Route::post('/register-validation', [SignupController::class, 'validateRegister']);
     });
 
@@ -180,14 +203,14 @@ Route::prefix('auth')->middleware(['installed', 'apiKey', 'localization'])->name
             ->middleware('throttle:guest-start')->name('start');
 
         Route::post('/send-otp', [GuestController::class, 'sendOtp'])
-            ->middleware('throttle:3,1')->name('sendOtp');
+            ->middleware('throttle:3,1,guest-send-otp')->name('sendOtp');
 
         Route::post('/claim', [GuestController::class, 'claim'])
-            ->middleware('throttle:5,1')->name('claim');
+            ->middleware('throttle:5,1,guest-claim')->name('claim');
     });
 
-    Route::post('/logout', [LoginController::class, 'logout'])->middleware(['auth:sanctum', 'throttle:60,1']);
-    Route::post('/deactivate', [DeactivateController::class, 'deactivate'])->middleware(['auth:sanctum', 'throttle:60,1']);
+    Route::post('/logout', [LoginController::class, 'logout'])->middleware(['auth:sanctum', 'throttle:60,1,logout']);
+    Route::post('/deactivate', [DeactivateController::class, 'deleteAccount'])->middleware(['auth:sanctum', 'throttle:60,1,deactivate']);
 
     Route::post('/authcheck', function () {
         if (Auth::check()) {
@@ -201,9 +224,15 @@ Route::prefix('auth')->middleware(['installed', 'apiKey', 'localization'])->name
 /* all routes must be singular word */
 Route::prefix('profile')->middleware(['installed', 'apiKey', 'auth:sanctum', 'localization'])->group(function () {
     Route::get('/', [ProfileController::class, 'profile']);
-    Route::match(['post', 'put', 'patch'], '/', [ProfileController::class, 'update']);
-    Route::match(['put', 'patch'], '/change-password', [ProfileController::class, 'changePassword']);
-    Route::post('/change-image', [ProfileController::class, 'changeImage']);
+    // The admin sidebar and page permissions as they are now, so a permission
+    // given to a role reaches people already signed in (StaffAccessRefreshTest).
+    Route::get('/access', [ProfileController::class, 'access']);
+    // The writes are throttled: change-password checks the old password, so a
+    // borrowed or stolen token could otherwise guess it at full speed and lock
+    // the owner out.
+    Route::match(['post', 'put', 'patch'], '/', [ProfileController::class, 'update'])->middleware('throttle:10,1,profile-update');
+    Route::match(['put', 'patch'], '/change-password', [ProfileController::class, 'changePassword'])->middleware('throttle:5,1,profile-password');
+    Route::post('/change-image', [ProfileController::class, 'changeImage'])->middleware('throttle:10,1,profile-image');
 });
 
 // 'active' re-checks users.status on every admin request. auth:sanctum alone
@@ -219,7 +248,11 @@ Route::prefix('profile')->middleware(['installed', 'apiKey', 'auth:sanctum', 'lo
 // methods missing from a controller's `only:` list were open to any token, and
 // guest checkout hands a token to anyone with a phone number. Customers now stop
 // here, whatever a controller forgets. See EnsureStaff.
-Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'throttle:300,1', 'flush.public'])->group(function () {
+//
+// 'branch' keeps an employee assigned to particular branches (Employees page)
+// inside them: any request naming another branch is refused with 403, and
+// the services scope their lists the same way. See EnsureBranchAccess.
+Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'branch', 'throttle:300,1,admin', 'flush.public'])->group(function () {
     Route::prefix('timezone')->group(function () {
         Route::get('/', [TimezoneController::class, 'index']);
     });
@@ -642,6 +675,46 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'throttle
         Route::post('/{smsCampaign}/pause', [SmsCampaignController::class, 'pause']);
     });
 
+    // Sits beside `customer-message` for the same reason: the page calls
+    // /api/admin/customer-follow-up, not something nested under `setting`.
+    Route::prefix('customer-follow-up')->group(function () {
+        Route::get('/', [CustomerFollowUpController::class, 'index']);
+        Route::get('/summary', [CustomerFollowUpController::class, 'summary']);
+        Route::get('/export', [CustomerFollowUpController::class, 'export']);
+        Route::get('/notes/{customer}', [CustomerFollowUpController::class, 'notes']);
+        Route::post('/notes/{customer}', [CustomerFollowUpController::class, 'storeNote']);
+    });
+
+    Route::prefix('search-log')->group(function () {
+        Route::get('/', [SearchLogController::class, 'index']);
+        Route::delete('/{searchLog}', [SearchLogController::class, 'destroy']);
+    });
+
+    // The Attendance page, opened from the Employees screen. Everything is a
+    // POST except the board, because the PIN has to travel in the body; the
+    // sign-in bucket is roomy because on a shared till the whole shop signs in
+    // under one account within a few minutes. The lock, not the throttle, is
+    // what stops guessing.
+    Route::prefix('attendance')->name('admin.attendance.')->group(function () {
+        Route::get('/board', [AttendanceController::class, 'board']);
+        Route::post('/sign-in', [AttendanceController::class, 'signIn'])->middleware('throttle:120,1,attendance-sign-in');
+
+        Route::prefix('admin')->middleware('throttle:120,1,attendance-admin')->group(function () {
+            Route::post('/open', [AttendanceController::class, 'open']);
+            Route::post('/month', [AttendanceController::class, 'month']);
+            Route::post('/mark', [AttendanceController::class, 'mark']);
+            Route::post('/unlock', [AttendanceController::class, 'unlock']);
+            Route::post('/employee-pin', [AttendanceController::class, 'employeePin']);
+            Route::post('/settings', [AttendanceController::class, 'settings']);
+            Route::post('/day', [AttendanceController::class, 'day']);
+            Route::post('/device', [AttendanceController::class, 'device']);
+            Route::post('/device/remove', [AttendanceController::class, 'deviceRemove']);
+            Route::post('/pin', [AttendanceController::class, 'pin']);
+            Route::post('/history', [AttendanceController::class, 'history']);
+            Route::post('/export', [AttendanceController::class, 'export']);
+        });
+    });
+
     Route::prefix('employee')->group(function () {
         Route::get('/', [EmployeeController::class, 'index']);
         Route::post('/', [EmployeeController::class, 'store']);
@@ -793,6 +866,18 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'throttle
         Route::get('/export', [StockController::class, 'export']);
         Route::get('/item-quantity', [StockController::class, 'itemQuantity']);
         Route::post('/update-item', [StockController::class, 'updateItem']);
+        // Force total correction: the counted figure becomes the stock, lower
+        // included. Behind the branch PIN.
+        Route::post('/force-total', [StockController::class, 'forceTotal']);
+        // The "stock cannot be zero" switch. Changing it needs the branch PIN.
+        Route::get('/setup', [StockController::class, 'setup']);
+        Route::match(['put', 'patch'], '/setup', [StockController::class, 'updateSetup']);
+        // Which branch packs the website's delivery orders (no PIN: it cannot
+        // let the shop sell more, only decide whose count goes down).
+        Route::post('/online-packing', [StockController::class, 'onlinePacking']);
+        // Sold beyond stock (2026-10-31): what was sold past recorded stock.
+        Route::get('/sold-beyond-stock', [SoldBeyondStockController::class, 'index']);
+        Route::get('/sold-beyond-stock/orders', [SoldBeyondStockController::class, 'orders']);
 
         Route::prefix('adjustment')->group(function () {
             Route::get('/', [StockAdjustmentController::class, 'index']);
@@ -822,6 +907,7 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'throttle
             Route::post('/reset', [CashCalculationController::class, 'reset']);
         });
         Route::post('/pin', [CashCalculationController::class, 'changePin']);
+        Route::post('/method-pin', [CashCalculationController::class, 'methodPin']);
     });
 
     Route::prefix('reviews')->group(function () {
@@ -854,6 +940,13 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'throttle
 
     Route::prefix('online-order')->group(function () {
         Route::get('/', [OnlineOrderController::class, 'index']);
+        // Add Order: an order staff type in from Facebook, Messenger,
+        // WhatsApp... Idempotent: a copy resent after a lost answer is not
+        // booked - and its stock taken - twice.
+        Route::post('/', [OnlineOrderController::class, 'store'])->middleware('idempotent');
+        Route::get('/items', [OnlineOrderController::class, 'items']);
+        Route::get('/customer', [OnlineOrderController::class, 'customer']);
+        Route::post('/quote', [OnlineOrderController::class, 'quote']);
         Route::get('/show/{order}', [OnlineOrderController::class, 'show']);
         // No DELETE: OnlineOrderController has no destroy(), so the route only
         // ever produced a 500.
@@ -876,6 +969,12 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'throttle
         Route::get('/export', [PosOrderController::class, 'export']);
         Route::post('/change-status/{order}', [PosOrderController::class, 'changeStatus']);
         Route::post('/change-payment-status/{order}', [PosOrderController::class, 'changePaymentStatus']);
+        // Corrections, behind PINs. Idempotent: a copy resent after a lost
+        // answer is not applied twice.
+        Route::middleware('idempotent')->group(function () {
+            Route::post('/reverse/{order}', [PosOrderController::class, 'reverse']);
+            Route::post('/change-method/{order}', [PosOrderController::class, 'changeMethod']);
+        });
     });
 
     Route::prefix('pos')->group(function () {
@@ -899,7 +998,7 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'throttle
     });
 });
 
-Route::prefix('checkout')->middleware(['auth:sanctum', 'throttle:60,1'])->group(function () {
+Route::prefix('checkout')->middleware(['auth:sanctum', 'throttle:60,1,checkout'])->group(function () {
     Route::get('/', [CheckoutController::class, 'list']);
     // Removed: POST /order (CheckoutController@order). Nothing in the
     // storefront called it, and its CheckoutService took subtotal/tax/total
@@ -931,7 +1030,7 @@ Route::group(['prefix' => 'frontend'], function () {
     Route::prefix('address')->middleware(['auth:sanctum'])->group(function () {
         Route::get('/', [FrontendAddressController::class, 'index']);
         Route::get('/show/{address}', [FrontendAddressController::class, 'show']);
-        Route::post('/', [FrontendAddressController::class, 'store'])->middleware('throttle:20,1');
+        Route::post('/', [FrontendAddressController::class, 'store'])->middleware('throttle:20,1,address-store');
         Route::match(['put', 'patch'], '/{address}', [FrontendAddressController::class, 'update']);
         Route::delete('/{address}', [FrontendAddressController::class, 'destroy']);
     });
@@ -1015,19 +1114,30 @@ Route::group(['prefix' => 'frontend'], function () {
         Route::get('/', [FrontendProductBrandController::class, 'index']);
     });
 
+    // A brand or category page's intro, questions and related links - the
+    // same words as its crawler fallback and FAQPage markup.
+    Route::get('/collection-seo/{type}/{slug}', [FrontendCollectionSeoController::class, 'show'])
+        ->where(['type' => 'brand|category|type|concern|origin', 'slug' => '[A-Za-z0-9\-_.]{1,200}'])
+        ->middleware('cache.public:300,shared');
+
+    // The published /product-type, /concern or origin (/korean-skincare) pages, for navigation.
+    Route::get('/collection/{kind}', [FrontendCollectionSeoController::class, 'index'])
+        ->where('kind', 'type|concern|origin')
+        ->middleware('cache.public:300,shared');
+
     Route::prefix('benefit')->middleware('cache.public:300,shared')->group(function () {
         Route::get('/', [FrontendBenefitController::class, 'index']);
     });
 
     Route::prefix('wishlist')->middleware(['auth:sanctum'])->group(function () {
         Route::get('/', [FrontendWishlistController::class, 'index']);
-        Route::post('/toggle', [FrontendWishlistController::class, 'toggle'])->middleware('throttle:60,1');
+        Route::post('/toggle', [FrontendWishlistController::class, 'toggle'])->middleware('throttle:60,1,wishlist-toggle');
     });
 
     Route::prefix('coupon')->group(function () {
         Route::get('/', [FrontendCouponController::class, 'index']);
         // Throttled: coupon codes are short and guessable.
-        Route::post('/coupon-checking', [FrontendCouponController::class, 'couponChecking'])->middleware('throttle:10,1');
+        Route::post('/coupon-checking', [FrontendCouponController::class, 'couponChecking'])->middleware('throttle:10,1,coupon-check');
     });
 
     Route::prefix('payment-gateway')->middleware('cache.public:300,shared')->group(function () {
@@ -1041,17 +1151,17 @@ Route::group(['prefix' => 'frontend'], function () {
     Route::prefix('order')->middleware(['auth:sanctum'])->group(function () {
         Route::get('/', [FrontendOrderController::class, 'index']);
         Route::get('/show/{frontendOrder}', [FrontendOrderController::class, 'show']);
-        Route::post('/', [FrontendOrderController::class, 'store'])->middleware('throttle:10,1');
-        Route::post('/change-status/{frontendOrder}', [FrontendOrderController::class, 'changeStatus'])->middleware('throttle:20,1');
+        Route::post('/', [FrontendOrderController::class, 'store'])->middleware('throttle:10,1,order-store');
+        Route::post('/change-status/{frontendOrder}', [FrontendOrderController::class, 'changeStatus'])->middleware('throttle:20,1,order-status');
     });
 
     Route::prefix('device-token')->middleware(['auth:sanctum'])->group(function () {
-        Route::post('/web', [TokenStoreController::class, 'webToken'])->middleware('throttle:20,1');
-        Route::post('/mobile', [TokenStoreController::class, 'deviceToken'])->middleware('throttle:20,1');
+        Route::post('/web', [TokenStoreController::class, 'webToken'])->middleware('throttle:20,1,device-token');
+        Route::post('/mobile', [TokenStoreController::class, 'deviceToken'])->middleware('throttle:20,1,device-token');
     });
 
     Route::prefix('subscriber')->group(function () {
-        Route::post('/', [FrontendSubscriberController::class, 'store'])->middleware('throttle:5,1');
+        Route::post('/', [FrontendSubscriberController::class, 'store'])->middleware('throttle:5,1,subscribe');
     });
 
     Route::prefix('return-reason')->middleware(['auth:sanctum'])->group(function () {
@@ -1060,7 +1170,7 @@ Route::group(['prefix' => 'frontend'], function () {
 
     Route::prefix('return-order')->middleware(['auth:sanctum'])->group(function () {
         Route::get('/', [FrontendReturnAndRefundController::class, 'index']);
-        Route::post('/request/{order}', [FrontendReturnAndRefundController::class, 'store'])->middleware('throttle:5,1');
+        Route::post('/request/{order}', [FrontendReturnAndRefundController::class, 'store'])->middleware('throttle:5,1,return-request');
         Route::get('/show/{returnAndRefund}', [FrontendReturnAndRefundController::class, 'show']);
     });
 
@@ -1077,23 +1187,30 @@ Route::group(['prefix' => 'frontend'], function () {
     });
 
     Route::prefix('product-review')->middleware(['auth:sanctum'])->group(function () {
-        Route::post('/', [ProductReviewController::class, 'store'])->middleware('throttle:10,1');
+        Route::post('/', [ProductReviewController::class, 'store'])->middleware('throttle:10,1,review-store');
+        Route::get('/pending', [ProductReviewController::class, 'pending']);
         Route::get('/show/{productReview}', [ProductReviewController::class, 'show']);
-        Route::match(['post', 'put', 'patch'], '/{productReview}', [ProductReviewController::class, 'update'])->middleware('throttle:20,1');
-        Route::post('/upload-image/{productReview}', [ProductReviewController::class, 'uploadImage'])->middleware('throttle:20,1');
+        Route::match(['post', 'put', 'patch'], '/{productReview}', [ProductReviewController::class, 'update'])->middleware('throttle:20,1,review-update');
+        Route::post('/upload-image/{productReview}', [ProductReviewController::class, 'uploadImage'])->middleware('throttle:20,1,review-image');
         Route::get('/delete-image/{productReview}/{index}', [ProductReviewController::class, 'deleteImage']);
+    });
+
+    // Opened from the review reminder: no login, the token is the authority (App\Support\ReviewLink).
+    Route::prefix('rate')->group(function () {
+        Route::get('/{order}/{token}', [RateLinkController::class, 'show'])->middleware('throttle:30,1,review-link');
+        Route::post('/{order}/{token}', [RateLinkController::class, 'store'])->middleware('throttle:10,1,review-link-store');
     });
 
     Route::prefix('cookies')->group(function () {
         Route::get('/', [FrontendCookiesController::class, 'get']);
-        Route::post('/', [FrontendCookiesController::class, 'set'])->middleware('throttle:30,1');
+        Route::post('/', [FrontendCookiesController::class, 'set'])->middleware('throttle:30,1,cookie-consent');
     });
 
     // Mirrors the browser pixel's events to Meta's Conversions API, so an ad
     // blocker or iOS cannot hide them. Throttled because each call makes an
     // outbound request; the controller prices everything from the database, so
     // nothing here can inflate what ads are optimised on.
-    Route::post('/track', [TrackingController::class, 'store'])->middleware('throttle:60,1');
+    Route::post('/track', [TrackingController::class, 'store'])->middleware('throttle:60,1,track');
 
     Route::prefix('country-state-city')->group(function () {
         Route::get('/countries', [FrontendCountryStateCityController::class, 'countries']);
@@ -1104,4 +1221,8 @@ Route::group(['prefix' => 'frontend'], function () {
     Route::prefix('outlet')->middleware('cache.public:300,shared')->group(function () {
         Route::get('/', [FrontendOutletController::class, 'index']);
     });
+
+    // The Rangpur store page (App\Support\StoresPage) for the app's /stores
+    // screen: the same words the server renders for crawlers.
+    Route::get('/stores', [FrontendStoresController::class, 'index'])->middleware('cache.public:300,shared');
 });

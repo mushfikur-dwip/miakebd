@@ -82,9 +82,7 @@ class StoreSalesReportController extends AdminController implements HasMiddlewar
             $orders        = $this->storeSalesReportService->list($request);
             $branchSummary = $this->storeSalesReportService->branchSummary($request);
 
-            $imagePath = ThemeSetting::where(['key' => 'theme_logo'])->first()?->logo;
-            $response  = Http::withOptions(['verify' => false])->get($imagePath);
-            $themeLogo = 'data:image/png;base64,' . base64_encode($response->body());
+            $themeLogo = \App\Support\ThemeLogoDataUri::get();
 
             $pdf = Pdf::loadView('reports.storeSalesReport', compact('company', 'themeLogo', 'orders', 'branchSummary', 'copyright'))
                 ->setPaper('a4')->setOption(['defaultFont' => 'Urbanist']);

@@ -90,7 +90,7 @@ export default {
    Opacity and a background-position animation only: no layout, and the box
    already has its final size from aspect-ratio, so nothing shifts. */
 .pi-waiting {
-    background: linear-gradient(100deg, #f1f2f6 30%, #f8f8fb 50%, #f1f2f6 70%);
+    background: linear-gradient(100deg, rgb(var(--cream-deep)) 30%, rgb(var(--cream)) 50%, rgb(var(--cream-deep)) 70%);
     background-size: 220% 100%;
     animation: pi-shimmer 1.3s ease-in-out infinite;
 }

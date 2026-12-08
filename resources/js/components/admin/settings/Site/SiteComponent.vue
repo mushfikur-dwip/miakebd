@@ -360,6 +360,38 @@
                     </div>
 
                     <div class="form-col-12 sm:form-col-6">
+                        <label class="db-field-title required" for="staff_login_otp_enable">{{
+                            $t("label.staff_login_otp")
+                        }}</label>
+                        <div class="db-field-radio-group">
+                            <div class="db-field-radio">
+                                <div class="custom-radio">
+                                    <input :value="enums.activityEnum.ENABLE" v-model="form.site_staff_login_otp"
+                                        id="staff_login_otp_enable" type="radio" class="custom-radio-field" />
+                                    <span class="custom-radio-span"></span>
+                                </div>
+                                <label for="staff_login_otp_enable" class="db-field-label">
+                                    {{ $t("label.enable") }}
+                                </label>
+                            </div>
+                            <div class="db-field-radio">
+                                <div class="custom-radio">
+                                    <input :value="enums.activityEnum.DISABLE" v-model="form.site_staff_login_otp"
+                                        type="radio" id="staff_login_otp_disable" class="custom-radio-field" />
+                                    <span class="custom-radio-span"></span>
+                                </div>
+                                <label for="staff_login_otp_disable" class="db-field-label">
+                                    {{ $t("label.disable") }}
+                                </label>
+                            </div>
+                        </div>
+                        <small class="block mt-1 text-xs text-gray-500">{{ $t("message.staff_login_otp_hint") }}</small>
+                        <small class="db-field-alert" v-if="errors.site_staff_login_otp">
+                            {{ errors.site_staff_login_otp[0] }}
+                        </small>
+                    </div>
+
+                    <div class="form-col-12 sm:form-col-6">
                         <label class="db-field-title required" for="app_debug">{{ $t("label.app_debug") }}</label>
                         <div class="db-field-radio-group">
                             <div class="db-field-radio">
@@ -381,6 +413,52 @@
                         </div>
                         <small class="db-field-alert" v-if="errors.site_app_debug">
                             {{ errors.site_app_debug[0] }}
+                        </small>
+                    </div>
+
+                    <div class="form-col-12">
+                        <h4 class="db-field-title">{{ $t('label.homepage_introduction') }}</h4>
+                        <p id="homepage-introduction-hint" class="db-field-hint">
+                            {{ $t('message.homepage_introduction_hint') }}
+                        </p>
+                    </div>
+
+                    <div class="form-col-12 sm:form-col-6">
+                        <label for="site_homepage_label" class="db-field-title">
+                            {{ $t('label.homepage_label') }}
+                        </label>
+                        <input v-model="form.site_homepage_label" type="text" maxlength="160"
+                            :class="errors.site_homepage_label ? 'invalid' : ''"
+                            id="site_homepage_label" class="db-field-control"
+                            aria-describedby="homepage-introduction-hint" />
+                        <small class="db-field-alert" v-if="errors.site_homepage_label">
+                            {{ errors.site_homepage_label[0] }}
+                        </small>
+                    </div>
+
+                    <div class="form-col-12 sm:form-col-6">
+                        <label for="site_homepage_title" class="db-field-title">
+                            {{ $t('label.homepage_title') }}
+                        </label>
+                        <input v-model="form.site_homepage_title" type="text" maxlength="255"
+                            :class="errors.site_homepage_title ? 'invalid' : ''"
+                            id="site_homepage_title" class="db-field-control"
+                            aria-describedby="homepage-introduction-hint" />
+                        <small class="db-field-alert" v-if="errors.site_homepage_title">
+                            {{ errors.site_homepage_title[0] }}
+                        </small>
+                    </div>
+
+                    <div class="form-col-12">
+                        <label for="site_homepage_description" class="db-field-title">
+                            {{ $t('label.homepage_description') }}
+                        </label>
+                        <textarea v-model="form.site_homepage_description" rows="3" maxlength="1000"
+                            :class="errors.site_homepage_description ? 'invalid' : ''"
+                            id="site_homepage_description" class="db-field-control"
+                            aria-describedby="homepage-introduction-hint"></textarea>
+                        <small class="db-field-alert" v-if="errors.site_homepage_description">
+                            {{ errors.site_homepage_description[0] }}
                         </small>
                     </div>
 
@@ -511,10 +589,14 @@ export default {
                 site_non_purchase_product_maximum_quantity: null,
                 site_is_return_product_price_add_to_credit: null,
                 site_offer_banner_text: null,
+                site_homepage_label: null,
+                site_homepage_title: null,
+                site_homepage_description: null,
                 site_community_link: null,
                 site_checkout_notice: null,
                 site_checkout_notice_status: null,
                 site_receipt_footer: null,
+                site_staff_login_otp: null,
             },
             enums: {
                 dateFormatEnum: dateFormatEnum,
@@ -599,10 +681,14 @@ export default {
                     site_non_purchase_product_maximum_quantity: res.data.data.site_non_purchase_product_maximum_quantity,
                     site_is_return_product_price_add_to_credit: res.data.data.site_is_return_product_price_add_to_credit,
                     site_offer_banner_text: res.data.data.site_offer_banner_text,
+                    site_homepage_label: res.data.data.site_homepage_label,
+                    site_homepage_title: res.data.data.site_homepage_title,
+                    site_homepage_description: res.data.data.site_homepage_description,
                     site_community_link: res.data.data.site_community_link,
                     site_checkout_notice: res.data.data.site_checkout_notice,
                     site_checkout_notice_status: res.data.data.site_checkout_notice_status,
                     site_receipt_footer: res.data.data.site_receipt_footer,
+                    site_staff_login_otp: res.data.data.site_staff_login_otp,
                 }
                 console.log('✅ Form after loading:', this.form);
                 console.log('🎯 Offer Banner in form:', this.form.site_offer_banner_text);

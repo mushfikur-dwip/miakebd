@@ -41,6 +41,9 @@ class ReturnAndRefundController extends Controller
 
     public function show(ReturnAndRefund $returnAndRefund): \Illuminate\Foundation\Application|\Illuminate\Http\Response|ReturnAndRefundDetailsResource|\Illuminate\Contracts\Foundation\Application|\Illuminate\Contracts\Routing\ResponseFactory
     {
+        // Another customer's return request: 404, not an empty 200.
+        abort_unless((int) $returnAndRefund->user_id === (int) auth()->id(), 404);
+
         try {
             return new ReturnAndRefundDetailsResource($this->returnAndRefundService->show($returnAndRefund, true));
         } catch (Exception $exception) {

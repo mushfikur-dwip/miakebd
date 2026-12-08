@@ -59,7 +59,7 @@ class BrandPageTest extends TestCase
 
     private function noscript(string $html): string
     {
-        preg_match('/<noscript>(.*?)<\/noscript>/s', explode('<body>', $html)[1] ?? '', $match);
+        preg_match('/<div id="prerender"(.*?)(?=<div id="app-end")/s', explode('<body>', $html)[1] ?? '', $match);
 
         return $match[1] ?? '';
     }
@@ -83,13 +83,24 @@ class BrandPageTest extends TestCase
         $this->assertStringContainsString('content="index, follow, max-image-preview:large"', $html);
 
         $types = array_column($this->graph($html), '@type');
-        $this->assertSame(['CollectionPage', 'Brand', 'BreadcrumbList', 'ItemList'], $types);
+        $this->assertSame(['CollectionPage', 'Brand', 'BreadcrumbList', 'ItemList', 'FAQPage'], $types);
 
         $text = $this->noscript($html);
         $this->assertStringContainsString('<h1>CeraVe Price in Bangladesh</h1>', $text);
         $this->assertStringContainsString('/product/' . $cream->slug, $text);
         $this->assertStringContainsString('৳1,650', $text);
         $this->assertStringNotContainsString('/product/' . $tillOnly->slug, $html, 'POS-only products 404 on the website');
+    }
+
+    public function test_the_brand_directory_can_be_opened_directly_without_signing_in(): void
+    {
+        $html = $this->get('/brands')->assertOk()->getContent();
+
+        $this->assertSame('Shop by Brand | Suglow', $this->title($html));
+        // The app container now carries the crawler-visible block (PrerenderTest).
+        $this->assertStringContainsString('<div id="app">', $html);
+        $this->assertStringContainsString('<link rel="canonical" href="' . url('/brands') . '">', $html);
+        $this->assertStringContainsString('content="index, follow, max-image-preview:large"', $html);
     }
 
     public function test_a_brand_with_nothing_on_sale_is_kept_out_of_the_index(): void

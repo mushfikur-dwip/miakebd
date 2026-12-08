@@ -1,4 +1,5 @@
 import forEach from "lodash/forEach";
+import { exceedsStock } from "../../services/posStockRule";
 
 export const posCart = {
     namespaced: true,
@@ -36,6 +37,15 @@ export const posCart = {
     actions: {
         lists: function (context, payload) {
             return new Promise((resolve, reject) => {
+                // While the "stock cannot be zero" switch is on, a counted
+                // product stops at what the branch holds (stock_limited).
+                const held   = context.state.lists.find(list => list.product_id === payload.product_id && list.variation_id === payload.variation_id);
+                const wanted = (held ? held.quantity : 0) + payload.quantity;
+                if (exceedsStock(payload, wanted)) {
+                    // stock lets the message say how many the branch has.
+                    reject({ message: 'stockOut', name: payload.name, stock: Number(payload.stock ?? 0) });
+                    return;
+                }
                 if (Object.keys(payload).length > 0) {
                     let isNew        = false;
                     let productMatch = false;
@@ -45,10 +55,12 @@ export const posCart = {
                         forEach(context.state.lists, (list, listKey) => {
                             if (list.product_id === payload.product_id && list.variation_id === payload.variation_id) {
                                 productMatch = true;
-                                // No stock ceiling in the till: a branch is
-                                // allowed to sell past its recorded count and
-                                // settle the difference with an adjustment.
+                                // Past the branch's count only while the switch
+                                // is off, or for an uncounted product (checked
+                                // above); such a sale is marked beyond stock.
                                 context.state.lists[listKey].quantity += payload.quantity;
+                                context.state.lists[listKey].stock = payload.stock;
+                                context.state.lists[listKey].stock_limited = Boolean(payload.stock_limited);
                             }
                         });
 
@@ -67,6 +79,7 @@ export const posCart = {
                             variation_id: payload.variation_id,
                             sku: payload.sku,
                             stock: payload.stock,
+                            stock_limited: Boolean(payload.stock_limited),
                             taxes: payload.taxes,
                             shipping: payload.shipping,
                             quantity: payload.quantity,
@@ -87,6 +100,14 @@ export const posCart = {
             });
         },
         quantity: function (context, payload) {
+            const line = context.state.lists[payload.id];
+            if (line) {
+                const wanted = payload.status === "increment" ? line.quantity + 1
+                    : payload.status === "decrement" ? line.quantity - 1 : Number(payload.status);
+                if (exceedsStock(line, wanted)) {
+                    return Promise.reject({ message: 'stockOut', name: line.name, stock: Number(line.stock ?? 0) });
+                }
+            }
             context.commit("quantity", payload);
             context.commit("taxCalculation");
             context.commit("subtotal");

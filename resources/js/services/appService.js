@@ -1,4 +1,3 @@
-import VueSimpleAlert from "vue3-simple-alert";
 import askEnum from "../enums/modules/askEnum";
 import currencyPositionEnum from "../enums/modules/currencyPositionEnum";
 import orderStatusEnum from "../enums/modules/orderStatusEnum";
@@ -8,6 +7,18 @@ import returnStatusEnum from "../enums/modules/returnStatusEnum";
 import statusEnum from "../enums/modules/statusEnum";
 import taxTypeEnum from "../enums/modules/taxTypeEnum";
 import store from "../store";
+import requestQuery from "./requestQuery.js";
+
+// The confirmation dialogs below are sweetalert2 (through vue3-simple-alert):
+// ~20 kB gzip of script plus its stylesheet that sat in the bundle every
+// storefront visitor downloads before anything is drawn, for dialogs only a
+// few screens ever open. Fetched the first time one is asked for; the promise
+// it returns behaves as before (resolves on confirm, rejects on cancel).
+const confirmDialog = (message, title, type, options) =>
+    Promise.all([
+        import("vue3-simple-alert"),
+        import("sweetalert2/dist/sweetalert2.min.css"),
+    ]).then(([module]) => module.default.confirm(message, title, type, options));
 
 export default {
     /**
@@ -233,25 +244,7 @@ export default {
     },
 
     requestHandler: function (requests) {
-        let i = 1;
-        let what = "?";
-        let response = "";
-
-        for (let request in requests) {
-            if (requests[request] !== "" && requests[request] !== null) {
-                if (i !== 1) {
-                    response += "&";
-                }
-                response += request + "=" + requests[request];
-            }
-            i++;
-        }
-
-        if (response) {
-            response = what + response;
-        }
-
-        return response;
+        return requestQuery(requests);
     },
 
     responsiveLoad: function () {
@@ -285,7 +278,7 @@ export default {
         }
     },
     destroyConfirmation: function () {
-        return new VueSimpleAlert.confirm(
+        return confirmDialog(
             "You will not be able to recover the deleted record!",
             "Are you sure?",
             "warning",
@@ -298,7 +291,7 @@ export default {
         );
     },
     submitConfirmation: function () {
-        return new VueSimpleAlert.confirm(
+        return confirmDialog(
             "The action cannot be reversed!",
             "Are you sure?",
             "warning",
@@ -369,7 +362,7 @@ export default {
     },
 
     cancelOrder: function () {
-        return new VueSimpleAlert.confirm(
+        return confirmDialog(
             "You want to cancel your order?",
             "Are you sure?",
             "warning",
@@ -383,7 +376,7 @@ export default {
     },
 
     acceptOrder: function () {
-        return new VueSimpleAlert.confirm(
+        return confirmDialog(
             "You will not be able to cancel the order!",
             "Are you sure?",
             "warning",

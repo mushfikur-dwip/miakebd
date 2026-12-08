@@ -9,6 +9,7 @@ use App\Mail\OrderMail;
 use App\Models\NotificationAlert;
 use App\Models\Order;
 use App\Models\User;
+use App\Support\OrderMessage;
 use Exception;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -18,6 +19,7 @@ class OrderMailNotificationBuilder
     public int $orderId;
     public mixed $status;
     public object $order;
+    private ?User $user = null;
 
     public function __construct($orderId, $status)
     {
@@ -29,10 +31,10 @@ class OrderMailNotificationBuilder
     public function send(): void
     {
         if (!blank($this->order)) {
-            $user = User::find($this->order->user_id);
-            if (!blank($user)) {
-                if ($user->email) {
-                    $this->message($user->name, $user->email, $this->status, $this->order->order_serial_no);
+            $this->user = User::find($this->order->user_id);
+            if (!blank($this->user)) {
+                if ($this->user->email) {
+                    $this->message($this->user->name, $this->user->email, $this->status, $this->order->order_serial_no);
                 }
             }
         }
@@ -58,6 +60,7 @@ class OrderMailNotificationBuilder
     private function mail($name, $email, $orderId, $message): void
     {
         try {
+            $message = OrderMessage::fill($message, $this->order, $this->user);
             Mail::to($email)->send(new OrderMail($name, $orderId, $message));
         } catch (Exception $e) {
             Log::info($e->getMessage());

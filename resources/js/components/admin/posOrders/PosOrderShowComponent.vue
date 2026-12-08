@@ -20,6 +20,11 @@
                                 :class="'text-xs capitalize h-5 leading-5 px-2 rounded-3xl ' + orderStatusClass(order.status)">
                                 {{ enums.orderStatusEnumArray[order.status] }}
                             </span>
+                            <!-- Sold beyond stock: this many units went past what the shop held. -->
+                            <span v-if="order.beyond_stock > 0"
+                                class="text-xs h-5 leading-5 px-2 rounded-3xl whitespace-nowrap font-medium text-red-700 bg-red-50">
+                                {{ $t('message.order_sold_beyond_stock', { n: order.beyond_stock }) }}
+                            </span>
                         </div>
                     </div>
                     <ul class="flex flex-col gap-2">
@@ -49,6 +54,15 @@
                             {{ $t('label.payment_type') }}:
                             <span class="text-heading">
                                 {{ order.pos_payment_method_name }}
+                            </span>
+                        </li>
+                        <!-- Paid by more than one method: each part with its reference. -->
+                        <li v-if="order.pos_payments && order.pos_payments.length" class="text-xs pos-split-parts">
+                            {{ $t('label.split_payment') }}:
+                            <span class="text-heading">
+                                <template v-for="(part, index) in order.pos_payments" :key="part.method">
+                                    <template v-if="index > 0"> + </template>{{ part.method_name }} {{ part.amount_currency }}<template v-if="part.note"> ({{ part.note }})</template>
+                                </template>
                             </span>
                         </li>
                         <li class="text-xs" v-if="order.sales_by_name">
@@ -86,7 +100,9 @@
                 </div>
 
                 <div class="flex flex-wrap gap-3">
-                    <div class="relative">
+                    <!-- A POS sale is paid at the till: its payment status only
+                         ever goes back to Paid (an old sale marked unpaid). -->
+                    <div class="relative" v-if="!order.is_reversed && Number(order.payment_status) === enums.paymentStatusEnum.UNPAID">
                         <select v-model="payment_status" @change="changePaymentStatus($event)"
                             class="text-sm capitalize appearance-none pl-4 pr-10 h-[38px] rounded border border-primary bg-white text-primary">
                             <option v-for="paymentStatus in enums.paymentStatusObject" :value="paymentStatus.value">
@@ -97,7 +113,7 @@
                             class="lab lab-line-chevron-down lab-font-size-16 absolute top-1/2 right-3.5 -translate-y-1/2 text-primary"></i>
                     </div>
 
-                    <div class="relative">
+                    <div class="relative" v-if="!order.is_reversed">
                         <select v-model="order_status" @change="orderStatus($event)"
                             class="text-sm capitalize appearance-none pl-4 pr-10 h-[38px] rounded border border-primary bg-white text-primary">
                             <option v-for="orderStatus in enums.orderStatusObject" :value="orderStatus.value">
@@ -108,12 +124,53 @@
                             class="lab lab-line-chevron-down lab-font-size-16 absolute top-1/2 right-3.5 -translate-y-1/2 text-primary"></i>
                     </div>
 
+                    <!-- Putting a sale right: both behind a PIN, both recorded. -->
+                    <template v-if="order.id && !order.is_reversed">
+                        <button type="button" class="pos-change-method flex items-center justify-center gap-2 px-4 h-[38px] rounded border border-primary bg-white text-sm text-primary"
+                            @click="saleAction = 'method'">
+                            🔒 {{ saleTr('change_method') }}
+                        </button>
+                        <button type="button" class="pos-reverse flex items-center justify-center gap-2 px-4 h-[38px] rounded border border-red-500 bg-white text-sm text-red-600"
+                            @click="saleAction = 'reverse'">
+                            🔒 {{ saleTr('reverse_sale') }}
+                        </button>
+                    </template>
+
                     <button type="button" v-print="printObj"
                         class="flex items-center justify-center gap-2 px-4 h-[38px] rounded shadow-db-card bg-primary">
                         <i class="lab lab-line-printer lab-font-size-16 text-white"></i>
                         <span class="text-sm capitalize text-white">{{ $t('button.print_invoice') }}</span>
                     </button>
                 </div>
+            </div>
+            <div v-if="order.is_reversed" class="pos-reversed-banner mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                <b>{{ saleTr('reversed') }}.</b> {{ saleTr('reversed_banner') }}
+                <div v-if="order.reason" class="mt-1">{{ saleTr('reason') }}: {{ order.reason }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-12" v-if="order.pos_changes && order.pos_changes.length">
+        <div class="db-card">
+            <div class="db-card-header">
+                <h3 class="db-card-title">{{ saleTr('history') }}</h3>
+            </div>
+            <div class="db-card-body">
+                <ul class="pos-changes space-y-2 text-sm">
+                    <li v-for="change in order.pos_changes" :key="change.id" class="rounded-md border border-gray-100 p-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="font-semibold" :class="change.action === 'reverse' ? 'text-red-600' : 'text-amber-700'">
+                                {{ change.action === 'reverse' ? saleTr('history_reverse') : saleTr('history_method') }}
+                                · {{ change.amount_currency }}
+                            </span>
+                            <span class="text-xs text-gray-500">{{ change.at }} · {{ saleTr('by') }}: {{ change.by }}</span>
+                        </div>
+                        <div v-if="change.action === 'method'" class="mt-1 text-gray-700">
+                            {{ methodText(change.from_method_name, change.from_note) }}
+                            → {{ methodText(change.to_method_name, change.to_note) }}
+                        </div>
+                        <div class="mt-1 text-gray-600">{{ saleTr('reason') }}: {{ change.reason }}</div>
+                    </li>
+                </ul>
             </div>
         </div>
     </div>
@@ -139,6 +196,10 @@
                                     {{ product.product_name }}
                                 </h4>
                                 <p class="text-sm overflow-hidden">{{ product.variation_names }}</p>
+                                <!-- Sold beyond stock: how many of this line went past the shelf. -->
+                                <p v-if="product.beyond_stock > 0" class="text-xs font-medium text-red-600 mb-1">
+                                    {{ $t('message.order_sold_beyond_stock', { n: product.beyond_stock }) }}
+                                </p>
                                 <div class="flex flex-wrap items-center justify-between gap-4">
                                     <div class="flex items-center gap-8">
                                         <span class="text-sm font-semibold">
@@ -218,6 +279,8 @@
     </div>
 
     <PosOrderReceiptComponent :order="order" />
+    <PosSaleActionModalComponent v-if="saleAction" :action="saleAction" :order="order"
+        @close="saleAction = null" @saved="saleChanged" />
 </template>
 <script>
 import LoadingComponent from "../components/LoadingComponent";
@@ -231,7 +294,9 @@ import TableLimitComponent from "../components/TableLimitComponent";
 import paymentStatusEnum from "../../../enums/modules/paymentStatusEnum";
 import print from "vue3-print-nb";
 import PosOrderReceiptComponent from "./PosOrderReceiptComponent";
+import PosSaleActionModalComponent from "./PosSaleActionModalComponent";
 import posPaymentMethodEnum from "../../../enums/modules/posPaymentMethodEnum";
+import { tr as saleTr } from "./posSaleText";
 
 export default {
     name: "PosOrderShowComponent",
@@ -241,7 +306,8 @@ export default {
         PaginationBox,
         PaginationTextComponent,
         LoadingComponent,
-        PosOrderReceiptComponent
+        PosOrderReceiptComponent,
+        PosSaleActionModalComponent
     },
     directives: {
         print
@@ -267,6 +333,9 @@ export default {
                 orderStatusEnumArray: {
                     [orderStatusEnum.CONFIRMED]: this.$t("label.confirmed"),
                     [orderStatusEnum.DELIVERED]: this.$t("label.delivered"),
+                    // A till sale is only ever cancelled by Reverse.
+                    [orderStatusEnum.CANCELED]: saleTr("reversed"),
+                    [orderStatusEnum.REJECTED]: saleTr("reversed"),
                 },
                 paymentStatusEnumArray: {
                     [paymentStatusEnum.PAID]: this.$t("label.paid"),
@@ -294,18 +363,13 @@ export default {
                 ],
             },
             payment_status: null,
-            order_status: null
+            order_status: null,
+            // "reverse" or "method" while that dialog is open.
+            saleAction: null
         }
     },
     mounted() {
-        this.loading.isActive = true;
-        this.$store.dispatch('posOrder/show', this.$route.params.id).then(res => {
-            this.payment_status = res.data.data.payment_status;
-            this.order_status = res.data.data.status;
-            this.loading.isActive = false;
-        }).catch((error) => {
-            this.loading.isActive = false;
-        });
+        this.load();
     },
     computed: {
         order: function () {
@@ -319,6 +383,26 @@ export default {
         }
     },
     methods: {
+        saleTr: saleTr,
+        // "Card (9876)": the method with the card digits or TrxID it was paid with.
+        methodText: function (name, note) {
+            return note ? name + " (" + note + ")" : name;
+        },
+        load: function () {
+            this.loading.isActive = true;
+            this.$store.dispatch('posOrder/show', this.$route.params.id).then(res => {
+                this.payment_status = res.data.data.payment_status;
+                this.order_status = res.data.data.status;
+                this.loading.isActive = false;
+            }).catch((error) => {
+                this.loading.isActive = false;
+            });
+        },
+        // Reversed or moved: the page shows the sale as it now stands.
+        saleChanged: function () {
+            this.saleAction = null;
+            this.load();
+        },
         statusClass: function (status) {
             return appService.statusClass(status);
         },

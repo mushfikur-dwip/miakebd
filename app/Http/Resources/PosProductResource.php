@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Enums\Ask;
 use App\Libraries\AppLibrary;
+use App\Support\StockPolicy;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
@@ -38,6 +39,11 @@ class PosProductResource extends JsonResource
             // Quantity at the branch the till passed, or the total across
             // branches when it passed none.
             'stock'             => (int) $this->stock_items_sum_quantity,
+            // Sold beyond stock (2026-10-31): while the "stock cannot be zero"
+            // switch is on, the till stops a counted product at this count
+            // (stock_limited) and refuses it outright at 0 (stock_out).
+            'stock_limited'     => $limited = app(StockPolicy::class)->cannotBeZero() && (int) $this->can_purchasable !== Ask::NO,
+            'stock_out'         => $limited && (int) $this->stock_items_sum_quantity <= 0,
             'flash_sale'        => $this->add_to_flash_sale == Ask::YES,
             'is_offer'          => AppLibrary::isBetweenDate($this->offer_start_date, $this->offer_end_date),
             'currency_price'    => AppLibrary::currencyAmountFormat($price),

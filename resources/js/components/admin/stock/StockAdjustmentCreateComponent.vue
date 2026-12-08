@@ -5,7 +5,7 @@
             <div class="db-card-header border-none">
                 <h3 class="db-card-title">{{ $t('label.stock_adjustment') }}</h3>
                 <router-link :to="{ name: 'admin.stock.adjustment.list' }" class="db-btn py-2 text-white bg-gray-600">
-                    <i class="lab lab-line-arrow-left"></i>
+                    <i class="lab lab-line-long-arrow-left"></i>
                     <span>{{ $t('button.cancel') }}</span>
                 </router-link>
             </div>
@@ -19,7 +19,7 @@
                             :searchable="false" placeholder="--" search-placeholder="--"
                             @update:modelValue="onTypeChange" />
                         <small class="db-field-alert" v-if="errors.type">{{ errors.type[0] }}</small>
-                        <small class="d-block mt-1 text-xs text-gray-500" v-if="isRecalculate">
+                        <small class="block mt-1 text-xs text-gray-500" v-if="isRecalculate">
                             {{ $t('message.recalculate_hint') }}
                         </small>
                     </div>
@@ -208,8 +208,7 @@ export default {
             return [
                 { id: stockAdjustmentTypeEnum.TRANSFER, name: this.$t('label.transfer_stock') },
                 { id: stockAdjustmentTypeEnum.ADD, name: this.$t('label.add_stock') },
-                { id: stockAdjustmentTypeEnum.REMOVE, name: this.$t('label.remove_stock') },
-                { id: stockAdjustmentTypeEnum.RECALCULATE, name: this.$t('label.recalculate_stock') },
+                // Stock goes down only through sales: no Remove or Recalculate.
             ];
         },
         isRecalculate: function () {
@@ -385,11 +384,14 @@ export default {
                 this.$router.push({ name: 'admin.stock.adjustment.list' });
             }).catch((err) => {
                 this.loading.isActive = false;
-                this.errors = err.response.data.errors ?? {};
+                // A lost connection has no response at all; reading .data off
+                // it threw inside this handler and nothing was said.
+                const data = err?.response?.data || {};
+                this.errors = data.errors ?? {};
                 if (this.errors.global) {
                     alertService.error(this.errors.global[0]);
-                } else if (err.response.data.message) {
-                    alertService.error(err.response.data.message);
+                } else if (!data.errors) {
+                    alertService.error(data.message || this.$t('message.something_wrong'));
                 }
             });
         },

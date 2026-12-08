@@ -167,7 +167,11 @@
                             <td class="db-table-body-td">{{ report.customer_name }}</td>
                             <td class="db-table-body-td">{{ report.total_amount_price }}</td>
                             <td class="db-table-body-td">{{ report.discount_amount_price }}</td>
-                            <td class="db-table-body-td">{{ report.pos_payment_method_name }}</td>
+                            <td class="db-table-body-td">{{ report.pos_payment_method_name }}
+                                <!-- A split sale: how it was paid, part by part. -->
+                                <small v-if="report.pos_payment_method === splitMethod && report.pos_payment_note"
+                                    class="block text-[11px] leading-4 text-gray-500">{{ report.pos_payment_note }}</small>
+                            </td>
                             <td class="db-table-body-td"><span :class="statusClass(report.status)">{{ report.status_name }}</span></td>
                         </tr>
                     </tbody>
@@ -258,6 +262,7 @@ export default {
                     to_date: month.to_date,
                 }
             },
+            splitMethod: posPaymentMethodEnum.SPLIT,
             modelValue: monthService.dates(month),
             orderStatusOptions: [
                 { id: orderStatusEnum.PENDING, name: this.$t('label.pending') },

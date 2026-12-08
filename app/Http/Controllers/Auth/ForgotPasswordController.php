@@ -26,6 +26,9 @@ use App\Http\Requests\VerifyEmailRequest;
 use App\Http\Requests\VerifyPhoneRequest;
 use Illuminate\Support\Facades\Validator;
 use App\Http\Resources\PermissionResource;
+use App\Support\LoginLock;
+use App\Support\OtpProof;
+use App\Support\OtpSendLimitException;
 
 class ForgotPasswordController extends Controller
 {
@@ -82,6 +85,10 @@ class ForgotPasswordController extends Controller
                 } else {
                     return response(['status' => true, 'message' => trans("all.message.user_verify_success")]);
                 }
+            } catch (OtpSendLimitException $exception) {
+                // `errors.validation` is what the forgot-password screen shows;
+                // the generic answer below would hide why no code arrived.
+                return new JsonResponse(['errors' => ['validation' => $exception->getMessage()]], 429);
             } catch (Exception $exception) {
                 return response(['status' => false, 'message' => [trans('all.message.token_created_fail')]], 422);
             }
@@ -135,20 +142,38 @@ class ForgotPasswordController extends Controller
         }
     }
 
+    // The "resend code" buttons on the reset screen. forgotPassword() above
+    // only sends to a registered account, but these sent an SMS or email to
+    // any number or address at all - a free messaging gateway on the shop's
+    // SMS bill. The reset screen is only reached for an existing account, so
+    // a real customer never sees the refusal.
     public function otpPhone(
         SignupPhoneRequest $request
     ): \Illuminate\Http\Response | \Illuminate\Contracts\Foundation\Application | \Illuminate\Contracts\Routing\ResponseFactory {
+        $registered = User::notGuest()->where([
+            'phone'        => $request->post('phone'),
+            'country_code' => $request->post('country_code'),
+        ])->exists();
+
+        if (!$registered) {
+            return response(['status' => false, 'message' => trans('all.message.phone_does_not_exist')], 422);
+        }
+
         try {
             $this->otpManagerService->otpPhone($request);
             return response(['status' => true, 'message' => trans("all.message.check_your_phone_for_code")]);
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => $exception->getMessage()], $exception instanceof OtpSendLimitException ? 429 : 422);
         }
     }
 
     public function otpEmail(
         SignupEmailRequest $request
     ): \Illuminate\Http\Response | \Illuminate\Contracts\Foundation\Application | \Illuminate\Contracts\Routing\ResponseFactory {
+        if (!User::notGuest()->where('email', $request->post('email'))->exists()) {
+            return response(['status' => false, 'message' => trans('all.message.email_does_not_exist')], 422);
+        }
+
         try {
             $this->otpManagerService->resetOtpEmail($request);
             return response(['status' => true, 'message' => trans("all.message.check_your_email_for_code")]);
@@ -161,10 +186,13 @@ class ForgotPasswordController extends Controller
         VerifyPhoneRequest $request
     ): JsonResponse {
         try {
-            $this->otpManagerService->verifyPhone($request);
+            $proof = $this->otpManagerService->verifyPhone($request);
             return new JsonResponse([
                 'status'  => true,
-                'message' => trans('all.message.otp_verify_success')
+                'message' => trans('all.message.otp_verify_success'),
+                // Carried by this browser to reset-password, which refuses
+                // without it (OtpProof).
+                'proof'   => is_string($proof) ? $proof : null,
             ], 200);
         } catch (Exception $exception) {
             return new JsonResponse(['status'  => false, 'message' => $exception->getMessage()], 422);
@@ -175,10 +203,11 @@ class ForgotPasswordController extends Controller
         VerifyEmailRequest $request
     ): JsonResponse {
         try {
-            $this->otpManagerService->verifyEmail($request);
+            $proof = $this->otpManagerService->verifyEmail($request);
             return new JsonResponse([
                 'status'  => true,
-                'message' => trans('all.message.otp_verify_success')
+                'message' => trans('all.message.otp_verify_success'),
+                'proof'   => is_string($proof) ? $proof : null,
             ], 200);
         } catch (Exception $exception) {
             return new JsonResponse(['status'  => false, 'message' => $exception->getMessage()], 422);
@@ -227,7 +256,10 @@ class ForgotPasswordController extends Controller
 
         $verified = (clone $consumeQuery)->where('is_verified', Ask::YES)->first();
 
-        if (blank($verified)) {
+        // And the proof the verify step handed THIS browser: a verified row
+        // alone let any session that knew the number set a new password
+        // before the owner did.
+        if (blank($verified) || !OtpProof::matches($verified->proof ?? null, $request->post('proof'))) {
             return new JsonResponse(['errors' => ['message' => [$notVerified]]], 422);
         }
 
@@ -252,21 +284,29 @@ class ForgotPasswordController extends Controller
             ])->first();
 
         if ($user) {
+            // Consumed FIRST, by hash: of two requests racing with the same
+            // proof, only the one whose delete finds the row resets anything.
+            if ((clone $consumeQuery)->where(OtpProof::FIELD, OtpProof::hash((string) $request->post('proof')))->delete() === 0) {
+                return new JsonResponse(['errors' => ['message' => [$notVerified]]], 422);
+            }
+
             $user->update([
                 'password' => Hash::make($request->post('password'))
             ]);
-
-            (clone $consumeQuery)->delete();
 
             // Any session or API token issued before the reset belongs to
             // whoever held the old password. Revoke them all, then mint one.
             $user->tokens()->delete();
 
+            // The owner proved the number or address: a lock run up by
+            // someone guessing the old password no longer applies to them.
+            LoginLock::clearUser($request, $user);
+
             Auth::guard('web')->loginUsingId($user->id);
-            $this->token = $user->createToken('auth_token')->plainTextToken;
+            $this->token = $user->createToken(\App\Support\TokenIdle::nameFor($user))->plainTextToken;
             $permission        = PermissionResource::collection($this->permissionService->permission($user->roles[0]));
             $defaultPermission = AppLibrary::defaultPermission($permission);
-            return new JsonResponse([
+            $response = new JsonResponse([
                 'status'            => true,
                 'message'           => trans("all.message.reset_successfully"),
                 'token'             => $this->token,
@@ -275,6 +315,12 @@ class ForgotPasswordController extends Controller
                 'permission'        => $permission,
                 'defaultPermission' => $defaultPermission,
             ], 201);
+
+            // Reset by code from this browser: trusted like a password login.
+            LoginLock::trustDevice($request, $response, $user);
+
+            // The shop's own JavaScript gets the token as an HttpOnly cookie.
+            return \App\Support\AuthCookie::issue($response, $request, $this->token);
         } else {
             return new JsonResponse([
                 'errors' => ['message' => [trans('all.message.user_does_not_exist')]]

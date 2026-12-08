@@ -31,3 +31,6 @@ docker-compose.yml
 
 # Generated hourly on the server by `php artisan feeds:products`.
 /public/feeds/
+
+# graphify output (knowledge graph, rebuilt on demand)
+graphify-out/

@@ -14,6 +14,8 @@ use App\Enums\OrderType;
 use App\Models\StockTax;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
+use App\Enums\PosPaymentMethod;
+use App\Support\PosTenders;
 use App\Events\SendOrderSms;
 use Illuminate\Http\Request;
 use App\Events\SendOrderMail;
@@ -30,6 +32,7 @@ use App\Http\Requests\PosOrderRequest;
 use App\Libraries\QueryExceptionLibrary;
 use App\Http\Requests\OrderStatusRequest;
 use App\Http\Requests\PaymentStatusRequest;
+use App\Support\BranchAccess;
 
 class OrderService
 {
@@ -64,7 +67,7 @@ class OrderService
             $orderColumn = $request->get('order_column') ?? 'id';
             $orderType   = $request->get('order_by') ?? 'desc';
 
-            return Order::with('transaction', 'orderProducts', 'user', 'outlet')->where(function ($query) use ($requests) {
+            $orders = Order::with('transaction', 'orderProducts', 'user', 'outlet')->where(function ($query) use ($requests) {
                 if (isset($requests['from_date']) && isset($requests['to_date'])) {
                     $first_date = Date('Y-m-d', strtotime($requests['from_date']));
                     $last_date  = Date('Y-m-d', strtotime($requests['to_date']));
@@ -96,7 +99,12 @@ class OrderService
                         }
                     }
                 }
-            })->orderBy($orderColumn, $orderType)->$method(
+            });
+
+            // Staff assigned to particular branches see those branches' till
+            // sales and the orders of no branch (website orders); never
+            // another branch's. See BranchAccess.
+            return BranchAccess::current()->scopeOrNull($orders)->orderBy($orderColumn, $orderType)->$method(
                 $methodValue
             );
         } catch (Exception $exception) {
@@ -190,17 +198,41 @@ class OrderService
     {
         try {
             DB::transaction(function () use ($request) {
+                $validated = $request->validated();
+                $tenders   = [];
+                if ((int) $validated['pos_payment_method'] === PosPaymentMethod::SPLIT) {
+                    // Paid by several methods: the parts become rows of their
+                    // own (below); the order keeps a readable summary and, for
+                    // the cash part only, the notes handed over.
+                    $tenders                          = PosTenders::normalize($validated['pos_payments']);
+                    $validated['pos_payment_note']    = PosTenders::summary($tenders);
+                    $validated['pos_received_amount'] = PosTenders::cashPortion($tenders) > 0 ? $validated['pos_received_amount'] : null;
+                }
+                unset($validated['pos_payments']);
+
                 $this->order = Order::create(
-                    $request->validated() + [
+                    $validated + [
                         'user_id'        => $request->customer_id,
                         'status'         => OrderStatus::CONFIRMED,
                         'payment_status' => PaymentStatus::PAID,
-                        'order_datetime' => date('Y-m-d H:i:s'),
+                        // The app's clock, as created_at uses: the same moment,
+                        // and one a test can set.
+                        'order_datetime' => now()->format('Y-m-d H:i:s'),
                         'active'         => Ask::YES,
                     ]
                 );
 
+                if ($tenders) {
+                    $this->order->posPayments()->createMany($tenders);
+                    // The observer posted nothing at `created` - the parts were
+                    // not written yet - so the ledger is brought in line here,
+                    // under the observer's own rule: a ledger failure is
+                    // logged, never allowed to stop a sale.
+                    $this->followLedger($this->order);
+                }
+
                 $products = json_decode($request->products);
+                $changes  = [];
                 if (!blank($products)) {
                     foreach ($products as $product) {
                         $stockId = Stock::create([
@@ -223,6 +255,17 @@ class OrderService
                             'total'           => $product->total,
                             'status'          => Status::ACTIVE,
                         ]);
+                        // What the sale takes, for StockGuard below; the row id
+                        // lets it mark this line if it was sold beyond stock.
+                        $changes[] = [
+                            'product_id' => (int) $product->product_id,
+                            'item_type'  => $product->variation_id > 0 ? ProductVariation::class : Product::class,
+                            'item_id'    => (int) ($product->variation_id > 0 ? $product->variation_id : $product->product_id),
+                            'outlet_id'  => $this->order->outlet_id ? (int) $this->order->outlet_id : null,
+                            'quantity'   => -$product->quantity,
+                            'stock_id'   => (int) $stockId->id,
+                            'model_type' => Order::class,
+                        ];
                         if ($product->taxes) {
                             $j               = 0;
                             $productTaxArray = [];
@@ -245,6 +288,10 @@ class OrderService
                     }
                 }
 
+                // The branch must hold what it hands over; one down to its
+                // last unit is announced once the sale is saved.
+                app(StockGuard::class)->settle($changes);
+
                 $this->order->order_serial_no = date('dmy') . $this->order->id;
                 $this->order->save();
             });
@@ -260,6 +307,16 @@ class OrderService
             DB::rollBack();
             Log::info($exception->getMessage());
             throw new Exception(QueryExceptionLibrary::message($exception), 422);
+        }
+    }
+
+    /** The same policy as OrderObserver::syncCashDrawer: the cash page must not be able to stop a sale. */
+    private function followLedger(Order $order): void
+    {
+        try {
+            app(CashLedgerService::class)->syncOrder($order);
+        } catch (\Throwable $e) {
+            Log::error('Cash ledger could not follow order ' . $order->id . ': ' . $e->getMessage());
         }
     }
 
@@ -307,6 +364,9 @@ class OrderService
     public function changeStatus(Order $order, OrderStatusRequest $request, $auth = false): Order|array
     {
         try {
+            if ($order->isTillOrder()) {
+                $this->assertTillStatus($order, (int) $request->status);
+            }
             if ($auth) {
                 if ($order->user_id == Auth::user()->id) {
                     if ($request->reason) {
@@ -365,6 +425,12 @@ class OrderService
     public function changePaymentStatus(Order $order, PaymentStatusRequest $request, $auth = false): Order|array
     {
         try {
+            // A till sale is paid at the counter. Marking it unpaid took its
+            // money off the books with no PIN and no trace; Reverse and Change
+            // payment method are the ways to put one right.
+            if ($order->isTillOrder() && (int) $request->payment_status !== PaymentStatus::PAID) {
+                throw new Exception(trans('all.message.pos_sale_paid_at_till'), 422);
+            }
             if ($auth) {
                 if ($order->user_id == Auth::user()->id) {
                     $order->payment_status = $request->payment_status;
@@ -389,6 +455,13 @@ class OrderService
      */
     public function destroy(Order $order): void
     {
+        // A deleted till sale left no record of what was sold. Refused before
+        // the transaction below, whose catch would otherwise roll back more
+        // than this request started.
+        if ($order->isTillOrder()) {
+            throw new Exception(trans('all.message.pos_sale_never_deleted'), 422);
+        }
+
         try {
             DB::transaction(function () use ($order) {
                 if ($order?->orderProducts) {
@@ -404,6 +477,23 @@ class OrderService
             Log::info($exception->getMessage());
             DB::rollBack();
             throw new Exception(QueryExceptionLibrary::message($exception), 422);
+        }
+    }
+
+    /**
+     * A till sale's status moves only between Confirmed and Delivered while it
+     * stands. Cancelling one is Reverse, behind the branch PIN; a reversed one
+     * is final, on this screen and on the online-order one alike.
+     *
+     * @throws Exception
+     */
+    private function assertTillStatus(Order $order, int $status): void
+    {
+        if (in_array((int) $order->status, [OrderStatus::CANCELED, OrderStatus::REJECTED], true)) {
+            throw new Exception(trans('all.message.pos_sale_already_reversed'), 422);
+        }
+        if (!in_array($status, [OrderStatus::CONFIRMED, OrderStatus::DELIVERED], true)) {
+            throw new Exception(trans('all.message.pos_sale_use_reverse'), 422);
         }
     }
 
@@ -449,10 +539,14 @@ class OrderService
             })->orderBy($orderColumn, $orderType)->get();
             $salesReportArray = [];
 
+            // The list shows every order; the money is only what was earned -
+            // paid orders that were not cancelled or rejected.
+            $sales = $orders->filter(fn(Order $order) => $order->countsAsSale());
+
             $salesReportArray['total_orders'] = $orders->count();
-            $salesReportArray['total_earnings'] = AppLibrary::currencyAmountFormat($orders->sum('total'));
-            $salesReportArray['total_discounts'] = AppLibrary::currencyAmountFormat($orders->sum('discount'));
-            $salesReportArray['total_shipping_charges'] = AppLibrary::currencyAmountFormat($orders->sum('shipping_charge'));
+            $salesReportArray['total_earnings'] = AppLibrary::currencyAmountFormat($sales->sum('total'));
+            $salesReportArray['total_discounts'] = AppLibrary::currencyAmountFormat($sales->sum('discount'));
+            $salesReportArray['total_shipping_charges'] = AppLibrary::currencyAmountFormat($sales->sum('shipping_charge'));
 
             return $salesReportArray;
         } catch (Exception $exception) {

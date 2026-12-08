@@ -8,7 +8,6 @@ use App\Models\BlogPost;
 use App\Models\BlogTag;
 use App\Models\Page;
 use App\Models\Product;
-use App\Models\ProductCategory;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 use XMLWriter;
@@ -76,28 +75,13 @@ class GenerateSitemap extends Command
             });
 
         // Clean category URLs. /product?category={slug} 301s here, so only the
-        // canonical path is ever advertised.
-        //
-        // No whereNull('deleted_at') here: product_categories has no such
-        // column and the query would fail with SQLSTATE[42S22].
-        ProductCategory::query()
-            ->select(['id', 'slug', 'updated_at'])
-            ->where('status', Status::ACTIVE)
-            ->whereNotNull('slug')
-            ->where('slug', '<>', '')
-            ->orderBy('id')
-            ->chunkById(200, function ($categories) use ($writer, $baseUrl, &$count): void {
-                foreach ($categories as $category) {
-                    $this->writeUrl(
-                        $writer,
-                        "{$baseUrl}/product-category/".rawurlencode($category->slug),
-                        $category->updated_at,
-                        'weekly',
-                        '0.8'
-                    );
-                    $count++;
-                }
-            });
+        // canonical path is ever advertised. Only categories with something on
+        // the website: an empty one is served noindex, and "all-product" is a
+        // 301 to /product - listing either contradicted the page itself.
+        foreach (\App\Support\CategoryMetaResolver::all() as $category) {
+            $this->writeUrl($writer, $category['url'], $category['updated_at'] ?? now(), 'weekly', '0.8');
+            $count++;
+        }
 
         // Brand pages ("CeraVe price in Bangladesh"). Only brands with products
         // on the website - an empty brand page is served as noindex, so
@@ -107,9 +91,20 @@ class GenerateSitemap extends Command
             $count++;
         }
 
+        // Product-type and concern pages: only the published ones (enough
+        // products, not a category's topic). See CollectionMetaResolver.
+        foreach ([\App\Support\CollectionMetaResolver::ORIGIN, \App\Support\CollectionMetaResolver::TYPE, \App\Support\CollectionMetaResolver::CONCERN] as $kind) {
+            foreach (\App\Support\CollectionMetaResolver::all($kind) as $page) {
+                $this->writeUrl($writer, $page['url'], now(), 'weekly', '0.8');
+                $count++;
+            }
+        }
+
+        // The Rangpur store page: always there (App\Support\StoresPage).
+        $this->writeUrl($writer, "{$baseUrl}/stores", now(), 'weekly', '0.8');
         $this->writeUrl($writer, "{$baseUrl}/offers", now(), 'daily', '0.7');
         $this->writeUrl($writer, "{$baseUrl}/most-popular", now(), 'daily', '0.7');
-        $count += 2;
+        $count += 3;
 
         Page::query()
             ->select(['id', 'slug', 'updated_at', 'status'])

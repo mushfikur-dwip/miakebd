@@ -86,6 +86,15 @@ class FacebookVideoLink
                     return self::canonical($id);
                 }
 
+                // Only Facebook is ever fetched. The address starts as
+                // whatever an admin pasted and then follows redirects, so
+                // without this the server could be pointed at its own
+                // network - another host on the box, a metadata service -
+                // from the blog editor.
+                if (!self::isFacebookUrl($url)) {
+                    return null;
+                }
+
                 $response = Http::withHeaders(['User-Agent' => self::CRAWLER_AGENT, 'Accept-Language' => 'en'])
                     ->withoutRedirecting()
                     ->timeout(8)
@@ -111,6 +120,22 @@ class FacebookVideoLink
         }
 
         return null;
+    }
+
+    /** An https address on facebook.com, fb.com or fb.watch (or a subdomain of one). */
+    public static function isFacebookUrl(string $url): bool
+    {
+        $parts = parse_url(trim($url));
+        if (!is_array($parts) || strtolower((string) ($parts['scheme'] ?? '')) !== 'https') {
+            return false;
+        }
+
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        if ($host === '' || isset($parts['user']) || isset($parts['pass']) || isset($parts['port'])) {
+            return false;
+        }
+
+        return (bool) preg_match('/^(?:[a-z0-9-]+\.)*(?:facebook\.com|fb\.com|fb\.watch)$/', $host);
     }
 
     /**

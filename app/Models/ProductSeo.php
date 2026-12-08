@@ -16,12 +16,14 @@ class ProductSeo extends Model implements HasMedia
 
     protected $table = 'product_seos';
 
-    protected $fillable = ['product_id', 'title', 'description', 'meta_keyword'];
+    protected $fillable = ['product_id', 'title', 'description', 'meta_keyword', 'generated_at'];
 
     protected $casts = [
         'id' => 'integer',
         'product_id' => 'integer',
         'title' => 'string',
+        // Set by seo:generate; null once a person writes the row.
+        'generated_at' => 'datetime',
         'description' => 'string',
         'meta_keyword' => 'string',
     ];

@@ -1,9 +1,8 @@
 <template>
     <LoadingComponent :props="loading" />
-    <div class="w-full max-w-3xl mx-auto rounded-2xl flex overflow-hidden gap-y-6 bg-white shadow-card mb-24 sm:mb-0">
-        <img :src="APP_URL + '/images/required/auth.jpg'" alt="banners"
-            class="w-full hidden sm:block sm:max-w-xs md:max-w-sm flex-shrink-0" />
-        <form class="w-full p-6" @submit.prevent="save">
+    <div class="auth-card w-full max-w-3xl mx-auto rounded-2xl flex overflow-hidden gap-y-6 bg-white shadow-card mb-24 sm:mb-0">
+        <AuthArtComponent variant="signup" />
+        <form class="auth-form w-full p-6" @submit.prevent="save">
             <div class="text-center mb-8 relative">
                 <h3 class="capitalize text-2xl mb-2 font-bold text-primary"
                     v-if="props.form.country_code && props.form.phone">{{ $t('label.verify_number') }}</h3>
@@ -19,7 +18,7 @@
                     </span>
                 </label>
                 <input type="text" v-model="props.form.token"
-                    class="w-full h-12 px-4 rounded-lg text-base border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500" />
+                    class="w-full h-12 px-4 rounded-lg text-base border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500" />
                 <small class="db-field-alert" v-if="errors">{{ errors }}</small>
                 <small class="block mt-3 text-center text-sm font-medium">{{ $t('label.not_receive_code') }}
                     <button v-if="props.form.phone" @click.prevent="resendCodeToPhone" type="button"
@@ -42,6 +41,7 @@
 </template>
 
 <script>
+import AuthArtComponent from "./AuthArtComponent.vue";
 
 import LoadingComponent from "../components/LoadingComponent";
 import alertService from "../../../services/alertService";
@@ -50,7 +50,7 @@ import forEach from "lodash/forEach";
 
 export default {
     name: "SignupVerifyComponent",
-    components: { LoadingComponent },
+    components: { AuthArtComponent, LoadingComponent },
     data() {
         return {
             loading: {
@@ -152,7 +152,9 @@ export default {
         },
         signup: function () {
             try {
-                const form = this.$store.getters['frontendSignup/formData'];
+                // With the proof verify-phone/verify-email handed this browser:
+                // register and login-verify refuse without it.
+                const form = { ...this.$store.getters['frontendSignup/formData'], proof: this.$store.getters['otpProof'] };
                 this.$store.dispatch("frontendSignup/signup", form).then(async (res) => {
                     await this.$store.dispatch("signupLoginVerify", form).then((res) => {
                         this.loading.isActive = false;

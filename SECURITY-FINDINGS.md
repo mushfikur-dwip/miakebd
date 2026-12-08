@@ -282,3 +282,38 @@ These are the remaining gaps, and all four live in the production `.env`.
   the one most likely to break checkout if rushed. Build it from real traffic:
   run it in report-only mode with a report endpoint first, see what legitimately
   loads, then enforce.
+
+---
+
+# Security pass — 22 Oct 2026 (SECURITY-MFA)
+
+Checked the full checklist again (SQL injection, XSS, CSRF, uploads, object-level
+authorisation, rate limits, token secrets, server-side keys, password hashing, MFA,
+CORS, token storage, server-side permissions, row scoping, webhook verification,
+SSRF, source maps, default credentials, log hygiene, dependencies). Most were
+already in place from the earlier passes; what was added:
+
+- **Token out of localStorage.** The shop's JavaScript now receives its Sanctum
+  token as an HttpOnly, SameSite=Lax cookie (`App\Support\AuthCookie`), promoted
+  to a bearer only when the request also carries `x-api-key`
+  (`AuthTokenFromCookie`) - the custom header is the CSRF guard. Mobile/API
+  clients still get the JSON token. Existing sessions migrate once via
+  `POST /api/auth/cookie`.
+- **Staff MFA.** Admin/manager/POS sign-ins from a browser that has not completed
+  a sign-in before need a 6-digit code (SMS, else email) - `App\Support\StaffLoginOtp`.
+  Trusted devices (LoginLock cookie) skip it. Switch in Settings > Site or
+  `php artisan security:mfa on|off`.
+- **Idle token expiry** (`App\Support\TokenIdle`): staff 14 days, customers 90.
+- **Stored XSS defence:** rich text is sanitised on save (`HtmlSanitizer`), and a
+  CSP baseline (`object-src 'none'; base-uri 'self'; frame-ancestors 'self'`).
+- **SSRF:** the Facebook video resolver only ever fetches facebook.com/fb.watch;
+  report PDFs read the logo from disk instead of fetching it with TLS checks off.
+- **Logs:** secret-looking context keys are redacted (`App\Logging\RedactSecrets`).
+- **Default credentials:** `php artisan security:audit` lists staff on default
+  passwords, branches on default PINs, debug mode, cookie flags, CORS, source
+  maps; the login response flags a weak password and the admin sees a warning.
+- Upload rules tightened (theme logos had no size limit; profile and push images
+  lacked the `image` rule); another customer's order/return/review is a 404.
+- Dependencies: Composer clean; npm leaves quill 1.x (admin editor, now behind the
+  sanitiser) and unhead's unused `useHeadSafe` path, both needing breaking
+  upgrades - tracked as separate work.

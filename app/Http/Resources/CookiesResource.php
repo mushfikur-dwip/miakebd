@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 
+use App\Support\CookiePopup;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 class CookiesResource extends JsonResource
@@ -25,6 +26,7 @@ class CookiesResource extends JsonResource
     public function toArray($request): array
     {
         return [
+            "cookies_popup_status"    => CookiePopup::status($this->info),
             "cookies_details_page_id" => $this->info['cookies_details_page_id'],
             "cookies_summary" => $this->info['cookies_summary'],
         ];

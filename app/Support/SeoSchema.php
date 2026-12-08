@@ -2,8 +2,6 @@
 
 namespace App\Support;
 
-use App\Enums\Activity;
-use App\Enums\Ask;
 use App\Libraries\AppLibrary;
 use App\Models\Product;
 
@@ -176,7 +174,30 @@ class SeoSchema
         }
 
         if ($brand = self::brandName($product)) {
-            $schema['brand'] = ['@type' => 'Brand', 'name' => $brand];
+            // The same @id the brand page declares, so the product graph and
+            // the brand page graph describe one brand entity.
+            $schema['brand'] = array_filter([
+                '@type' => 'Brand',
+                '@id'   => filled($product->brand?->slug) ? BrandMetaResolver::url((string) $product->brand->slug) . '#brand' : null,
+                'name'  => $brand,
+            ]);
+        }
+
+        // Size, origin and type as the name states them, and the country of
+        // origin as its own property. See ProductNameFacts.
+        $facts      = ProductSeoContent::nameFacts($product);
+        $type       = ProductSeoContent::type($product, $facts);
+        $properties = [];
+        foreach (['Size' => $facts['size'], 'Origin' => $facts['origin'], 'Type' => $type['name'] ?? null] as $property => $value) {
+            if ($value !== null && $value !== '') {
+                $properties[] = ['@type' => 'PropertyValue', 'name' => $property, 'value' => $value];
+            }
+        }
+        if ($properties !== []) {
+            $schema['additionalProperty'] = $properties;
+        }
+        if (!empty($facts['origin'])) {
+            $schema['countryOfOrigin'] = ['@type' => 'Country', 'name' => $facts['origin']];
         }
 
         if ((int) $product->rating_star_count > 0 && (float) $product->rating_star > 0) {
@@ -264,18 +285,7 @@ class SeoSchema
      */
     private static function shippingDetails(): array
     {
-        $rate = 130.0;
-
-        try {
-            $configured = \Settings::group('shipping_setup')->get('shipping_setup_flat_rate_wise_cost');
-
-            if (is_numeric($configured)) {
-                $rate = (float) $configured;
-            }
-        } catch (\Throwable $e) {
-            // Settings unavailable (console context, fresh install) — the
-            // default above still produces valid markup.
-        }
+        $rate = self::shippingRate();
 
         return [
             '@type' => 'OfferShippingDetails',
@@ -304,6 +314,30 @@ class SeoSchema
                 ],
             ],
         ];
+    }
+
+    /**
+     * The nationwide flat delivery charge, as configured in the admin panel.
+     *
+     * Public because the product questions and the agent feed quote the same
+     * figure the shipping markup declares.
+     */
+    public static function shippingRate(): float
+    {
+        $rate = 130.0;
+
+        try {
+            $configured = \Settings::group('shipping_setup')->get('shipping_setup_flat_rate_wise_cost');
+
+            if (is_numeric($configured)) {
+                $rate = (float) $configured;
+            }
+        } catch (\Throwable $e) {
+            // Settings unavailable (console context, fresh install) — the
+            // default above still produces valid markup.
+        }
+
+        return $rate;
     }
 
     /**
@@ -412,12 +446,20 @@ class SeoSchema
      */
     public static function productPage(Product $product): array
     {
+        $graph = [
+            self::product($product),
+            self::breadcrumb($product),
+        ];
+
+        // The same questions the page shows, word for word (ProductSeoContent).
+        $url = rtrim((string) config('app.url'), '/') . '/product/' . rawurlencode($product->slug);
+        if ($faq = CollectionSeo::faqNode($url, ProductSeoContent::build($product)['faqs'])) {
+            $graph[] = $faq;
+        }
+
         return [
             '@context' => 'https://schema.org',
-            '@graph' => [
-                self::product($product),
-                self::breadcrumb($product),
-            ],
+            '@graph' => $graph,
         ];
     }
 
@@ -472,9 +514,9 @@ class SeoSchema
     /**
      * Stock status exactly as the customer sees it.
      *
-     * This mirrors the `stock` expression in SimpleProductDetailsResource,
-     * which is what the product page renders. The previous version inverted two
-     * of the three branches, so the structured data contradicted the page:
+     * The product page renders its stock through StorefrontStock::reported(),
+     * and this asks the same function. An earlier copy of the expression
+     * inverted two of its branches, so the structured data contradicted the page:
      *
      *   can_purchasable = NO   page showed "In stock (100)", schema said OutOfStock
      *   show_stock_out = ENABLE (the column default)
@@ -482,20 +524,13 @@ class SeoSchema
      *
      * Google flags that as a mismatched-availability error and Merchant Center
      * disapproves the item, so the two must be derived from one expression.
+     * Since 2026-10-31 that expression also follows the "stock cannot be zero"
+     * switch: while it is off, the page sells a product past its stock.
      */
     public static function isInStock(Product $product): bool
     {
-        if ($product->show_stock_out != Activity::DISABLE) {
-            return false;
-        }
-
-        // A non-purchasable product is displayed with a synthetic quantity
-        // (NON_PURCHASE_QUANTITY) rather than as sold out.
-        if ($product->can_purchasable == Ask::NO) {
-            return (int) env('NON_PURCHASE_QUANTITY') > 0;
-        }
-
-        return (int) $product->stock_items_sum_quantity > 0;
+        return StorefrontStock::reported((int) $product->stock_items_sum_quantity, (int) $product->can_purchasable,
+            (int) $product->show_stock_out) > 0;
     }
 
     /**

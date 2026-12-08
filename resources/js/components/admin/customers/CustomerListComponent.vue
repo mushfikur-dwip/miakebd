@@ -75,6 +75,8 @@
                             <th class="db-table-head-th">{{ $t("label.name") }}</th>
                             <th class="db-table-head-th">{{ $t("label.email") }}</th>
                             <th class="db-table-head-th">{{ $t("label.phone") }}</th>
+                            <th class="db-table-head-th text-right">{{ $t("label.purchases") }}</th>
+                            <th class="db-table-head-th">{{ $t("label.joined") }}</th>
                             <th class="db-table-head-th">{{ $t("label.status") }}</th>
                             <th class="db-table-head-th hidden-print"
                                 v-if="permissionChecker('customers_show') || permissionChecker('customers_edit') || permissionChecker('customers_delete')">
@@ -82,17 +84,36 @@
                         </tr>
                     </thead>
                     <tbody class="db-table-body" v-if="customers.length > 0">
-                        <tr class="db-table-body-tr" v-for="customer in customers" :key="customer">
+                        <tr class="db-table-body-tr" v-for="customer in customers" :key="customer.id">
                             <td class="db-table-body-td">
                                 {{ textShortener(customer.name, 20) }}
+                                <!-- A guest row - saved at the till, or left by guest
+                                     checkout - is not an account; nobody signs in with it.
+                                     is_guest is the Ask enum (YES 5 / NO 10): compared, never just tested. -->
+                                <span class="db-table-badge ml-1 text-[10px] bg-gray-100 text-gray-600"
+                                    v-if="customer.is_guest === enums.askEnum.YES">{{ $t('label.guest') }}</span>
                             </td>
                             <td class="db-table-body-td">
-                                {{ customer.email }}
+                                {{ customer.email || '-' }}
                             </td>
                             <td class="db-table-body-td">
-                                <span dir="ltr">{{ customer.phone ? customer.country_code + '' + customer.phone :
-                                    ''}}</span>
+                                <div class="flex items-center gap-2" v-if="customer.phone">
+                                    <span dir="ltr">{{ customer.country_code }}{{ customer.phone }}</span>
+                                    <!-- Built from the digits the server resolved, as the follow-up page does. -->
+                                    <a v-if="customer.dial" :href="'tel:+' + customer.dial" class="db-table-action hidden-print">
+                                        <i class="lab lab-line-call-calling lab-font-size-14"></i>
+                                    </a>
+                                    <a v-if="customer.dial" :href="'https://wa.me/' + customer.dial" target="_blank" rel="noopener"
+                                        class="db-table-action hidden-print" title="WhatsApp">
+                                        <svg viewBox="0 0 24 24" fill="currentColor" class="customer-wa-icon" width="14" height="14" aria-hidden="true">
+                                            <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51a12.8 12.8 0 0 0-.57-.01c-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347M12.05 21.785h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413" />
+                                        </svg>
+                                    </a>
+                                </div>
+                                <span v-else class="text-gray-400">-</span>
                             </td>
+                            <td class="db-table-body-td text-right tabular-nums">{{ customer.purchases ?? '-' }}</td>
+                            <td class="db-table-body-td whitespace-nowrap">{{ customer.joined || '-' }}</td>
                             <td class="db-table-body-td">
                                 <span :class="statusClass(customer.status)">
                                     {{ enums.statusEnumArray[customer.status] }}
@@ -114,12 +135,12 @@
                     </tbody>
                     <tbody class="db-table-body" v-else>
                         <tr class="db-table-body-tr">
-                            <td class="db-table-body-td text-center" colspan="5">
+                            <td class="db-table-body-td text-center" colspan="7">
                                 <div class="p-4">
                                     <div class="max-w-[300px] mx-auto mt-2">
                                         <img class="w-full h-full" :src="ENV.API_URL+'/images/default/not-found/not_found.png'" alt="Not Found">
                                     </div>
-                                    <span class="d-block mt-3 text-lg">{{ $t('message.no_data_found') }}</span>
+                                    <span class="block mt-3 text-lg">{{ $t('message.no_data_found') }}</span>
                                 </div>
                             </td>
                         </tr>
@@ -146,6 +167,7 @@ import PaginationBox from "../components/pagination/PaginationBox";
 import PaginationSMBox from "../components/pagination/PaginationSMBox";
 import appService from "../../../services/appService";
 import statusEnum from "../../../enums/modules/statusEnum";
+import askEnum from "../../../enums/modules/askEnum";
 import TableLimitComponent from "../components/TableLimitComponent";
 import SmIconViewComponent from "../components/buttons/SmIconViewComponent";
 import SmIconSidebarModalEditComponent from "../components/buttons/SmIconSidebarModalEditComponent";
@@ -181,6 +203,7 @@ export default {
             },
             enums: {
                 statusEnum: statusEnum,
+                askEnum: askEnum,
                 statusEnumArray: {
                     [statusEnum.ACTIVE]: this.$t("label.active"),
                     [statusEnum.INACTIVE]: this.$t("label.inactive"),
@@ -272,6 +295,9 @@ export default {
                 })
                 .catch((err) => {
                     this.loading.isActive = false;
+                    // Said out loud: a silent failure left an empty table that
+                    // read as "no customers".
+                    alertService.downloadError(err);
                 });
         },
         edit: function (customer) {
@@ -357,5 +383,9 @@ export default {
     .hidden-print {
         display: none !important;
     }
+}
+
+.customer-wa-icon {
+    display: inline-block;
 }
 </style>

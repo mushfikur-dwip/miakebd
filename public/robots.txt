@@ -15,7 +15,14 @@
 # (Google-Extended, Applebot-Extended, GPTBot) are allowed too: for a retailer,
 # being in the model's memory of "authentic cosmetics in Bangladesh" is upside.
 
+# Content Signals (contentsignals.org): the same welcome, stated in the
+# form the policy defines, once per group so no crawler has to guess.
+#   search=yes    building a search index and showing results with excerpts
+#   ai-input=yes  feeding pages into AI models for answers (RAG, grounding)
+#   ai-train=yes  training or fine-tuning AI models
+#
 User-agent: *
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
 Disallow: /login
@@ -31,6 +38,7 @@ Allow: /
 # ---- Search engines ----
 
 User-agent: Googlebot
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
 Disallow: /login
@@ -42,6 +50,7 @@ Disallow: /account/
 Allow: /
 
 User-agent: Bingbot
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
 Disallow: /login
@@ -53,6 +62,7 @@ Disallow: /account/
 Allow: /
 
 User-agent: Applebot
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
 Disallow: /login
@@ -66,6 +76,7 @@ Allow: /
 # ---- AI answer engines (live citation) ----
 
 User-agent: OAI-SearchBot
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
 Disallow: /login
@@ -77,6 +88,7 @@ Disallow: /account/
 Allow: /
 
 User-agent: ChatGPT-User
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
 Disallow: /login
@@ -88,6 +100,7 @@ Disallow: /account/
 Allow: /
 
 User-agent: PerplexityBot
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
 Disallow: /login
@@ -99,6 +112,7 @@ Disallow: /account/
 Allow: /
 
 User-agent: Perplexity-User
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
 Disallow: /login
@@ -110,6 +124,7 @@ Disallow: /account/
 Allow: /
 
 User-agent: ClaudeBot
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
 Disallow: /login
@@ -121,6 +136,7 @@ Disallow: /account/
 Allow: /
 
 User-agent: Claude-User
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
 Disallow: /login
@@ -132,6 +148,7 @@ Disallow: /account/
 Allow: /
 
 User-agent: DuckAssistBot
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
 Disallow: /login
@@ -143,6 +160,7 @@ Disallow: /account/
 Allow: /
 
 User-agent: Amazonbot
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
 Disallow: /login
@@ -154,6 +172,7 @@ Disallow: /account/
 Allow: /
 
 User-agent: Meta-ExternalAgent
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
 Disallow: /login
@@ -167,6 +186,7 @@ Allow: /
 # ---- AI training crawlers (opt-in) ----
 
 User-agent: GPTBot
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
 Disallow: /login
@@ -178,6 +198,7 @@ Disallow: /account/
 Allow: /
 
 User-agent: Google-Extended
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
 Disallow: /login
@@ -189,6 +210,7 @@ Disallow: /account/
 Allow: /
 
 User-agent: Applebot-Extended
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
 Disallow: /login

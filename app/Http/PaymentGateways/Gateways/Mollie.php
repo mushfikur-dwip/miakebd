@@ -64,7 +64,7 @@ class Mollie extends PaymentAbstract
                     'token'      => $token,
                     'created_at' => now()
                 ]);
-                $payment = MollieClient::api()->payments()->get($token);
+                $payment = MollieClient::api()->payments->get($token);
                 return redirect()->away($payment->getCheckoutUrl());
             } else {
                 return redirect()->route('payment.index', [
@@ -98,7 +98,7 @@ class Mollie extends PaymentAbstract
             ]);
             $token                      = $capturePaymentNotification->first();
             if (!blank($token) && $order->id == $token->order_id) {
-                $response = MollieClient::api()->payments()->get($token->token);
+                $response = MollieClient::api()->payments->get($token->token);
                 if ($response->isPaid()) {
                     DB::transaction(function() use ($order, $request, $token, $capturePaymentNotification) {
                         $this->paymentService->payment($order, 'mollie', $token->token);

@@ -186,7 +186,7 @@ export default {
     margin-bottom: 6px;
     font-size: 13.5px;
     font-weight: 600;
-    color: #1f1f39;
+    color: rgb(var(--heading));
 }
 
 .daf-label.required::after {
@@ -196,7 +196,7 @@ export default {
 
 .daf-optional {
     font-weight: 500;
-    color: #8a8ca3;
+    color: rgb(var(--muted));
 }
 
 .daf-input {
@@ -207,9 +207,9 @@ export default {
     /* 16px, not less: iOS zooms the whole page into any smaller field. */
     font-size: 16px;
     font-weight: 500;
-    color: #1f1f39;
+    color: rgb(var(--heading));
     background: #ffffff;
-    border: 1px solid #d9dbe9;
+    border: 1px solid rgb(var(--line));
     border-radius: 10px;
     outline: none;
     transition: border-color 0.2s ease, box-shadow 0.2s ease;
@@ -219,7 +219,7 @@ export default {
 
 .daf-input::placeholder,
 .daf-bare::placeholder {
-    color: #a0a3bd;
+    color: rgb(var(--muted));
     font-weight: 400;
 }
 
@@ -246,8 +246,8 @@ export default {
     padding-right: 10px;
     font-size: 13.5px;
     font-weight: 600;
-    color: #6e7191;
-    border-right: 1px solid #eff0f6;
+    color: rgb(var(--text));
+    border-right: 1px solid rgb(var(--cream-deep));
 }
 
 .daf-bare {
@@ -272,13 +272,13 @@ export default {
 }
 
 .daf-select.empty .daf-input {
-    color: #a0a3bd;
+    color: rgb(var(--muted));
     font-weight: 400;
 }
 
 /* Options inherit the empty-state grey otherwise. */
 .daf-select option {
-    color: #1f1f39;
+    color: rgb(var(--heading));
 }
 
 .daf-select svg {
@@ -287,7 +287,7 @@ export default {
     right: 14px;
     width: 18px;
     height: 18px;
-    color: #6e7191;
+    color: rgb(var(--text));
     transform: translateY(-50%);
     pointer-events: none;
 }
@@ -313,7 +313,7 @@ export default {
 }
 
 .daf-hint {
-    color: #6e7191;
+    color: rgb(var(--text));
 }
 
 @media (prefers-reduced-motion: reduce) {

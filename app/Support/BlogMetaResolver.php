@@ -194,7 +194,7 @@ class BlogMetaResolver
             'canonical'   => self::clean($post->canonical_url) ?: self::postUrl($post->slug),
             'image'       => $cover,
             'type'        => 'article',
-            'robots'      => self::clean($post->robots) ?: 'index, follow, max-image-preview:large, max-snippet:-1',
+            'robots'      => self::clean($post->robots) ?: 'index, follow, max-image-preview:large, max-video-preview:-1, max-snippet:-1',
             'article'     => [
                 'published_time' => $post->published_at?->toIso8601String(),
                 'modified_time'  => $post->updated_at?->toIso8601String(),
@@ -204,6 +204,7 @@ class BlogMetaResolver
             // Consumed by the <noscript> block so crawlers that do not run JS
             // still get the real article text, not an empty shell.
             'body'        => $post->content,
+            'videos'      => BlogVideo::normalizeList($post->videos),
             'name'        => $post->title,
             'slug'        => $post->slug,
         ];
@@ -219,7 +220,7 @@ class BlogMetaResolver
     public static function postStructuredData(string $slug): ?array
     {
         try {
-            $post = BlogPost::with(['media', 'category'])->published()->where('slug', $slug)->first();
+            $post = BlogPost::with(['media', 'category', 'tags'])->published()->where('slug', $slug)->first();
 
             if (!$post) {
                 return null;
@@ -242,7 +243,7 @@ class BlogMetaResolver
                 'datePublished'    => $post->published_at?->toIso8601String(),
                 'dateModified'     => $post->updated_at?->toIso8601String(),
                 'author'           => [
-                    '@type' => 'Person',
+                    '@type' => filled($post->author_name) ? 'Person' : 'Organization',
                     'name'  => $post->author_name ?: 'Suglow',
                 ],
                 'publisher'        => ['@id' => $siteUrl . '/#organization'],
@@ -252,6 +253,17 @@ class BlogMetaResolver
 
             if ($post->category) {
                 $article['articleSection'] = $post->category->name;
+            }
+
+            if ($post->tags->isNotEmpty()) {
+                $article['about'] = $post->tags->map(fn ($tag) => [
+                    '@type' => 'Thing', 'name' => $tag->name,
+                ])->values()->all();
+            }
+
+            $videos = BlogVideoSchema::forPost($post);
+            if ($videos !== []) {
+                $article['video'] = array_map(fn ($video) => ['@id' => $video['@id']], $videos);
             }
 
             $trail = [
@@ -270,6 +282,7 @@ class BlogMetaResolver
                 '@graph'   => [
                     array_filter($article, fn($value) => $value !== null && $value !== ''),
                     self::breadcrumb($trail, $url),
+                    ...$videos,
                 ],
             ];
         } catch (\Throwable $e) {

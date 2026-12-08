@@ -9,7 +9,6 @@ use App\Libraries\AppLibrary;
 use App\Services\OrderService;
 use App\Exports\CustomerExport;
 use App\Services\CustomerService;
-use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Facades\Excel;
 use App\Http\Resources\OrderResource;
 use App\Http\Requests\CustomerRequest;
@@ -175,36 +174,23 @@ class CustomerController extends AdminController implements HasMiddleware
         }
     }
 
+    /**
+     * Wallet money by hand, both ways. The service locks the row, keeps the
+     * wallet at or above zero and refuses anyone but a plain customer; the
+     * answer is in the shop's language, not hard-coded English.
+     */
     public function addCredit(\Illuminate\Http\Request $request, User $customer)
     {
         $request->validate([
-            'amount' => 'required|numeric|min:0.01',
-            'note' => 'required|string|max:500',
+            'amount' => 'required|numeric|min:0.01|max:999999999',
+            'note'   => 'required|string|max:500',
         ]);
 
-        DB::beginTransaction();
         try {
-            $balanceBefore = $customer->balance;
-            $customer->balance += $request->amount;
-            $customer->save();
+            $this->customerService->creditWallet($customer, (float) $request->amount, (string) $request->note);
 
-            Transaction::create([
-                'user_id' => $customer->id,
-                'admin_id' => auth()->id(),
-                'transaction_no' => 'WC-' . time() . '-' . $customer->id,
-                'amount' => $request->amount,
-                'payment_method' => 'manual_credit',
-                'type' => 'manual_credit',
-                'sign' => '+',
-                'note' => $request->note,
-                'balance_before' => $balanceBefore,
-                'balance_after' => $customer->balance,
-            ]);
-
-            DB::commit();
-            return response(['status' => true, 'message' => 'Credit added successfully']);
+            return response(['status' => true, 'message' => trans('all.message.wallet_credit_added')]);
         } catch (Exception $exception) {
-            DB::rollBack();
             return response(['status' => false, 'message' => $exception->getMessage()], 422);
         }
     }
@@ -212,37 +198,15 @@ class CustomerController extends AdminController implements HasMiddleware
     public function deductCredit(\Illuminate\Http\Request $request, User $customer)
     {
         $request->validate([
-            'amount' => 'required|numeric|min:0.01',
-            'note' => 'required|string|max:500',
+            'amount' => 'required|numeric|min:0.01|max:999999999',
+            'note'   => 'required|string|max:500',
         ]);
 
-        if ($customer->balance < $request->amount) {
-            return response(['status' => false, 'message' => 'Insufficient balance'], 422);
-        }
-
-        DB::beginTransaction();
         try {
-            $balanceBefore = $customer->balance;
-            $customer->balance -= $request->amount;
-            $customer->save();
+            $this->customerService->debitWallet($customer, (float) $request->amount, (string) $request->note);
 
-            Transaction::create([
-                'user_id' => $customer->id,
-                'admin_id' => auth()->id(),
-                'transaction_no' => 'WD-' . time() . '-' . $customer->id,
-                'amount' => $request->amount,
-                'payment_method' => 'manual_debit',
-                'type' => 'manual_debit',
-                'sign' => '-',
-                'note' => $request->note,
-                'balance_before' => $balanceBefore,
-                'balance_after' => $customer->balance,
-            ]);
-
-            DB::commit();
-            return response(['status' => true, 'message' => 'Credit deducted successfully']);
+            return response(['status' => true, 'message' => trans('all.message.wallet_credit_deducted')]);
         } catch (Exception $exception) {
-            DB::rollBack();
             return response(['status' => false, 'message' => $exception->getMessage()], 422);
         }
     }

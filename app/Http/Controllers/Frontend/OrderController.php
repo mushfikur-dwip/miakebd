@@ -40,8 +40,19 @@ class OrderController extends Controller
         }
     }
 
+    // Route model binding resolves ANY order by id. The service already
+    // refuses a stranger's order, but answered it with an empty 200 that the
+    // page then tried to draw; 404 says what it is, and does not confirm the
+    // id exists.
+    private function assertOwned(Order $order): void
+    {
+        abort_unless((int) $order->user_id === (int) auth()->id(), 404);
+    }
+
     public function show(Order $frontendOrder): \Illuminate\Foundation\Application|\Illuminate\Http\Response|OrderDetailsResource|\Illuminate\Contracts\Foundation\Application|\Illuminate\Contracts\Routing\ResponseFactory
     {
+        $this->assertOwned($frontendOrder);
+
         try {
             return new OrderDetailsResource($this->frontendOrderService->show($frontendOrder));
         } catch (Exception $exception) {
@@ -51,6 +62,8 @@ class OrderController extends Controller
 
     public function changeStatus(Order $frontendOrder, OrderStatusRequest $request): \Illuminate\Http\Response | OrderDetailsResource | \Illuminate\Contracts\Foundation\Application | \Illuminate\Contracts\Routing\ResponseFactory
     {
+        $this->assertOwned($frontendOrder);
+
         try {
             return new OrderDetailsResource($this->frontendOrderService->changeStatus($frontendOrder, $request));
         } catch (Exception $exception) {

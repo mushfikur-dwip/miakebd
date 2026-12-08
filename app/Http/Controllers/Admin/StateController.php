@@ -62,6 +62,11 @@ class StateController extends AdminController implements HasMiddleware
         }
     }
 
+    public function show(State $state): StateResource
+    {
+        return new StateResource($state);
+    }
+
     public function update(StateRequest $request, State $state)
     {
         try {

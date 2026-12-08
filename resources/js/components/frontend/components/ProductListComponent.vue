@@ -2,18 +2,21 @@
     <!-- Cards after the first row fade up as they scroll into view. The first
          row is left alone: it is what the shopper sees on arrival, and hiding
          it for an animation would only delay the page's largest paint. -->
-    <div v-if="products.length > 0" v-for="(product, index) in products" :key="product.id"
+    <article v-for="(product, index) in products" :key="product.id"
         v-reveal="index >= 4 ? (index % 4) * 70 : false"
-        class="p-2 miron contain-layout rounded-2xl bg-white shadow-card transition-[transform,box-shadow] duration-300 sm:hover:shadow-hover sm:hover:-translate-y-1 group">
+        class="storefront-product-card p-2 miron contain-layout rounded-2xl bg-white shadow-card transition-[transform,box-shadow] duration-300 sm:hover:shadow-hover sm:hover:-translate-y-1 group">
         <div class="relative overflow-hidden rounded-xl isolate card-shine">
-            <label
-                class="capitalize text-xs font-semibold rounded-xl py-1 px-2 shadow-badge absolute top-3 left-3 z-10 bg-secondary text-white"
-                v-if="product.is_offer && product.flash_sale">{{ $t('label.flash_sale') }}</label>
-
-            <label v-if="discountPercent(product) > 0"
-                class="text-xs font-bold rounded-full py-0.5 px-2 shadow-badge absolute bottom-3 left-3 z-10 bg-shopperz-red text-white">
+            <!-- Flash sale above the discount, bottom-left. At the top it sat
+                 beside the heart, and in Bangla ("ফ্ল্যাশ বিক্রয়", about
+                 84 px as a badge) it ran under it on a 2-up phone card. -->
+            <div v-if="(product.is_offer && product.flash_sale) || discountPercent(product) > 0"
+                class="absolute bottom-3 left-3 z-10 flex flex-col items-start gap-1 max-w-[calc(100%-1.5rem)]"><span
+                v-if="product.is_offer && product.flash_sale"
+                class="capitalize text-xs font-semibold rounded-xl py-1 px-2 shadow-badge bg-secondary text-white whitespace-nowrap">{{ $t('label.flash_sale') }}</span><span
+                v-if="discountPercent(product) > 0"
+                class="text-xs font-bold rounded-full py-1 px-2 shadow-badge bg-primary text-white">
                 -{{ discountPercent(product) }}%
-            </label>
+            </span></div>
 
             <span v-if="isStockOut(product)"
                 class="text-[11px] font-bold uppercase tracking-wide rounded-full py-0.5 px-2 absolute bottom-3 right-3 z-10 bg-white/90 text-heading">
@@ -23,7 +26,7 @@
             <button type="button" @click.prevent="wishlist(product, product.wishlist = !product.wishlist)"
                 :class="[product.wishlist ? 'lab-fill-heart text-primary' : 'lab-line-heart', popped === product.id ? 'heart-pop' : '']"
                 :aria-label="$t('button.favorite')" :aria-pressed="!!product.wishlist"
-                class="w-7 h-7 leading-7 rounded-full text-center text-base shadow-badge absolute top-3 right-3 z-10 bg-white transition-all duration-300 hover:scale-110 active:scale-95">
+                class="w-10 h-10 leading-10 rounded-full text-center text-base shadow-badge absolute top-2 right-2 z-10 bg-white transition-all duration-300 hover:scale-110 active:scale-95">
             </button>
 
             <router-link class="overflow-hidden rounded-xl w-full"
@@ -39,22 +42,21 @@
             </router-link>
         </div>
 
-        <router-link class="block" :to="{ name: 'frontend.product.details', params: { slug: product.slug } }">
+        <router-link class="storefront-product-info block" :to="{ name: 'frontend.product.details', params: { slug: product.slug } }">
             <div class="px-1 sm:px-0 pt-4 pb-2">
                 <h3 :title="product.name" class="capitalize text-base font-semibold leading-snug text-heading line-clamp-2 min-h-[2.75rem] transition-colors duration-300 hover:text-primary">
                     {{ product.name }}
                 </h3>
 
-                <div class="flex flex-wrap items-center gap-2 mb-2">
+                <div class="storefront-product-rating flex flex-wrap items-center gap-2 mb-2" v-if="product.rating_star_count > 0">
                     <div class="flex items-center gap-1">
-                        <starRating border-color="#FFBC1F" :rounded-corners="true" :padding="2.5" :border-width="2.5"
-                            :star-size="9" class="mt-[2px]" inactive-color="#FFFFFF" active-color="#FFBC1F"
+                        <starRating border-color="#C69E5F" :rounded-corners="true" :padding="2.5" :border-width="2.5"
+                            :star-size="9" class="mt-[2px]" inactive-color="#FFFFFF" active-color="#C69E5F"
                             :round-start-rating="false" :show-rating="false" :read-only="true" :max-rating="5"
-                            :rating="(product.rating_star / product.rating_star_count)" />
+                            :rating="ratingAverage(product)" />
                     </div>
                     <div v-if="product.rating_star_count > 0" class="flex items-center gap-1 mt-[5px]">
-                        <span class="text-xs font-medium whitespace-nowrap text-text">{{ (product.rating_star /
-                            product.rating_star_count).toFixed(1) }}</span>
+                        <span class="text-xs font-medium whitespace-nowrap text-text">{{ ratingAverage(product).toFixed(1) }}</span>
                         <span class="text-xs font-medium whitespace-nowrap text-text hover:text-primary">({{
                             product.rating_star_count }} {{ product.rating_star_count > 1 ? $t('label.reviews') :
                                 $t('label.review') }})</span>
@@ -75,44 +77,74 @@
             </div>
         </router-link>
 
-        <div class="px-1 sm:px-0 pb-2">
+        <!-- Add to Cart and Buy Now, both with their words, one above the
+             other: side by side they cannot fit a 2-up phone card in Bangla
+             ("কার্টে যোগ করুন" alone is 103 px; the card has about 120-140).
+             Colours as on Shajgoj and Daraz, in the logo's family: Add to
+             Cart filled in blush with dark rose words, Buy Now filled rose.
+             Edge to edge on phones, where every pixel counts. -->
+        <div class="storefront-product-actions pb-2">
             <!-- Out of stock: said on the card, not discovered at the last step
                  of checkout when the order is refused. -->
             <button v-if="isStockOut(product)" type="button" disabled
-                class="w-full h-11 rounded-full bg-[#F1F1F6] text-[#8a8ca3] font-bold text-sm cursor-not-allowed flex items-center justify-center gap-2">
+                class="w-full h-10 rounded-full bg-cream-deep text-muted font-bold text-[13px] sm:text-sm cursor-not-allowed flex items-center justify-center gap-2">
                 <span>{{ $t('label.stock_out') }}</span>
             </button>
 
-            <!-- A size or shade has to be picked first, on the product page. -->
-            <router-link v-else-if="product.has_variations"
-                :to="{ name: 'frontend.product.details', params: { slug: product.slug } }"
-                class="w-full h-11 rounded-full border-2 border-primary text-primary font-bold text-sm transition-all duration-300 hover:bg-primary hover:text-white active:scale-[0.98] flex items-center justify-center gap-2">
-                <span>{{ $t('button.choose_options') }}</span>
-                <i class="lab-line-arrow-right text-sm"></i>
-            </router-link>
-
-            <button v-else @click.prevent="addToCart(product)" type="button"
-                :class="added === product.id ? 'bg-success hover:bg-success' : 'bg-primary hover:bg-primary/90'"
-                class="cart-btn w-full h-11 rounded-full text-white font-bold text-sm transition-all duration-300 hover:shadow-btn-primary active:scale-[0.98] flex items-center justify-center gap-2">
-                <template v-if="added === product.id">
-                    <svg class="cart-btn-tick w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                         stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M20 6 9 17l-5-5" />
+            <!-- A size or shade has to be picked first: both open the product
+                 page, where the picker sits next to its own two buttons. -->
+            <div v-else-if="product.has_variations" class="grid gap-1.5">
+                <router-link :to="{ name: 'frontend.product.details', params: { slug: product.slug } }"
+                    class="cart-btn w-full h-10 px-1.5 rounded-full bg-primary-light text-primary-dark font-bold text-[13px] sm:text-sm leading-tight transition-all duration-300 hover:bg-primary hover:text-white active:scale-[0.98] flex items-center justify-center gap-1.5">
+                    <i class="lab-line-bag text-base max-sm:!hidden"></i>
+                    <span class="text-center">{{ $t('button.add_to_cart') }}</span>
+                </router-link>
+                <router-link :to="{ name: 'frontend.product.details', params: { slug: product.slug } }"
+                    class="buy-btn w-full h-10 px-1.5 rounded-full bg-primary text-white font-bold text-[13px] sm:text-sm leading-tight transition-all duration-300 hover:bg-primary-dark hover:shadow-btn-primary active:scale-[0.98] flex items-center justify-center gap-1.5">
+                    <span class="text-center">{{ $t('button.buy_now') }}</span>
+                    <!-- Inline: the icon font has no right arrow. -->
+                    <svg class="w-4 h-4 shrink-0 max-sm:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M5 12h14M13 6l6 6-6 6" />
                     </svg>
-                    <span>{{ $t('label.added') }}</span>
-                </template>
-                <template v-else>
-                    <i class="lab-line-shopping-bag text-base"></i>
-                    <span>{{ $t('button.add_to_cart') }}</span>
-                </template>
-            </button>
+                </router-link>
+            </div>
+
+            <!-- Direct buy, the way Daraz and Shajgoj sell: Buy Now goes
+                 straight to checkout with this product; Add to Cart stays on
+                 the listing for shoppers collecting several items. -->
+            <div v-else class="grid gap-1.5">
+                <button @click.prevent="addToCart(product)" type="button" :disabled="buying === product.id"
+                    :aria-label="added === product.id ? $t('label.added') : $t('button.add_to_cart')"
+                    :title="$t('button.add_to_cart')"
+                    :class="added === product.id ? 'bg-success text-white' : 'bg-primary-light text-primary-dark hover:bg-primary hover:text-white'"
+                    class="cart-btn w-full h-10 px-1.5 rounded-full font-bold text-[13px] sm:text-sm leading-tight transition-all duration-300 active:scale-[0.98] flex items-center justify-center gap-1.5 disabled:opacity-50">
+                    <template v-if="added === product.id">
+                        <svg class="cart-btn-tick w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M20 6 9 17l-5-5" />
+                        </svg>
+                        <span class="text-center">{{ $t('label.added') }}</span>
+                    </template>
+                    <template v-else>
+                        <i class="lab-line-bag text-base max-sm:!hidden"></i>
+                        <span class="text-center">{{ $t('button.add_to_cart') }}</span>
+                    </template>
+                </button>
+
+                <button @click.prevent="buyNow(product)" type="button" :disabled="buying === product.id"
+                    :aria-busy="buying === product.id"
+                    class="buy-btn w-full h-10 px-1.5 rounded-full bg-primary text-white font-bold text-[13px] sm:text-sm leading-tight transition-all duration-300 hover:bg-primary-dark hover:shadow-btn-primary active:scale-[0.98] flex items-center justify-center gap-1.5 disabled:opacity-60">
+                    <span class="text-center">{{ $t('button.buy_now') }}</span>
+                </button>
+            </div>
         </div>
-    </div>
+    </article>
 </template>
 
 <script>
 
-import starRating from "vue-star-rating";
+import { defineAsyncComponent } from "vue";
 import router from "../../../router";
 import alertService from "../../../services/alertService";
 import pixelService from "../../../services/pixelService";
@@ -120,11 +152,14 @@ import ProductImage from "./ProductImage";
 export default {
     name: "ProductListComponent",
     components: {
-        starRating,
+        // vue-star-rating is a 56 kB webpack build (~11 kB gzip) that was in
+        // the bundle every visitor waits for before the first paint, for a row
+        // only reviewed products show. It loads when the first such card does.
+        starRating: defineAsyncComponent(() => import("vue-star-rating")),
         ProductImage
     },
     props: {
-        "products": "object",
+        products: { type: Array, default: () => [] },
     },
     data() {
         return {
@@ -132,9 +167,17 @@ export default {
             // The card currently showing "Added", and the heart mid-pop.
             added: null,
             popped: null,
+            // The card whose Buy Now is on its way to checkout. One at a
+            // time: a second tap anywhere while it is set does nothing.
+            buying: null,
         }
     },
     methods: {
+        ratingAverage(product) {
+            const count = Number(product.rating_star_count);
+            const average = count > 0 ? Number(product.rating_star) / count : 0;
+            return Number.isFinite(average) ? Math.min(5, Math.max(0, average)) : 0;
+        },
         discountPercent: function (product) {
             const price = parseFloat(product.flat_price);
             const discounted = parseFloat(product.flat_discounted_price);
@@ -175,12 +218,13 @@ export default {
                 }
             });
         },
-        addToCart: function (product) {
+        // The cart line a card adds: one unit at the card's price.
+        cartLine: function (product) {
             // Determine the correct price based on whether it's an offer
             const finalPrice = product.is_offer ? (product.flat_discounted_price || 0) : (product.flat_price || 0);
             const oldPrice = product.flat_price || 0;
 
-            const productArray = {
+            return {
                 name: product.name,
                 product_id: product.id,
                 image: product.cover,
@@ -205,8 +249,22 @@ export default {
                 price_source: product.price_source || 'catalogue',
                 campaign_id: product.campaign_id || null
             };
+        },
+        cartErrorMessage: function (err) {
+            if (err && err.message === 'maximum_quantity') {
+                return this.$t('message.maximum_quantity');
+            }
+            if (err && err.message === 'stockOut') {
+                return this.$t('message.stock_out');
+            }
+            return this.$t('message.something_went_wrong');
+        },
+        addToCart: function (product) {
+            if (this.buying !== null) {
+                return Promise.resolve(false);
+            }
 
-            this.$store.dispatch("frontendCart/lists", productArray).then((res) => {
+            return this.$store.dispatch("frontendCart/lists", this.cartLine(product)).then((res) => {
                 pixelService.addToCart(product, 1);
                 alertService.success(this.$t('message.add_to_cart'));
 
@@ -216,15 +274,47 @@ export default {
                         this.added = null;
                     }
                 }, 1600);
+                return true;
             }).catch((err) => {
-                if (err.message === 'maximum_quantity') {
-                    alertService.error(this.$t('message.maximum_quantity'));
-                } else if (err.message === 'stockOut') {
-                    alertService.error(this.$t('message.stock_out'));
-                } else {
-                    alertService.error(this.$t('message.something_went_wrong'));
-                }
+                alertService.error(this.cartErrorMessage(err));
+                return false;
             });
+        },
+        // Buy Now: the product goes in the cart (one unit, unless this exact
+        // line is already there, so a shopper who tapped the bag first does
+        // not end up with two) and checkout opens. Stock and purchase limits
+        // are the cart's own; a refused addition stays on the listing.
+        buyNow: async function (product) {
+            if (this.buying !== null) {
+                return false;
+            }
+
+            this.buying = product.id;
+            try {
+                const line = this.cartLine(product);
+                const lists = this.$store.getters["frontendCart/lists"] || [];
+                const inCart = lists.some((item) =>
+                    item.product_id === line.product_id
+                    && Number(item.variation_id || 0) === 0
+                    && (item.price_source || 'catalogue') === line.price_source
+                );
+
+                if (!inCart) {
+                    await this.$store.dispatch("frontendCart/lists", line);
+                    // A blocked tracker must never stop the purchase.
+                    try {
+                        pixelService.addToCart(product, 1);
+                    } catch (_) {}
+                }
+
+                await router.push({ name: "frontend.checkout.checkout" });
+                return true;
+            } catch (err) {
+                alertService.error(this.cartErrorMessage(err));
+                return false;
+            } finally {
+                this.buying = null;
+            }
         }
     }
 }

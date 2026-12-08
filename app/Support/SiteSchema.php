@@ -29,29 +29,15 @@ class SiteSchema
     /**
      * The shop's social profiles, from Admin -> Settings -> Social Media.
      * sameAs is how Google's Knowledge Graph and AI answer engines tie the
-     * Facebook page and YouTube channel to the same business as the website.
-     * Only absolute http(s) URLs; one get() per key (a reused group handle
-     * reads null for the second key).
+     * Facebook page, YouTube channel and TikTok to the same business as the
+     * website - so only addresses a crawler can fetch belong here. A share
+     * link is left out; see SocialProfiles.
      *
      * @return list<string>
      */
     public static function sameAs(): array
     {
-        $urls = [];
-
-        foreach (['social_media_facebook', 'social_media_instagram', 'social_media_twitter', 'social_media_youtube'] as $key) {
-            try {
-                $value = trim((string) Settings::group('social_media')->get($key));
-            } catch (\Throwable $e) {
-                $value = '';
-            }
-
-            if (preg_match('#^https?://\S+$#i', $value)) {
-                $urls[] = $value;
-            }
-        }
-
-        return $urls;
+        return SocialProfiles::all();
     }
 
     /**
@@ -99,20 +85,9 @@ class SiteSchema
         ];
 
         if ($full) {
-            $graph[] = self::store(
-                $siteUrl,
-                $brandImage,
-                'ramc',
-                'Suglow — RAMC Shopping Complex Outlet',
-                'Shop No. 52, Level 1, RAMC Shopping Complex'
-            );
-            $graph[] = self::store(
-                $siteUrl,
-                $brandImage,
-                'prime',
-                'Suglow — Prime Medical College Gate Outlet',
-                'Prime Medical College Gate, Badarganj Road'
-            );
+            foreach (Stores::all() as $store) {
+                $graph[] = self::storeNode($store, $siteUrl, $brandImage);
+            }
             $graph[] = self::faq($siteUrl);
         }
 
@@ -176,12 +151,20 @@ class SiteSchema
         return $organization + [
             'alternateName' => ['Suglow BD', 'Suglow Bangladesh'],
             'image' => $brandImage,
-            'description' => "Bangladesh's largest authentic cosmetics and skincare retailer. Products imported directly from Malaysia, Thailand and Indonesia. Online delivery nationwide across Bangladesh, plus two physical outlets in Rangpur. Customer service available 24/7.",
+            'description' => "Bangladesh's largest authentic cosmetics and skincare retailer. Products imported directly from South Korea, Japan, Malaysia, Thailand and Indonesia. Online delivery nationwide across Bangladesh, plus two physical outlets in Rangpur. Customer service available 24/7.",
             'slogan' => 'Authentic cosmetics, delivered anywhere in Bangladesh',
             'telephone' => self::PHONE,
             'currenciesAccepted' => 'BDT',
             'paymentAccepted' => 'Cash on Delivery, Online Payment',
-            'areaServed' => ['@type' => 'Country', 'name' => 'Bangladesh'],
+            // The whole country online, and Rangpur in person: the City entry
+            // is what ties the business to "in Rangpur" questions.
+            'areaServed' => [
+                ['@type' => 'Country', 'name' => 'Bangladesh'],
+                ['@type' => 'City', 'name' => 'Rangpur', 'containedInPlace' => ['@type' => 'Country', 'name' => 'Bangladesh']],
+            ],
+            'knowsAbout' => ['Korean skincare', 'K-beauty', 'Japanese skincare', 'Skin care', 'Makeup', 'Hair care', 'Fragrance', 'Sunscreen', 'Baby care'],
+            // The two outlets, declared below with these ids.
+            'location' => array_map(fn (array $store) => ['@id' => $siteUrl . '/#store-' . $store['id']], array_values(Stores::all())),
             'contactPoint' => [
                 '@type' => 'ContactPoint',
                 'telephone' => self::PHONE,
@@ -214,39 +197,122 @@ class SiteSchema
     }
 
     /**
-     * One physical outlet. Emitted on the homepage only — declaring both
-     * stores on every page would repeat local data Google only needs once.
+     * One physical outlet, from the Stores registry. Emitted on the homepage
+     * and on /stores (same @id, so the two declarations merge). Coordinates
+     * and a map link where known; no opening hours until the owner supplies
+     * them (the old 00:00-23:59 claimed a mall shop open all night).
      *
+     * @param  array<string,mixed>  $store  one entry of Stores::all()
      * @return array<string,mixed>
      */
-    private static function store(string $siteUrl, string $brandImage, string $id, string $name, string $streetAddress): array
+    public static function storeNode(array $store, string $siteUrl, string $brandImage): array
     {
-        return [
+        $node = [
             '@type' => ['Store', 'HealthAndBeautyBusiness'],
-            '@id' => $siteUrl . '/#store-' . $id,
-            'name' => $name,
+            '@id' => $siteUrl . '/#store-' . $store['id'],
+            'name' => $store['name'],
+            'description' => $store['description'],
             'parentOrganization' => ['@id' => $siteUrl . '/#organization'],
-            'url' => $siteUrl . '/',
+            'url' => $store['url'],
             'image' => $brandImage,
             'telephone' => self::PHONE,
             'currenciesAccepted' => 'BDT',
             'priceRange' => 'BDT 100 - BDT 5000',
             'paymentAccepted' => 'Cash, Cash on Delivery, Online Payment',
-            'areaServed' => ['@type' => 'Country', 'name' => 'Bangladesh'],
+            'areaServed' => [
+                ['@type' => 'City', 'name' => $store['locality'], 'containedInPlace' => ['@type' => 'Country', 'name' => 'Bangladesh']],
+                ['@type' => 'Country', 'name' => 'Bangladesh'],
+            ],
             'address' => [
                 '@type' => 'PostalAddress',
-                'streetAddress' => $streetAddress,
-                'addressLocality' => 'Rangpur',
-                'addressRegion' => 'Rangpur Division',
-                'addressCountry' => 'BD',
+                'streetAddress' => $store['street'],
+                'addressLocality' => $store['locality'],
+                'addressRegion' => $store['region'],
+                'postalCode' => $store['postal_code'],
+                'addressCountry' => $store['country'],
             ],
-            'openingHoursSpecification' => [
-                '@type' => 'OpeningHoursSpecification',
-                'dayOfWeek' => ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'],
-                'opens' => '00:00',
-                'closes' => '23:59',
+            'hasMap' => $store['maps_url'],
+        ];
+
+        if ($store['latitude'] !== null && $store['longitude'] !== null) {
+            $node['geo'] = ['@type' => 'GeoCoordinates', 'latitude' => $store['latitude'], 'longitude' => $store['longitude']];
+        }
+
+        // The Korean brands in stock: the brands a shop carries is what
+        // "brand" means on a Store, and it is what the Rangpur question asks.
+        if ($brands = Stores::koreanBrands()) {
+            $node['brand'] = array_map(fn (array $brand) => ['@type' => 'Brand', 'name' => $brand['name']], $brands);
+        }
+
+        return $node;
+    }
+
+    /**
+     * The homepage's questions and answers: one list, read by the FAQPage
+     * markup and printed word for word in the visible block, because Google
+     * ignores FAQ markup whose text is not on the page.
+     *
+     * @return array<int,array{question: string, answer: string}>
+     */
+    public static function homepageFaqs(): array
+    {
+        $outlets = Stores::sentence();
+        $siteUrl = rtrim((string) config('app.url'), '/');
+
+        $faqs = [
+            [
+                'question' => 'Where does Suglow import its cosmetics from?',
+                'answer'   => 'Suglow imports cosmetics and skincare products directly from South Korea, Japan, Malaysia, Thailand and Indonesia, operating its own warehouse in Kuala Lumpur. Direct importing is how Suglow keeps products authentic and prices competitive in Bangladesh.',
+            ],
+            [
+                'question' => 'Where can I buy authentic Korean cosmetics in Rangpur?',
+                'answer'   => "At Suglow's two outlets in Rangpur City — {$outlets}. They stock Korean skincare and cosmetics" . Stores::koreanBrandPhrase()
+                    . ', every item imported directly from South Korea. Anywhere else in Bangladesh, order at suglow.com with cash on delivery.',
             ],
         ];
+
+        // Japanese (J-beauty) stock is claimed only while there is some.
+        if ($japanese = Stores::originBrandPhrase('JP')) {
+            $faqs[] = [
+                'question' => 'Does Suglow sell Japanese skincare and cosmetics (J-beauty)?',
+                'answer'   => "Yes. Suglow stocks Japanese skincare and cosmetics{$japanese}, imported directly from Japan, sold online with cash on delivery across Bangladesh and in both Rangpur outlets."
+                    . (CollectionMetaResolver::isPublished(CollectionMetaResolver::ORIGIN, 'japanese-skincare')
+                        ? ' Every Japanese product with its current price is listed at suglow.com/japanese-skincare.'
+                        : ''),
+            ];
+        }
+
+        array_push(
+            $faqs,
+            [
+                'question' => 'Does Suglow deliver across all of Bangladesh?',
+                'answer'   => 'Yes. Suglow delivers nationwide across Bangladesh, including Dhaka, Chittagong, Rangpur, Sylhet, Khulna, Rajshahi and Barisal. Cash on delivery is available on orders anywhere in the country.',
+            ],
+            [
+                'question' => 'Does Suglow have physical stores?',
+                'answer'   => "Yes, Suglow has two outlets in Rangpur City: {$outlets}. Customers anywhere else in Bangladesh can order online at suglow.com.",
+            ],
+            [
+                'question' => 'Is cash on delivery available at Suglow?',
+                'answer'   => 'Yes. Suglow accepts cash on delivery on orders across Bangladesh, so customers pay only when the product reaches them. Online payment is also accepted.',
+            ],
+            [
+                'question' => 'Why do shoppers choose Suglow for authentic cosmetics in Bangladesh?',
+                'answer'   => "Suglow is one of Bangladesh's largest authentic cosmetics retailers: " . self::productCountPhrase()
+                    . ' imported directly from South Korea, Japan, Malaysia, Thailand and Indonesia through its own warehouse in Kuala Lumpur, two physical outlets in Rangpur, delivery anywhere in Bangladesh in 1 to 3 days with cash on delivery, '
+                    . ProductSeoContent::RETURN_DAYS . '-day returns, and 24/7 customer service in Bengali and English on ' . self::PHONE_TEXT . '.',
+            ],
+            [
+                'question' => 'How do I contact Suglow?',
+                'answer'   => 'Suglow customer service is available 24/7 on ' . self::PHONE_TEXT . '. Support is offered in both Bengali and English.',
+            ],
+            [
+                'question' => 'What products does Suglow sell?',
+                'answer'   => 'Suglow stocks ' . self::productCountPhrase() . ' across skin care, personal care, fragrance, hair care, sunscreen, baby care, moisturizers, mens skin care and beauty accessories, from brands including Nivea, Dove, Garnier, Vaseline, CeraVe, Fogg, Lotus, Enchanteur, Bioaqua and Sadoer.',
+            ],
+        );
+
+        return $faqs;
     }
 
     /**
@@ -261,56 +327,11 @@ class SiteSchema
         return [
             '@type' => 'FAQPage',
             '@id' => $siteUrl . '/#faq',
-            'mainEntity' => [
-                [
-                    '@type' => 'Question',
-                    'name' => 'Where does Suglow import its cosmetics from?',
-                    'acceptedAnswer' => [
-                        '@type' => 'Answer',
-                        'text' => 'Suglow imports cosmetics and skincare products directly from Malaysia, Thailand and Indonesia, operating its own warehouse in Kuala Lumpur. Direct importing is how Suglow keeps products authentic and prices competitive in Bangladesh.',
-                    ],
-                ],
-                [
-                    '@type' => 'Question',
-                    'name' => 'Does Suglow deliver across all of Bangladesh?',
-                    'acceptedAnswer' => [
-                        '@type' => 'Answer',
-                        'text' => 'Yes. Suglow delivers nationwide across Bangladesh, including Dhaka, Chittagong, Rangpur, Sylhet, Khulna, Rajshahi and Barisal. Cash on delivery is available on orders anywhere in the country.',
-                    ],
-                ],
-                [
-                    '@type' => 'Question',
-                    'name' => 'Does Suglow have physical stores?',
-                    'acceptedAnswer' => [
-                        '@type' => 'Answer',
-                        'text' => 'Yes, Suglow has two outlets in Rangpur City: Shop No. 52, Level 1, RAMC Shopping Complex, and one at Prime Medical College Gate on Badarganj Road. Customers anywhere else in Bangladesh can order online at suglow.com.',
-                    ],
-                ],
-                [
-                    '@type' => 'Question',
-                    'name' => 'Is cash on delivery available at Suglow?',
-                    'acceptedAnswer' => [
-                        '@type' => 'Answer',
-                        'text' => 'Yes. Suglow accepts cash on delivery on orders across Bangladesh, so customers pay only when the product reaches them. Online payment is also accepted.',
-                    ],
-                ],
-                [
-                    '@type' => 'Question',
-                    'name' => 'How do I contact Suglow?',
-                    'acceptedAnswer' => [
-                        '@type' => 'Answer',
-                        'text' => 'Suglow customer service is available 24/7 on ' . self::PHONE_TEXT . '. Support is offered in both Bengali and English.',
-                    ],
-                ],
-                [
-                    '@type' => 'Question',
-                    'name' => 'What products does Suglow sell?',
-                    'acceptedAnswer' => [
-                        '@type' => 'Answer',
-                        'text' => 'Suglow stocks ' . self::productCountPhrase() . ' across skin care, personal care, fragrance, hair care, sunscreen, baby care, moisturizers, mens skin care and beauty accessories, from brands including Nivea, Dove, Garnier, Vaseline, CeraVe, Fogg, Lotus, Enchanteur, Bioaqua and Sadoer.',
-                    ],
-                ],
-            ],
+            'mainEntity' => array_map(fn (array $faq) => [
+                '@type' => 'Question',
+                'name' => $faq['question'],
+                'acceptedAnswer' => ['@type' => 'Answer', 'text' => $faq['answer']],
+            ], self::homepageFaqs()),
         ];
     }
 }

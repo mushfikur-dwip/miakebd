@@ -68,21 +68,7 @@ class TrackingController extends Controller
             return null;
         }
 
-        $quantity = (int) ($request->validated('quantity') ?? 1);
-        $price    = $this->meta->productValue($product);
-        $id       = $this->meta->contentId($product);
-
-        // No content_name: product names here read "acne", "salicylic",
-        // "eczema", and Meta restricts pixels it judges to be sending health
-        // information. The catalogue feed carries the names instead, matched
-        // on the id - so the ads lose nothing.
-        return [
-            'content_ids'  => [$id],
-            'content_type' => 'product',
-            'contents'     => [['id' => $id, 'quantity' => $quantity, 'item_price' => $price]],
-            'value'        => round($price * $quantity, 2),
-            'currency'     => MetaPixel::resolve()['currency'],
-        ];
+        return $this->meta->productData($product, (int) ($request->validated('quantity') ?? 1));
     }
 
     private function checkoutData(array $lines): ?array

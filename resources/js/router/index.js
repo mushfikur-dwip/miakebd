@@ -1,4 +1,6 @@
 import { createRouter, createWebHistory } from "vue-router";
+import axios from "axios";
+import { createAccessRefresher, routeDenied } from "../services/accessRefresh";
 // Lazy: the dashboard renders three <apexchart> children, so a static import
 // puts the whole chart library in the bundle every storefront visitor loads.
 // ExceptionComponent and NotFoundComponent stay eager — they are small and need
@@ -11,13 +13,17 @@ import ENV from "../config/env";
 import appService from "../services/appService";
 import store, { registerAdminModules } from "../store";
 import pixelService from "../services/pixelService";
+import orderBridge from "../services/orderBridge";
 import administratorRoutes from "./modules/administratorRoutes";
+import attendanceRoutes from "./modules/attendanceRoutes";
 import authRoutes from "./modules/authRoutes";
 import blogRoutes from "./modules/blogRoutes";
 import couponRoutes from "./modules/couponRoutes";
 import creditBalanceReportRoutes from "./modules/creditBalanceReportRoutes";
 import customerRoutes from "./modules/customerRoutes";
 import customerMessageRoutes from "./modules/customerMessageRoutes";
+import customerFollowUpRoutes from "./modules/customerFollowUpRoutes";
+import searchLogRoutes from "./modules/searchLogRoutes";
 import damageRoutes from "./modules/damageRoutes";
 import employeeRoutes from "./modules/employeeRoutes";
 import frontendRoutes from "./modules/frontendRoutes";
@@ -82,7 +88,10 @@ const routes = baseRoutes.concat(
     administratorRoutes,
     customerRoutes,
     customerMessageRoutes,
+    customerFollowUpRoutes,
+    searchLogRoutes,
     employeeRoutes,
+    attendanceRoutes,
     transactionRoutes,
     salesReportRoutes,
     storeSalesReportRoutes,
@@ -111,6 +120,15 @@ const routes = baseRoutes.concat(
 
 const permission = store.getters.authPermission;
 appService.recursiveRouter(routes, permission);
+
+// The sidebar and page permissions this browser saved at sign-in can be out
+// of date: a permission the owner gave a role never reached anyone already
+// signed in. Fetched again once per page load, and when a page is refused.
+const refreshAccess = createAccessRefresher({
+    get: (url) => axios.get(url),
+    commit: (data) => store.commit("authAccess", data),
+    apply: (fresh) => appService.recursiveRouter(routes, fresh),
+});
 
 const API_URL = ENV.API_URL;
 const router = createRouter({
@@ -141,7 +159,20 @@ router.beforeEach(async (to, from, next) => {
             next({ name: "auth.login" });
         } else {
             if (to.meta.isFrontend === false) {
-                if (to.meta.access === false) {
+                // Once per page load, in the background: an allowed page does
+                // not wait for it, and the sidebar updates when it lands.
+                const refreshed = refreshAccess();
+
+                // Refused by what this browser knew? Ask the server before
+                // refusing - the role may have been given it since sign-in.
+                let denied = routeDenied(to.matched);
+                if (denied) {
+                    await refreshed;
+                    await refreshAccess(5000);
+                    denied = routeDenied(to.matched);
+                }
+
+                if (denied) {
                     next({
                         name: "route.exception",
                     });
@@ -176,6 +207,13 @@ router.beforeEach(async (to, from, next) => {
 router.afterEach((to, from) => {
     if (from.name) {
         pixelService.pageView();
+    }
+
+    // The "Confirming your order..." screen painted before the app loaded is
+    // the order page's to take down, when its success card opens. Landing
+    // anywhere else - sent to log in, say - must not leave it standing.
+    if (to.name !== "frontend.account.orderDetails") {
+        orderBridge.release();
     }
 });
 

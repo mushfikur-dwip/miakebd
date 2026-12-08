@@ -139,8 +139,8 @@
                         <li class="flex flex-wrap sm:flex-nowrap gap-2">
                             <span class="text-sm font-semibold capitalize w-20 flex-shrink-0">{{ $t('label.phone')
                                 }}:</span>
-                            <span class="text-sm font-normal capitalize" dir="ltr">{{ address.country_code }} {{
-                                address.phone
+                            <span class="text-sm font-normal capitalize" dir="ltr">{{
+                                phoneText(address.phone, address.country_code)
                             }}</span>
                         </li>
                         <li class="flex flex-wrap sm:flex-nowrap gap-2" v-if="address.email">
@@ -177,8 +177,8 @@
                         <li class="flex flex-wrap sm:flex-nowrap gap-2" v-if="outletAddress.phone">
                             <span class="text-sm font-semibold capitalize w-20 flex-shrink-0">{{ $t('label.phone')
                                 }}:</span>
-                            <span class="text-sm font-normal capitalize" dir="ltr">{{ outletAddress.country_code }}
-                                {{ outletAddress.phone }}</span>
+                            <span class="text-sm font-normal capitalize" dir="ltr">{{
+                                phoneText(outletAddress.phone, outletAddress.country_code) }}</span>
                         </li>
                         <li class="flex flex-wrap sm:flex-nowrap gap-2" v-if="outletAddress.email">
                             <span class="text-sm font-semibold capitalize w-20 flex-shrink-0">{{ $t('label.email')
@@ -203,7 +203,7 @@
                 <div class="rounded-2xl border border-gray-100">
                     <h3 class="p-4 capitalize font-bold text-center">{{ $t('label.order_summary') }}</h3>
                     <ul class="border-b border-t border-dashed border-gray-100">
-                        <li v-for="orderProduct in orderProducts" :key="orderProduct"
+                        <li v-for="orderProduct in orderProducts" :key="orderProduct.id"
                             class="py-4 mx-4 flex gap-3 border-b last:border-0 border-dashed border-gray-100">
                             <img :src="orderProduct.product_image" alt="product"
                                 class="w-14 h-14 object-cover rounded-md flex-shrink-0" />
@@ -221,24 +221,14 @@
                                             {{ $t('label.quantity') }}: {{ orderProduct.quantity }}
                                         </span>
                                     </div>
-                                    <router-link
-                                        v-if="order.status === enums.orderStatusEnum.DELIVERED && !orderProduct.product_user_review"
-                                        :to="{ name: 'frontend.account.productReview', params: { slug: orderProduct.product_slug } }"
-                                        class="text-sm font-semibold capitalize py-1 px-3 rounded-full whitespace-nowrap bg-[#FFF4F1] text-primary transition-all duration-500 hover:text-white hover:bg-primary">
-                                        {{ $t('button.write_review') }}
-                                    </router-link>
-
-                                    <router-link
-                                        v-if="order.status === enums.orderStatusEnum.DELIVERED && orderProduct.product_user_review"
-                                        :to="{ name: 'frontend.account.productReview.edit', params: { slug: orderProduct.product_slug, id: orderProduct.product_user_review_id } }"
-                                        class="text-sm font-semibold capitalize py-1 px-3 rounded-full whitespace-nowrap bg-[#FFF4F1] text-primary transition-all duration-500 hover:text-white hover:bg-primary">
-                                        {{ $t('button.edit_review') }}
-                                    </router-link>
+                                    <RateProductComponent v-if="order.status === enums.orderStatusEnum.DELIVERED" class="w-full mt-3" compact
+                                        :product="{ id: orderProduct.product_id, name: orderProduct.product_name, image: orderProduct.product_image, slug: orderProduct.product_slug }"
+                                        :review="orderProduct.my_review" :save="saveReview" :can-manage-photos="true" @saved="reloadOrder" />
                                 </div>
                             </div>
                         </li>
                     </ul>
-                    <ul class="flex flex-col gap-2 py-4 mx-4 border-b border-dashed border-[#EFF0F6]">
+                    <ul class="flex flex-col gap-2 py-4 mx-4 border-b border-dashed border-cream-deep">
                         <li class="flex items-center justify-between">
                             <span class="capitalize">{{ $t('label.subtotal') }}</span>
                             <span class="font-medium">{{ order.subtotal_currency_price }}</span>
@@ -278,7 +268,8 @@
             {{ $t('button.return_request') }}</router-link>
     </div>
 
-    <OrderSuccessComponent :open="justOrdered" :order="successOrder" :name="customerName" @close="reset" />
+    <OrderSuccessComponent :open="justOrdered && successReady" :order="successOrder" :name="customerName"
+        @close="reset" />
 </template>
 
 <script>
@@ -294,12 +285,15 @@ import { useRoute } from 'vue-router'
 import OrderReceiptComponent from "./OrderReceiptComponent";
 import GuestClaimComponent from "./GuestClaimComponent.vue";
 import OrderSuccessComponent from "./OrderSuccessComponent.vue";
+import RateProductComponent from "../../components/RateProductComponent.vue";
+import orderBridge from "../../../../services/orderBridge";
 import orderTypeEnum from "../../../../enums/modules/orderTypeEnum";
 import askEnum from "../../../../enums/modules/askEnum";
+import phoneService from "../../../../services/phoneService";
 
 export default {
     name: "OrderDetailsComponent",
-    components: { LoadingComponent, OrderReceiptComponent, GuestClaimComponent, OrderSuccessComponent },
+    components: { LoadingComponent, OrderReceiptComponent, GuestClaimComponent, OrderSuccessComponent, RateProductComponent },
     setup() {
         const route = useRoute();
         return { route: route };
@@ -314,6 +308,13 @@ export default {
             // "the cart has not been cleared yet" — so the cart could not be
             // cleared until the customer dismissed the modal.
             justOrdered: false,
+            // The success card waits for the order, so it opens complete -
+            // no placeholder lines jumping to real ones mid-animation - and
+            // after this page has drawn underneath it, so the animation has
+            // the browser to itself. The "Confirming your order..." screen
+            // (see orderBridge) covers the wait.
+            successReady: false,
+            successTimer: null,
             tracks: [
                 { step: 1, title: this.$t('label.order_pending') },
                 { step: 5, title: this.$t('label.order_confirmed') },
@@ -411,6 +412,10 @@ export default {
         if (placedNow) {
             this.justOrdered = true;
 
+            // Never wait for long: a slow or failed fetch opens the card with
+            // placeholders rather than keeping the customer on a spinner.
+            this.successTimer = setTimeout(this.showSuccess, orderBridge.isShown() ? 4000 : 1500);
+
             const paymentMethod = this.paymentMethod || {};
 
             if (this.cart.length > 0 && paymentMethod.slug === 'credit') {
@@ -435,18 +440,43 @@ export default {
                 // keeps the ids it has already sent).
                 if (placedNow) {
                     pixelService.purchase(res.data.data);
+                    // Next frame: the order has just been drawn underneath.
+                    this.$nextTick(() => requestAnimationFrame(this.showSuccess));
                 }
             }).catch((error) => {
                 this.loading.isActive = false;
+                if (placedNow) {
+                    this.showSuccess();
+                }
             });
         }
     },
+    beforeUnmount() {
+        clearTimeout(this.successTimer);
+    },
     methods: {
+        phoneText: function (phone, countryCode) {
+            return phoneService.display(phone, countryCode);
+        },
+        showSuccess: function () {
+            clearTimeout(this.successTimer);
+            this.successReady = true;
+        },
         onGuestClaimed: function () {
             // The order now belongs to a real account, so re-read it to pick up
             // the new owner before the customer navigates anywhere.
             if (this.$route.params.id) {
                 this.$store.dispatch("frontendOrder/show", this.$route.params.id).then().catch();
+            }
+        },
+        saveReview: function (form, review) {
+            return this.$store.dispatch('frontendProductReview/saveFor', { form, reviewId: review ? review.id : null });
+        },
+        // Re-fetches the order so every line of the same product shows the
+        // new rated state, the same re-fetch onGuestClaimed uses.
+        reloadOrder: function () {
+            if (this.$route.params.id) {
+                this.$store.dispatch("frontendOrder/show", this.$route.params.id).then().catch(() => {});
             }
         },
         showTarget: function (id, cClass) {

@@ -20,6 +20,7 @@ class BlogPostResource extends JsonResource
             'slug'             => $this->slug,
             'excerpt'          => $this->excerpt ?? '',
             'content'          => $this->content ?? '',
+            'videos'           => $this->videos ?? [],
             'author_name'      => $this->author_name ?? '',
             'is_featured'      => (bool) $this->is_featured,
             // Ids for the editor's multiselect; names so the list can show them

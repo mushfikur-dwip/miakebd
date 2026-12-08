@@ -77,6 +77,30 @@ class ProductBrandDefaultTest extends TestCase
         $this->assertFalse($names->contains('No Brand'));
     }
 
+    public function test_the_brand_directory_request_returns_every_active_real_brand(): void
+    {
+        $expected = [];
+        for ($i = 1; $i <= 20; $i++) {
+            $expected[] = ProductBrand::create([
+                'name' => sprintf('Brand %02d', $i),
+                'slug' => 'brand-' . $i,
+                'status' => Status::ACTIVE,
+            ])->name;
+        }
+        ProductBrand::create(['name' => 'Inactive Brand', 'slug' => 'inactive-brand', 'status' => Status::INACTIVE]);
+
+        // Show More lists the full directory, including brands without products,
+        // rather than reusing the homepage's first sixteen tiles.
+        $response = $this->getJson('/api/frontend/product-brand?' . http_build_query([
+            'paginate' => 0,
+            'status' => Status::ACTIVE,
+            'order_column' => 'name',
+            'order_type' => 'asc',
+        ]))->assertOk();
+
+        $this->assertSame($expected, array_column($response->json('data'), 'name'));
+    }
+
     public function test_a_product_cannot_be_saved_without_a_brand(): void
     {
         $rules = (new ProductRequest())->rules();

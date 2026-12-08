@@ -7,4 +7,5 @@ return [
     PosPaymentMethod:: CARD           => 'Card',
     PosPaymentMethod:: MOBILE_BANKING => 'Mobile Banking',
     PosPaymentMethod:: OTHER          => 'Other',
+    PosPaymentMethod:: SPLIT          => 'Split',
 ];

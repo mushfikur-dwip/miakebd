@@ -50,6 +50,16 @@ class MenuTableSeeder extends Seeder
 
                     ],
                     [
+                        'name'       => 'Customer Searches',
+                        'language'   => 'customer_searches',
+                        'url'        => 'customer-searches',
+                        'icon'       => 'lab lab-line-search',
+                        'priority'   => 99,
+                        'status'     => 1,
+                        'created_at' => now(),
+                        'updated_at' => now()
+                    ],
+                    [
                         'name'       => 'Purchase',
                         'url'        => 'purchase',
                         'language'   => 'purchase',
@@ -283,6 +293,16 @@ class MenuTableSeeder extends Seeder
                         'url'        => 'customers',
                         'icon'       => 'lab lab-line-cunstomers',
                         'priority'   => 100,
+                        'status'     => 1,
+                        'created_at' => now(),
+                        'updated_at' => now()
+                    ],
+                    [
+                        'name'       => 'Customer Follow-up',
+                        'language'   => 'customer_follow_up',
+                        'url'        => 'customer-follow-up',
+                        'icon'       => 'lab lab-line-cunstomers',
+                        'priority'   => 102,
                         'status'     => 1,
                         'created_at' => now(),
                         'updated_at' => now()

@@ -28,6 +28,10 @@ import axios from "axios";
 
 export default {
     name: "MobileSectionComponent",
+    // Said once, when the buttons are in or the shop did not answer: the home
+    // page keeps this block and everything under it back until then
+    // (HomeComponent, held()).
+    emits: ['settled'],
     data() {
         return {
             loading: true,
@@ -56,6 +60,9 @@ export default {
                 })
                 .catch((err) => {
                     this.loading = false;
+                })
+                .finally(() => {
+                    this.$emit('settled');
                 });
         },
     },

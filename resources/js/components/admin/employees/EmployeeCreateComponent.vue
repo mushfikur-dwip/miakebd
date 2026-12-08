@@ -134,7 +134,9 @@
                             >
                         </div>
 
-                        <div class="form-col-12 sm:form-col-6">
+                        <!-- No password for an employee who exists only to be
+                             credited with sales and will never sign in. -->
+                        <div class="form-col-12 sm:form-col-6" v-if="props.form.can_login !== false">
                             <label
                                 for="password"
                                 class="db-field-title required"
@@ -155,7 +157,7 @@
                             >
                         </div>
 
-                        <div class="form-col-12 sm:form-col-6">
+                        <div class="form-col-12 sm:form-col-6" v-if="props.form.can_login !== false">
                             <label
                                 for="password_confirmation"
                                 class="db-field-title required"
@@ -205,6 +207,64 @@
                                 v-if="errors.role_id"
                                 >{{ errors.role_id[0] }}</small
                             >
+                        </div>
+
+                        <!-- Login access: a real account, or a name kept only so
+                             the till can credit sales to it ("Sale By"). -->
+                        <div class="form-col-12">
+                            <label class="db-field-title">{{ $t("label.login_access") }}</label>
+                            <div class="db-field-radio-group !flex-col !items-start gap-2">
+                                <div class="db-field-radio">
+                                    <div class="custom-radio">
+                                        <input
+                                            :value="true"
+                                            v-model="props.form.can_login"
+                                            id="can_login_yes"
+                                            type="radio"
+                                            class="custom-radio-field"
+                                        />
+                                        <span class="custom-radio-span"></span>
+                                    </div>
+                                    <label for="can_login_yes" class="db-field-label">{{ $t("label.can_login") }}</label>
+                                </div>
+                                <div class="db-field-radio">
+                                    <div class="custom-radio">
+                                        <input
+                                            :value="false"
+                                            v-model="props.form.can_login"
+                                            id="can_login_no"
+                                            type="radio"
+                                            class="custom-radio-field"
+                                        />
+                                        <span class="custom-radio-span"></span>
+                                    </div>
+                                    <label for="can_login_no" class="db-field-label">{{ $t("label.sales_tracking_only") }}</label>
+                                </div>
+                            </div>
+                            <small class="db-field-alert" v-if="errors.can_login">{{ errors.can_login[0] }}</small>
+                        </div>
+
+                        <!-- Branch access: the branches this employee may work in.
+                             Nothing ticked keeps every branch open, as before. -->
+                        <div class="form-col-12">
+                            <label class="db-field-title">{{ $t("label.branch_access") }}</label>
+                            <p class="text-xs text-gray-500 mb-2">{{ $t("label.branch_access_help") }}</p>
+                            <div class="flex flex-wrap gap-2">
+                                <label
+                                    v-for="outlet in outlets"
+                                    :key="outlet.id"
+                                    class="branch-pick inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border cursor-pointer text-sm select-none transition"
+                                    :class="isPicked(outlet.id) ? 'border-primary bg-primary/10 text-primary' : 'border-gray-200 bg-white text-heading hover:border-primary'"
+                                >
+                                    <input type="checkbox" class="accent-primary" :value="outlet.id" v-model="props.form.outlet_ids" />
+                                    <span>{{ outlet.name }}</span>
+                                </label>
+                                <span v-if="outlets.length === 0" class="text-sm text-gray-500">--</span>
+                            </div>
+                            <p class="text-xs mt-2" :class="isPicked() ? 'text-heading font-medium' : 'text-gray-500'">
+                                {{ branchSummary }}
+                            </p>
+                            <small class="db-field-alert" v-if="errors.outlet_ids">{{ errors.outlet_ids[0] }}</small>
                         </div>
 
                         <div class="form-col-12">
@@ -263,8 +323,22 @@ export default {
         roles: function () {
             return this.$store.getters["role/lists"];
         },
+        outlets: function () {
+            return this.$store.getters["outlet/lists"] || [];
+        },
         addButton: function () {
             return { title: this.$t("button.add_employee") };
+        },
+        // What the ticks add up to, in words, under the branch list.
+        branchSummary: function () {
+            const picked = this.props.form.outlet_ids || [];
+            if (picked.length === 0) {
+                return this.$t("label.all_branches");
+            }
+            return this.outlets
+                .filter((outlet) => picked.includes(outlet.id))
+                .map((outlet) => outlet.name)
+                .join(", ");
         },
     },
     mounted() {
@@ -274,15 +348,34 @@ export default {
             order_type: "asc",
             excepts: "1|2",
         });
+        // The branches to tick. Someone allowed to manage employees but not
+        // to read branches gets an empty list and the section stays harmless.
+        this.$store.dispatch("outlet/lists", {
+            paginate: 0,
+            order_column: "id",
+            order_type: "asc",
+            status: statusEnum.ACTIVE,
+        }).then().catch(() => {});
 
         // Set Default Bangladesh Country Code
         this.props.form.country_code = "+880";
+        if (!Array.isArray(this.props.form.outlet_ids)) {
+            this.props.form.outlet_ids = [];
+        }
+        if (typeof this.props.form.can_login === "undefined") {
+            this.props.form.can_login = true;
+        }
 
         this.loading.isActive = false;
     },
     methods: {
         phoneNumber(e) {
             return appService.phoneNumber(e);
+        },
+        // With an id: is that branch ticked. Without: is anything ticked.
+        isPicked: function (id) {
+            const picked = this.props.form.outlet_ids || [];
+            return typeof id === "undefined" ? picked.length > 0 : picked.includes(id);
         },
         reset: function () {
             useCanvas().closeCanvas("sidebar");
@@ -297,6 +390,8 @@ export default {
                 status: statusEnum.ACTIVE,
                 role_id: null,
                 country_code: "+880",
+                outlet_ids: [],
+                can_login: true,
             };
         },
         save: function () {
@@ -321,6 +416,8 @@ export default {
                             status: statusEnum.ACTIVE,
                             role_id: null,
                             country_code: "+880",
+                            outlet_ids: [],
+                            can_login: true,
                         };
                         this.errors = {};
                     })

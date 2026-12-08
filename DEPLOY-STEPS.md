@@ -1,5 +1,8 @@
 # Suglow — step-by-step deploy
 
+For the **2026-10-19 review release**, use [DEPLOY-REVIEW.md](DEPLOY-REVIEW.md)
+and `suglow-REVIEW-2026-10-19.zip`. The historical steps below describe older releases.
+
 > **The one rule:** upload **individual files**, never whole folders.
 > Your product images live only on the server. Uploading `public/` or
 > `storage/` as a folder will destroy them.

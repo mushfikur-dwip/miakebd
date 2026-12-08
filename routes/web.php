@@ -86,6 +86,11 @@ Route::get('/product', function (\Illuminate\Http\Request $request) {
     return app(RootController::class)->listing();
 })->middleware(['installed'])->name('product.listing');
 
+// The brand directory is distinct from the all-products listing.
+Route::get('/brands', [RootController::class, 'brands'])
+    ->middleware(['installed'])
+    ->name('brands');
+
 // A brand's own indexable page ("CeraVe price in Bangladesh"). Vue renders the
 // same path client-side; this gives crawlers the brand's title, products and
 // structured data. Declared before the fallback, like the category route.
@@ -93,6 +98,28 @@ Route::get('/brand/{slug}', [RootController::class, 'brand'])
     ->middleware(['installed'])
     ->where('slug', '[A-Za-z0-9\-_.]+')
     ->name('brand.show');
+
+// Product-type and concern landing pages ("serum price in bangladesh"), from
+// the derived product columns. See App\Support\CollectionMetaResolver.
+Route::get('/product-type/{slug}', [RootController::class, 'collectionType'])
+    ->middleware(['installed'])
+    ->where('slug', '[A-Za-z0-9\-_.]+')
+    ->name('collection.type');
+
+Route::get('/concern/{slug}', [RootController::class, 'collectionConcern'])
+    ->middleware(['installed'])
+    ->where('slug', '[A-Za-z0-9\-_.]+')
+    ->name('collection.concern');
+
+// Origin landing pages ("korean skincare price in bangladesh", "korean
+// cosmetics rangpur"): /korean-skincare and /japanese-skincare, from
+// products.seo_origin. Top-level addresses, constrained to the slugs
+// App\Support\BrandOrigins publishes, so nothing else is swallowed before the
+// fallback. See CollectionMetaResolver::ORIGIN.
+Route::get('/{originPage}', [RootController::class, 'collectionOrigin'])
+    ->middleware(['installed'])
+    ->where('originPage', implode('|', array_map('preg_quote', array_keys(\App\Support\BrandOrigins::pages()))))
+    ->name('collection.origin');
 
 Route::get('/offers', [RootController::class, 'offers'])
     ->middleware(['installed'])
@@ -113,6 +140,12 @@ Route::get('/flash-sale', [RootController::class, 'flashSale'])
 Route::get('/most-popular', [RootController::class, 'mostPopular'])
     ->middleware(['installed'])
     ->name('most-popular');
+// The Rangpur store page ("cosmetics shop in Rangpur"): both outlets with
+// address, map and phone, the Korean brands in stock, and the questions.
+// See App\Support\StoresPage.
+Route::get('/stores', [RootController::class, 'stores'])
+    ->middleware(['installed'])
+    ->name('stores');
 // Not named 'login': the API's unauthenticated redirect already uses that name.
 Route::get('/login', [RootController::class, 'login'])
     ->middleware(['installed'])

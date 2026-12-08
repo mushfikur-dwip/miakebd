@@ -15,6 +15,20 @@
                 </div>
 
                 <div class="form-col-12">
+                    <label for="audience" class="db-field-title">{{ $t("label.audience") }}</label>
+                    <!-- Disabled mid-send: the count on screen and the group the
+                         campaign already locked in must never drift apart. -->
+                    <select v-model="form.audience" id="audience" class="db-field-control"
+                        :disabled="!!campaign || running" @change="loadAudience">
+                        <option value="all">{{ $t("label.audience_all") }}</option>
+                        <option value="lapsed_7">{{ $t("label.audience_lapsed_7") }}</option>
+                        <option value="lapsed_14">{{ $t("label.audience_lapsed_14") }}</option>
+                        <option value="lapsed_30">{{ $t("label.audience_lapsed_30") }}</option>
+                        <option value="regular">{{ $t("label.audience_regular") }}</option>
+                    </select>
+                </div>
+
+                <div class="form-col-12">
                     <label for="message" class="db-field-title required">{{ $t("label.message") }}</label>
                     <textarea v-model="form.message" id="message" rows="4" class="db-field-control"
                         v-bind:class="errors.message ? 'invalid' : ''"
@@ -62,7 +76,7 @@
 
                 <button v-if="!campaign" type="button" @click="confirmAndStart" :disabled="!canStart"
                     class="db-btn-primary py-2.5 px-6 rounded-lg mt-3 disabled:opacity-60">
-                    {{ $t("button.send_to_all") }}
+                    {{ $t(form.audience === 'all' ? "button.send_to_all" : "button.send") }}
                 </button>
             </div>
 
@@ -114,6 +128,7 @@
                     <tr class="db-table-head-tr">
                         <th class="db-table-head-th">{{ $t("label.title") }}</th>
                         <th class="db-table-head-th">{{ $t("label.message") }}</th>
+                        <th class="db-table-head-th">{{ $t("label.audience") }}</th>
                         <th class="db-table-head-th">{{ $t("label.sent") }}</th>
                         <th class="db-table-head-th">{{ $t("label.failed") }}</th>
                         <th class="db-table-head-th">{{ $t("label.date") }}</th>
@@ -123,6 +138,7 @@
                     <tr class="db-table-body-tr" v-for="row in campaigns" :key="row.id">
                         <td class="db-table-body-td">{{ row.title || '-' }}</td>
                         <td class="db-table-body-td">{{ textShortener(row.message, 60) }}</td>
+                        <td class="db-table-body-td">{{ audienceLabel(row.audience) }}</td>
                         <td class="db-table-body-td">{{ row.sent_count }} / {{ row.total_count }}</td>
                         <td class="db-table-body-td">{{ row.failed_count }}</td>
                         <td class="db-table-body-td">{{ row.created_at }}</td>
@@ -138,16 +154,25 @@ import LoadingComponent from "../components/LoadingComponent";
 import alertService from "../../../services/alertService";
 import appService from "../../../services/appService";
 
+// Kept in one place: the five values the API accepts (Task 4) and the
+// Customer Follow-up page's "Message" links send as ?audience=.
+const AUDIENCES = ["all", "lapsed_7", "lapsed_14", "lapsed_30", "regular"];
+
 export default {
     name: "CustomerMessageComponent",
     components: { LoadingComponent },
     data() {
         return {
             loading: { isActive: false },
-            form: { title: "", message: "" },
+            form: { title: "", message: "", audience: "all" },
             test: { country_code: "", phone: "" },
             errors: {},
             audience: null,
+            // Which group `audience` above is actually the count for. A second
+            // loadAudience() can resolve after a third, so `audience` alone is
+            // not enough to know it still matches form.audience - see
+            // loadAudience() and canStart.
+            audienceFor: null,
             campaign: null,
             running: false,
             // Set when the operator presses Stop so the in-flight batch does not
@@ -172,7 +197,11 @@ export default {
             return Math.ceil(text.length / size);
         },
         canStart: function () {
-            return !!this.form.message.trim() && this.audience > 0 && !this.running;
+            // audienceFor must match the group actually selected: a count
+            // that arrived for a since-abandoned group must never greenlight
+            // Send for the one now showing.
+            return !!this.form.message.trim() && this.audience > 0
+                && this.audienceFor === this.form.audience && !this.running;
         },
         canTest: function () {
             return !!this.form.message.trim() && !!this.test.phone.trim();
@@ -184,6 +213,13 @@ export default {
         },
     },
     mounted() {
+        // Arriving from Customer Follow-up's "?audience=lapsed_30" link: start
+        // on that group instead of "all" so the count shown matches what the
+        // owner meant to text. Any other value is ignored, not trusted.
+        const requested = this.$route.query.audience;
+        if (AUDIENCES.includes(requested)) {
+            this.form.audience = requested;
+        }
         this.loadAudience();
         this.$store.dispatch("smsCampaign/lists").then().catch();
     },
@@ -191,11 +227,28 @@ export default {
         textShortener(text, length) {
             return appService.textShortener(text, length);
         },
+        // 'all'/null covers campaigns sent before this column existed too.
+        audienceLabel: function (audience) {
+            return this.$t("label.audience_" + (audience || "all"));
+        },
         loadAudience: function () {
-            this.$store.dispatch("smsCampaign/audience").then((res) => {
+            // Shown while the new group's count loads, so the old group's
+            // number is never mistaken for the one about to be texted.
+            this.audience = null;
+            this.audienceFor = null;
+            // Captured now, not read again in the callback: if the select
+            // changes again before this request returns, form.audience will
+            // have moved on and this response is for a group that is no
+            // longer selected - it must be dropped, not applied.
+            const requested = this.form.audience;
+            this.$store.dispatch("smsCampaign/audience", requested).then((res) => {
+                if (requested !== this.form.audience) return;
                 this.audience = res.data.total;
+                this.audienceFor = requested;
             }).catch(() => {
+                if (requested !== this.form.audience) return;
                 this.audience = 0;
+                this.audienceFor = requested;
             });
         },
         sendTest: function () {
@@ -214,13 +267,26 @@ export default {
             });
         },
         /**
+         * The confirm's wording. A group send names the group, so a small
+         * count cannot be mistaken for "everyone" (or the reverse) at the
+         * last moment; "all" keeps the original sentence.
+         */
+        confirmText: function () {
+            if (this.form.audience === "all") {
+                return this.$t("label.campaign_confirm", { count: this.audience });
+            }
+
+            return this.$t("label.campaign_confirm_group", {
+                count: this.audience,
+                group: this.audienceLabel(this.form.audience),
+            });
+        },
+        /**
          * Confirms first. This spends real money on every recipient and cannot
          * be recalled once a batch has left, so the count is repeated back.
          */
         confirmAndStart: function () {
-            const ok = window.confirm(
-                this.$t("label.campaign_confirm", { count: this.audience })
-            );
+            const ok = window.confirm(this.confirmText());
 
             if (!ok) {
                 return;
@@ -286,7 +352,9 @@ export default {
             this.campaign = null;
             this.running = false;
             this.cancelled = false;
-            this.form = { title: "", message: "" };
+            // Keep the selected group: "New" starts another message to the
+            // same audience, not a silent fall-back to "all".
+            this.form = { title: "", message: "", audience: this.form.audience };
             this.errors = {};
             this.loadAudience();
         },

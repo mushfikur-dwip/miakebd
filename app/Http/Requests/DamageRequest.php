@@ -2,10 +2,20 @@
 
 namespace App\Http\Requests;
 
+use App\Http\Requests\Concerns\SanitizesHtml;
 use Illuminate\Foundation\Http\FormRequest;
 
 class DamageRequest extends FormRequest
 {
+    use SanitizesHtml;
+
+    // Rich text shown with v-html later (App\Support\HtmlSanitizer):
+    // formatting stays, scripts and event handlers go, before validation.
+    protected function prepareForValidation(): void
+    {
+        $this->sanitizeHtmlFields(['note']);
+    }
+
     /**
      * Determine if the user is authorized to make this request.
      */

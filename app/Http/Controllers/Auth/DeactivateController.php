@@ -28,16 +28,20 @@ class DeactivateController extends Controller
                 else if ($checkOrder) {
                     throw new Exception(trans('all.message.account_not_delete'), 422);
                 } else {
+                    $request->user()->tokens()->delete();
                     $request->user()->delete();
                     session()->flush();
-                    $request->user()->currentAccessToken()->delete();
                 }
             });
 
-            return response(['status' => true, 'message' => trans("all.message.account_delete_success")]);
+            // The browser's HttpOnly auth cookie points at a token that no
+            // longer exists; tell it to drop it (see App\Support\AuthCookie).
+            return \App\Support\AuthCookie::clear(
+                response(['status' => true, 'message' => trans("all.message.account_delete_success")]),
+                $request
+            );
 
         } catch (Exception $exception) {
-            DB::rollBack();
             return response(['status' => false, 'message' => QueryExceptionLibrary::message($exception)], 422);
         }
     }

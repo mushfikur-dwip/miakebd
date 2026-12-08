@@ -18,19 +18,31 @@ use Dipokhalder\Settings\Facades\Settings;
 use App\Http\Requests\VerifyEmailRequest;
 use App\Http\Requests\VerifyPhoneRequest;
 use App\Libraries\QueryExceptionLibrary;
+use App\Support\OtpProof;
+use App\Support\OtpSendLimit;
+use App\Support\OtpSendLimitException;
 
 class OtpManagerService
 {
 
     /**
+     * Every SMS code the site sends comes through here, so this is where the
+     * per-number allowance is checked - before the earlier code is replaced,
+     * so a refusal leaves it usable. Thrown outside the try below on purpose:
+     * that block rewraps every exception, and callers tell this one apart.
+     *
+     * @throws OtpSendLimitException when the number has had too many codes
      * @throws Exception
      */
     public function otpPhone(Request $request): bool
     {
+        if (env('DEMO') == "True" || env('DEMO') == "TRUE" || env('DEMO') == "true" || env('DEMO') == 1) {
+            return true;
+        }
+
+        OtpSendLimit::assertAllowed($request->post('country_code'), $request->post('phone'));
+
         try {
-            if (env('DEMO') == "True" || env('DEMO') == "TRUE" || env('DEMO') == "true" || env('DEMO') == 1) {
-                return true;
-            }
             $otp = DB::table('otps')->where([
                 ['phone', $request->post('phone')],
                 ['code', $request->post('country_code')],
@@ -50,6 +62,8 @@ class OtpManagerService
             ]);
 
             if (!blank($otp)) {
+                OtpSendLimit::record($request->post('country_code'), $request->post('phone'));
+
                 SendSmsCode::dispatch(
                     ['phone' => $request->post('phone'), 'code' => $request->post('country_code'), 'token' => $token]
                 );
@@ -129,9 +143,16 @@ class OtpManagerService
     }
 
     /**
+     * $countryCode, when given, also binds the code to the country code the
+     * SMS was sent under (the otps `code` column). A wrong code counts against
+     * the number either way - a caller that checked the code itself first
+     * would let wrong guesses through uncounted.
+     *
+     * @return string|true The one-time proof for the verifying browser (true in demo mode).
+     *
      * @throws Exception
      */
-    public function verifyPhone(VerifyPhoneRequest $request): bool
+    public function verifyPhone(VerifyPhoneRequest $request, ?string $countryCode = null): string|bool
     {
         try {
             if (env('DEMO') == "True" || env('DEMO') == "TRUE" || env('DEMO') == "true" || env('DEMO') == 1) {
@@ -141,22 +162,25 @@ class OtpManagerService
             $attemptKey = 'otp-verify|phone|' . $request->post('phone');
             $this->assertAttemptsLeft($attemptKey);
 
-            $otp = DB::table('otps')->where([
+            $match = fn() => DB::table('otps')->where([
                 ['phone', $request->post('phone')],
                 ['token', $request->post('token')],
-            ]);
+            ])->when($countryCode !== null, fn($query) => $query->where('code', $countryCode));
+
+            $otp = $match();
             if ($otp->exists()) {
                 RateLimiter::clear($attemptKey);
                 $difference = (int) Carbon::now()->diffInSeconds($otp->first()->created_at, true);
                 if ($difference > (int) Settings::group('otp')->get('otp_expire_time') * 60) {
                     throw new Exception(trans('all.message.code_is_expired'), 422);
                 } else {
-                    DB::table('otps')->where([
-                        ['phone', $request->post('phone')],
-                        ['token', $request->post('token')],
-                    ])->update(['is_verified' => Ask::YES]);
+                    // A one-time proof for the browser that typed the code;
+                    // only its hash is stored. Register, login-verify and
+                    // reset-password demand it - see OtpProof.
+                    $proof = OtpProof::issue();
+                    $match()->update(['is_verified' => Ask::YES, OtpProof::FIELD => OtpProof::hash($proof)]);
 
-                    return true;
+                    return $proof;
                 }
             } else {
                 RateLimiter::hit($attemptKey, self::ATTEMPT_WINDOW_SECONDS);
@@ -168,7 +192,8 @@ class OtpManagerService
         }
     }
 
-    public function verifyEmail(VerifyEmailRequest $request): bool
+    /** @return string|true The one-time proof for the verifying browser (true in demo mode). */
+    public function verifyEmail(VerifyEmailRequest $request): string|bool
     {
         try {
             if (env('DEMO') == "True" || env('DEMO') == "TRUE" || env('DEMO') == "true" || env('DEMO') == 1) {
@@ -184,12 +209,13 @@ class OtpManagerService
             ]);
             if ($verify->exists()) {
                 RateLimiter::clear($attemptKey);
+                $proof = OtpProof::issue();
                 DB::table('password_reset_tokens')->where([
                     ['email', $request->post('email')],
                     ['token', $request->post('token')],
-                ])->update(['is_verified' => Ask::YES]);
+                ])->update(['is_verified' => Ask::YES, OtpProof::FIELD => OtpProof::hash($proof)]);
 
-                return true;
+                return $proof;
             } else {
                 RateLimiter::hit($attemptKey, self::ATTEMPT_WINDOW_SECONDS);
                 throw new Exception(trans('all.message.code_is_invalid'), 422);

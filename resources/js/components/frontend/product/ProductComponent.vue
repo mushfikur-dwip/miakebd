@@ -2,6 +2,11 @@
     <LoadingComponent :props="loading" />
     <section class="mb-10 sm:mb-20">
         <div class="container">
+            <router-link v-if="$route.params.brandSlug" :to="{ name: 'frontend.brands' }"
+                class="inline-flex items-center gap-2 mb-4 font-medium text-primary hover:underline">
+                <i class="lab-line-arrow-left rtl:rotate-180" aria-hidden="true"></i>
+                {{ $t('label.all_brands') }}
+            </router-link>
             <!-- Height held for the breadcrumb: it arrives after the products
                  and pushed the whole listing down 24px when it did. -->
             <div v-if="categorySlug" class="min-h-[24px]">
@@ -15,7 +20,7 @@
                          the page by. Every category page used to be headed
                          "Explore All Products". -->
                     <h1 class="text-3xl font-bold capitalize max-sm:text-lg">
-                        {{ pageBrand ? pageBrand.name : (currentCategoryName || $t('label.explore_all_products')) }}
+                        {{ pageBrand ? pageBrand.name : (collectionName || currentCategoryName || $t('label.explore_all_products')) }}
                     </h1>
                     <span v-if="!(loadingContent.isActive && categoryWiseProducts.length === 0)"
                           class="text-xl font-medium capitalize max-sm:text-sm">
@@ -59,7 +64,7 @@
                                     <div class="w-full mb-6 flex flex-col gap-4 px-6 md:px-0">
                                         <label for="sortByNewest" class="flex items-center gap-3 cursor-pointer group">
                                             <input @click="sortByOption($event, 'newest')" v-model="productSortBy"
-                                                value="latest" type="radio" id="sortByNewest" class="cs-custom-radio">
+                                                value="newest" type="radio" id="sortByNewest" class="cs-custom-radio">
                                             <span
                                                 class="font-medium capitalize transition-all duration-500 group-hover:text-primary">
                                                 {{ $t('label.newest') }}
@@ -128,7 +133,7 @@
                                         </div>
                                         <VueSimpleRangeSlider @mouseup="priceOptionRange" @touchend="priceOptionRange"
                                             :keepJustSignificantFigures="true" popover-content-editable="false"
-                                            significant-figures="1" active-bar-color="#A9616B" bar-color="#D9DBE9"
+                                            significant-figures="1" active-bar-color="rgb(var(--primary))" bar-color="rgb(var(--line))"
                                             class="p-1 w-full" :min="0" :max="maxRange" v-model="productPrice.range" />
                                     </div>
                                 </div>
@@ -215,6 +220,8 @@
                         :keep-length="false" />
                 </div>
             </div>
+
+            <CollectionSeoComponent :type="seoType" :slug="seoSlug" @loaded="onCollectionLoaded" />
         </div>
     </section>
 </template>
@@ -233,11 +240,13 @@ import PaginationComponent from "../components/PaginationComponent";
 import LoadingContentComponent from "../components/LoadingContentComponent.vue";
 import ProductCardSkeleton from "../components/ProductCardSkeleton.vue";
 import CategoryBreadcrumbComponent from "../components/CategoryBreadcrumbComponent.vue";
+import CollectionSeoComponent from "./CollectionSeoComponent.vue";
 
 export default {
     name: "ProductComponent",
     components: {
         CategoryBreadcrumbComponent,
+        CollectionSeoComponent,
         LoadingContentComponent,
         ProductCardSkeleton,
         LoadingComponent,
@@ -260,6 +269,9 @@ export default {
                 range: [0, 0]
             },
             maxRange: 0,
+            // The heading of a /product-type or /concern page, from the
+            // collection's own intro request (CollectionSeoComponent).
+            collectionName: null,
             productSearchForm: {
                 page: 1,
                 status: StatusEnum.ACTIVE,
@@ -269,6 +281,12 @@ export default {
                 brand: [],
                 // /brand/:brandSlug - the server resolves it to the brand.
                 brand_slug: null,
+                // /product-type/:typeSlug and /concern/:concernSlug - the
+                // columns seo:generate derives from each product name.
+                type: null,
+                concern: null,
+                // /korean-skincare - the origin page's slug (route meta).
+                origin: null,
                 variation: [],
                 min_price: null,
                 max_price: null
@@ -313,6 +331,33 @@ export default {
         // The brand this listing is for, on /brand/:brandSlug only.
         pageBrand: function () {
             return this.$route.params.brandSlug ? this.$store.getters["frontendProduct/categoryWiseBrand"] : null;
+        },
+        // Which page's intro and questions to show under the products: a
+        // brand or category page only, never the plain /product listing (a
+        // ?category= link canonicalises to the clean path, so it gets none).
+        seoType: function () {
+            if (this.$route.params.brandSlug) {
+                return "brand";
+            }
+            if (this.$route.params.typeSlug) {
+                return "type";
+            }
+            if (this.$route.params.concernSlug) {
+                return "concern";
+            }
+            if (this.originSlug) {
+                return "origin";
+            }
+            return this.$route.params.slug ? "category" : null;
+        },
+        seoSlug: function () {
+            return this.$route.params.brandSlug || this.$route.params.typeSlug || this.$route.params.concernSlug || this.originSlug || this.$route.params.slug || null;
+        },
+        // /korean-skincare and /japanese-skincare share this component; the
+        // route's meta says which origin page this is.
+        originSlug: function () {
+            const slug = this.$route.meta ? this.$route.meta.originSlug : null;
+            return typeof slug === "string" && slug !== "" ? slug : null;
         }
     },
     mounted() {
@@ -334,7 +379,29 @@ export default {
         hideTarget: function (id, cClass) {
             targetService.hideTarget(id, cClass);
         },
+        // A type or concern page is headed by the collection's name; brand and
+        // category pages already have theirs.
+        onCollectionLoaded: function (seo) {
+            this.collectionName = (this.seoType === "type" || this.seoType === "concern") && seo && seo.name ? seo.name : null;
+        },
         ancestorsAndSelf: function () {
+            // A new listing starts clean. The page number, price range and
+            // ticked brands and variations of the previous category, brand or
+            // search were sent along to the new one, which gave it wrong or
+            // empty results (page 3 of a category with one page, say).
+            this.productSearchForm.page = 1;
+            this.productSearchForm.min_price = null;
+            this.productSearchForm.max_price = null;
+            this.productSearchForm.variation = [];
+            this.productVariations = [];
+            this.productBrands = [];
+
+            // ?sort= from the mobile menu's quick links ("New Arrivals").
+            const sort = this.$route.query.sort;
+            const sorts = ["newest", "price_low_to_high", "price_high_to_low", "top_rated"];
+            this.productSearchForm.sort_by = typeof sort === "string" && sorts.includes(sort) ? sort : null;
+            this.productSortBy = this.productSearchForm.sort_by;
+
             const categorySlug = this.categorySlug;
 
             if (categorySlug) {
@@ -357,6 +424,13 @@ export default {
 
             const brandSlug = this.$route.params.brandSlug;
             this.productSearchForm.brand_slug = typeof brandSlug === "string" && brandSlug !== "" ? brandSlug : null;
+
+            const typeSlug = this.$route.params.typeSlug;
+            this.productSearchForm.type = typeof typeSlug === "string" && typeSlug !== "" ? typeSlug : null;
+            const concernSlug = this.$route.params.concernSlug;
+            this.productSearchForm.concern = typeof concernSlug === "string" && concernSlug !== "" ? concernSlug : null;
+            this.productSearchForm.origin = this.originSlug;
+            this.collectionName = null;
 
             if (typeof this.$route.query.brand !== "undefined" && this.$route.query.brand !== "") {
                 this.productSearchForm.brand = JSON.stringify([this.$route.query.brand]);

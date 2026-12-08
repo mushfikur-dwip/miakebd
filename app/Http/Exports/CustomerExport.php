@@ -24,12 +24,16 @@ class CustomerExport implements FromCollection, WithHeadings
     public function collection() : \Illuminate\Support\Collection
     {
         $customerArray = [];
-        $customers     = $this->customerService->list($this->request);
+        // The Excel button sends the search the table is showing - paginate=1
+        // and ten rows a page - which exported one page out of the list. An
+        // export is every customer the filters match.
+        $this->request->merge(['paginate' => 0]);
+        $customers = $this->customerService->list($this->request);
 
         foreach ($customers as $customer) {
             $customerArray[] = [
                 $customer->name,
-                $customer->email,
+                $customer->email ?? '',
                 $customer->country_code . '' . $customer->phone,
                 trans('statuse.' . $customer->status),
             ];

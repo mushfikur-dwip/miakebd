@@ -28,6 +28,18 @@
             <p class="font-medium text-text">{{ this.$t('label.wallet_balance') }}</p>
         </div>
     </div>
+    <div v-if="pendingReviews.length" class="rounded-2xl shadow-card bg-white p-4 sm:p-6 mb-8">
+        <h4 class="text-xl font-bold capitalize mb-5">{{ $t('label.waiting_for_your_review') }}</h4>
+        <ul class="flex flex-col gap-6">
+            <li v-for="item in pendingReviews" :key="item.product_id + '-' + item.order_id"
+                class="pb-6 border-b last:border-0 border-dashed border-gray-100 last:pb-0">
+                <RateProductComponent
+                    :product="{ id: item.product_id, name: item.product_name, image: item.product_image, slug: item.product_slug }"
+                    :review="null" :save="saveReview" :can-manage-photos="true" />
+                <p class="text-xs text-text mt-1">#{{ item.order_serial_no }} &middot; {{ item.delivered_date }}</p>
+            </li>
+        </ul>
+    </div>
     <div class="flex items-center justify-between mb-5">
         <h4 class="text-xl font-bold capitalize">{{ $t('label.order_history') }}</h4>
         <RouterLink :to="{ name: 'frontend.account.orderHistory' }"
@@ -94,7 +106,7 @@
                             <td class="db-table-body-td text-center" colspan="6">
                                 <div class="p-4">
                                     <div class="max-w-[300px] mx-auto mt-2">
-                                        <img class="w-full h-full" :src="setting.not_found" alt="Not Found">
+                                        <img class="w-full h-full art-float" :src="setting.not_found" alt="Not Found">
                                     </div>
                                     <span class="d-block mt-3 text-lg">{{ $t('message.no_data_found') }}</span>
                                 </div>
@@ -106,7 +118,7 @@
     </div>
     <div id="orderReceiptPrint"
         class="fixed inset-0 z-50 p-3 w-screen h-dvh overflow-y-auto bg-black/50 transition-all duration-500 opacity-0 invisible">
-        <div class="w-full max-w-[302px] mx-auto bg-white transition-all duration-500" id="print">
+        <div class="w-full max-w-[860px] mx-auto bg-white transition-all duration-500" id="print">
             <div class="modal-header hidden-print">
                 <button type="button" @click="reset"
                     class="modal-close flex items-center justify-center gap-1.5 py-2 px-4 rounded bg-[#FB4E4E]">
@@ -132,10 +144,11 @@ import targetService from "../../../../services/targetService";
 import orderStatusEnum from "../../../../enums/modules/orderStatusEnum";
 import paymentStatusEnum from "../../../../enums/modules/paymentStatusEnum";
 import OrderReceiptComponent from "../../components/OrderReceiptComponent";
+import RateProductComponent from "../../components/RateProductComponent.vue";
 import print from "vue3-print-nb";
 export default {
     name: "OverviewComponent",
-    components: { LoadingComponent, OrderReceiptComponent },
+    components: { LoadingComponent, OrderReceiptComponent, RateProductComponent },
     directives: {
         print
     },
@@ -147,6 +160,9 @@ export default {
             printObj: {
                 id: "print",
                 popTitle: this.$t("menu.order_receipt"),
+                // An online order prints as an A4 invoice. (vue3-print-nb splits
+                // extraHead on commas, so keep it comma-free.)
+                extraHead: "<style>@page{size:A4;margin:12mm}</style>",
             },
             enums: {
                 paymentStatusEnum: paymentStatusEnum,
@@ -185,7 +201,7 @@ export default {
     mounted() {
         // Fetch fresh settings to get updated wallet_status
         this.$store.dispatch('frontendSetting/lists').catch();
-        
+
         const profile = this.$store.getters.authInfo;
         this.name = profile.name;
         this.totalOrders();
@@ -193,6 +209,8 @@ export default {
         this.totalReturnedOrders();
         this.walletBalance();
         this.list();
+        // A failed list must not break the rest of the overview.
+        this.$store.dispatch('frontendProductReview/pending').catch(() => {});
     },
     computed: {
         setting: function () {
@@ -205,6 +223,9 @@ export default {
             const settings = this.$store.getters['frontendSetting/lists'];
             return settings.wallet_status ?? true;
         },
+        pendingReviews: function () {
+            return this.$store.getters['frontendProductReview/pending'];
+        },
     },
     methods: {
         orderStatusClass: function (status) {
@@ -212,6 +233,9 @@ export default {
         },
         handleOrderReceiptModal: function (order) {
             this.orderId = order.id;
+        },
+        saveReview: function (form, review) {
+            return this.$store.dispatch('frontendProductReview/saveFor', { form, reviewId: review ? review.id : null });
         },
         reset: function () {
             targetService.hideTarget("orderReceiptPrint", 'modal-active');

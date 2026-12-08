@@ -1,85 +1,67 @@
 <template>
     <LoadingComponent :props="loading" />
-    
-    <div class="mb-6">
-        <div class="p-6 rounded-2xl shadow-card bg-white">
-            <div class="flex items-center justify-between mb-6">
-                <div>
-                    <h3 class="text-lg font-bold capitalize mb-1">{{ $t('label.wallet_balance') }}</h3>
-                    <p class="text-sm text-text">{{ $t('label.current_available_balance') }}</p>
-                </div>
-                <div class="text-right">
-                    <h2 class="text-3xl font-bold text-primary">{{ currencyBalance }}</h2>
-                </div>
+
+    <div class="db-card mb-6">
+        <div class="db-card-header border-none flex-wrap gap-3">
+            <div>
+                <h3 class="db-card-title">{{ $t('label.wallet_balance') }}</h3>
+                <p class="text-xs text-gray-500 mt-0.5">{{ $t('label.current_available_balance') }}</p>
             </div>
-            
-            <div class="flex gap-3">
-                <button type="button" @click="showAddCreditModal" 
-                    class="flex-1 py-2.5 px-4 rounded-lg bg-primary text-white font-semibold transition-all duration-300 hover:bg-primary/90">
-                    <i class="lab-line-plus-circle mr-2"></i>
-                    {{ $t('button.add_credit') }}
-                </button>
-                <button type="button" @click="showDeductCreditModal"
-                    class="flex-1 py-2.5 px-4 rounded-lg bg-red-500 text-white font-semibold transition-all duration-300 hover:bg-red-600">
-                    <i class="lab-line-minus-circle mr-2"></i>
-                    {{ $t('button.deduct_credit') }}
-                </button>
-            </div>
+            <div class="text-3xl font-bold text-primary tabular-nums">{{ currencyBalance }}</div>
+        </div>
+        <!-- Moving money needs the edit permission on the server; someone who
+             can only look at the customer is not shown buttons that would fail. -->
+        <div class="px-5 pb-5 flex flex-wrap gap-2" v-if="canEdit">
+            <button type="button" class="db-btn py-2 text-white bg-primary" @click="openMove('add')">
+                <i class="fa-solid fa-circle-plus"></i>
+                <span>{{ $t('button.add_credit') }}</span>
+            </button>
+            <button type="button" class="db-btn py-2 text-white bg-[#FB4E4E]" @click="openMove('deduct')">
+                <i class="fa-solid fa-circle-minus"></i>
+                <span>{{ $t('button.deduct_credit') }}</span>
+            </button>
         </div>
     </div>
 
-    <div class="rounded-2xl shadow-card bg-white">
-        <div class="p-6 border-b border-gray-200">
-            <h3 class="text-lg font-bold capitalize">{{ $t('label.transaction_history') }}</h3>
+    <div class="db-card">
+        <div class="db-card-header border-none">
+            <h3 class="db-card-title">{{ $t('label.transaction_history') }}</h3>
         </div>
-        
-        <div class="overflow-x-auto">
-            <table class="w-full text-left text-sm">
-                <thead class="font-semibold border-b-2 border-gray-200">
-                    <tr>
-                        <th class="p-4">{{ $t('label.transaction_no') }}</th>
-                        <th class="p-4">{{ $t('label.date') }}</th>
-                        <th class="p-4">{{ $t('label.type') }}</th>
-                        <th class="p-4">{{ $t('label.amount') }}</th>
-                        <th class="p-4">{{ $t('label.balance') }}</th>
-                        <th class="p-4">{{ $t('label.note') }}</th>
-                        <th class="p-4">{{ $t('label.admin') }}</th>
+
+        <div class="db-table-responsive">
+            <table class="db-table stripe">
+                <thead class="db-table-head">
+                    <tr class="db-table-head-tr">
+                        <th class="db-table-head-th">{{ $t('label.transaction_no') }}</th>
+                        <th class="db-table-head-th">{{ $t('label.date') }}</th>
+                        <th class="db-table-head-th">{{ $t('label.type') }}</th>
+                        <th class="db-table-head-th text-right">{{ $t('label.amount') }}</th>
+                        <th class="db-table-head-th text-right">{{ $t('label.balance') }}</th>
+                        <th class="db-table-head-th">{{ $t('label.note') }}</th>
+                        <th class="db-table-head-th">{{ $t('label.admin') }}</th>
                     </tr>
                 </thead>
-                <tbody class="font-medium" v-if="transactions.length > 0">
-                    <tr v-for="transaction in transactions" :key="transaction.id">
-                        <td class="p-4 border-t border-gray-100">
-                            <span class="font-semibold">{{ transaction.transaction_no }}</span>
-                        </td>
-                        <td class="p-4 border-t border-gray-100">
-                            {{ transaction.date }}
-                        </td>
-                        <td class="p-4 border-t border-gray-100">
-                            <span class="px-2 py-1 text-xs rounded-full capitalize"
-                                :class="getTypeClass(transaction.type)">
-                                {{ transaction.type.replace('_', ' ') }}
+                <tbody class="db-table-body" v-if="transactions.length > 0">
+                    <tr class="db-table-body-tr" v-for="transaction in transactions" :key="transaction.id">
+                        <td class="db-table-body-td font-medium">{{ transaction.transaction_no }}</td>
+                        <td class="db-table-body-td whitespace-nowrap">{{ transaction.date }}</td>
+                        <td class="db-table-body-td">
+                            <span class="db-table-badge text-xs font-medium" :class="getTypeClass(transaction.type)">
+                                {{ String(transaction.type || '').replace(/_/g, ' ') }}
                             </span>
                         </td>
-                        <td class="p-4 border-t border-gray-100">
-                            <span class="font-semibold" 
-                                :class="transaction.sign === '+' ? 'text-green-600' : 'text-red-600'">
-                                {{ transaction.sign }}{{ transaction.amount }}
-                            </span>
+                        <td class="db-table-body-td text-right font-semibold tabular-nums"
+                            :class="transaction.sign === '+' ? 'text-green-600' : 'text-red-600'">
+                            {{ transaction.sign }}{{ transaction.amount }}
                         </td>
-                        <td class="p-4 border-t border-gray-100">
-                            {{ transaction.balance_after }}
-                        </td>
-                        <td class="p-4 border-t border-gray-100">
-                            <span class="text-xs text-text">{{ transaction.note || '-' }}</span>
-                        </td>
-                        <td class="p-4 border-t border-gray-100">
-                            <span class="text-xs">{{ transaction.admin_name || '-' }}</span>
-                        </td>
+                        <td class="db-table-body-td text-right tabular-nums">{{ transaction.balance_after }}</td>
+                        <td class="db-table-body-td whitespace-normal max-w-xs text-xs text-gray-600">{{ transaction.note || '-' }}</td>
+                        <td class="db-table-body-td text-xs">{{ transaction.admin_name || '-' }}</td>
                     </tr>
                 </tbody>
-                <tbody v-else>
-                    <tr>
-                        <td class="p-8 text-center text-text" colspan="7">
+                <tbody class="db-table-body" v-else>
+                    <tr class="db-table-body-tr">
+                        <td class="db-table-body-td text-center text-gray-500 py-8" colspan="7">
                             {{ $t('message.no_data_found') }}
                         </td>
                     </tr>
@@ -87,17 +69,19 @@
             </table>
         </div>
 
-        <div class="p-4 border-t border-gray-200" v-if="pagination && pagination.total > pagination.per_page">
+        <div class="flex items-center justify-between border-t border-gray-200 bg-white px-4 py-6"
+            v-if="transactions.length > 0 && pagination && pagination.total > pagination.per_page">
             <PaginationSMBox :pagination="pagination" :method="getTransactions" />
             <div class="hidden sm:flex sm:flex-1 sm:items-center sm:justify-between">
-                <PaginationTextComponent :props="{ page: search.page }" />
+                <!-- The text wants from/to/total - the page's meta, not the page number. -->
+                <PaginationTextComponent :props="{ page: pagination }" />
                 <PaginationBox :pagination="pagination" :method="getTransactions" />
             </div>
         </div>
     </div>
 
-    <WalletAddCreditModal v-if="addCreditModalActive" :customerId="customerId" @close="closeAddCreditModal" @success="handleSuccess" />
-    <WalletDeductCreditModal v-if="deductCreditModalActive" :customerId="customerId" @close="closeDeductCreditModal" @success="handleSuccess" />
+    <WalletCreditModal v-if="move" :customer-id="customerId" :mode="move" :balance="currencyBalance"
+        @close="move = null" @success="moved" />
 </template>
 
 <script>
@@ -105,12 +89,13 @@ import LoadingComponent from "../components/LoadingComponent.vue";
 import PaginationTextComponent from "../components/pagination/PaginationTextComponent.vue";
 import PaginationBox from "../components/pagination/PaginationBox.vue";
 import PaginationSMBox from "../components/pagination/PaginationSMBox.vue";
-import WalletAddCreditModal from "./WalletAddCreditModal.vue";
-import WalletDeductCreditModal from "./WalletDeductCreditModal.vue";
+import WalletCreditModal from "./WalletCreditModal.vue";
+import alertService from "../../../services/alertService";
+import appService from "../../../services/appService";
 
 export default {
     name: "CustomerWalletComponent",
-    components: { LoadingComponent, PaginationTextComponent, PaginationBox, PaginationSMBox, WalletAddCreditModal, WalletDeductCreditModal },
+    components: { LoadingComponent, PaginationTextComponent, PaginationBox, PaginationSMBox, WalletCreditModal },
     props: {
         customerId: {
             type: Number,
@@ -127,10 +112,10 @@ export default {
                 page: 1,
                 per_page: 10,
                 order_column: 'id',
-                order_by: 'desc'
+                order_type: 'desc'
             },
-            addCreditModalActive: false,
-            deductCreditModalActive: false
+            // 'add' or 'deduct' while the dialog is open.
+            move: null,
         }
     },
     computed: {
@@ -142,7 +127,10 @@ export default {
         },
         pagination() {
             return this.$store.getters['customerWallet/pagination'];
-        }
+        },
+        canEdit() {
+            return !!appService.permissionChecker('customers_edit');
+        },
     },
     mounted() {
         this.loadWalletData();
@@ -154,6 +142,7 @@ export default {
                 this.getTransactions();
             }).catch((err) => {
                 this.loading.isActive = false;
+                alertService.downloadError(err);
             });
         },
         getTransactions(page = 1) {
@@ -166,23 +155,14 @@ export default {
                 this.loading.isActive = false;
             }).catch((err) => {
                 this.loading.isActive = false;
+                alertService.downloadError(err);
             });
         },
-        showAddCreditModal() {
-            this.addCreditModalActive = true;
+        openMove(mode) {
+            this.move = mode;
         },
-        closeAddCreditModal() {
-            this.addCreditModalActive = false;
-        },
-        showDeductCreditModal() {
-            this.deductCreditModalActive = true;
-        },
-        closeDeductCreditModal() {
-            this.deductCreditModalActive = false;
-        },
-        handleSuccess() {
-            this.addCreditModalActive = false;
-            this.deductCreditModalActive = false;
+        moved() {
+            this.move = null;
             this.loadWalletData();
         },
         getTypeClass(type) {

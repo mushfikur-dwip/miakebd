@@ -77,9 +77,10 @@ class OrderTotals
     {
         $decimals = (int) env('CURRENCY_DECIMAL_POINT', 2);
 
-        $subtotal = 0.0;
-        $tax      = 0.0;
-        $lines    = [];
+        $subtotal   = 0.0;
+        $tax        = 0.0;
+        $lines      = [];
+        $perProduct = [];
 
         foreach ($products as $index => $line) {
             // The line price is the one OrderPriceGuard has just proven, so the
@@ -90,8 +91,14 @@ class OrderTotals
 
             // The product page and side cart stop at this limit, but the cart
             // page never did and the server never checked. 0 means no limit.
+            //
+            // Against the product's running total, not the line: the same
+            // product split over two lines (each variation is its own line)
+            // used to pass a limit of 1 with 1 + 1.
+            $perProduct[(int) $line->product_id] = ($perProduct[(int) $line->product_id] ?? 0) + $quantity;
+
             $limit = (int) ($product?->maximum_purchase_quantity ?? 0);
-            if ($limit > 0 && $quantity > $limit) {
+            if ($limit > 0 && $perProduct[(int) $line->product_id] > $limit) {
                 throw new Exception(trans('all.message.purchase_limit_exceeded', [
                     'max'  => $limit,
                     'name' => $product->name,
@@ -167,7 +174,7 @@ class OrderTotals
      * arithmetic (percentage of the unit price, times quantity), fed with the
      * database's rates rather than the ones the browser carried.
      */
-    private static function lineTax(?Product $product, float $price, int $quantity): array
+    public static function lineTax(?Product $product, float $price, int $quantity): array
     {
         $perUnit = 0.0;
         $taxes   = [];
@@ -198,7 +205,22 @@ class OrderTotals
      */
     private static function shipping(array $attributes, array $lines): float
     {
-        if ((int) ($attributes['order_type'] ?? 0) !== OrderType::DELIVERY) {
+        $address = Address::find($attributes['shipping_id'] ?? 0);
+
+        return self::deliveryCharge((int) ($attributes['order_type'] ?? 0), $address?->country, $address?->state, $lines);
+    }
+
+    /**
+     * The checkout's delivery charge for a country and district, without a
+     * saved address - what an order staff type in (Online Orders -> Add
+     * Order) is quoted. No district (or no matching area) pays the area-wise
+     * default, exactly like an address outside the listed areas.
+     *
+     * @param  array<int, array{product: ?Product, quantity: int}>  $lines
+     */
+    public static function deliveryCharge(int $orderType, ?string $country, ?string $state, array $lines): float
+    {
+        if ($orderType !== OrderType::DELIVERY) {
             return 0.0;
         }
 
@@ -227,14 +249,13 @@ class OrderTotals
         }
 
         if ($method === ShippingMethod::AREA_WISE) {
-            $address = Address::find($attributes['shipping_id'] ?? 0);
-            $cost    = (float) $setting('shipping_setup_area_wise_default_cost');
+            $cost = (float) $setting('shipping_setup_area_wise_default_cost');
 
-            if ($address) {
+            if ($country !== null || $state !== null) {
                 // Same order the storefront lists them in, and the same rule:
                 // the last matching area wins.
                 foreach (OrderArea::orderBy('id', 'desc')->get() as $area) {
-                    if ($area->country === $address->country && $area->state === $address->state) {
+                    if ($area->country === $country && $area->state === $state) {
                         $cost = (float) $area->shipping_cost;
                     }
                 }

@@ -65,7 +65,11 @@ class ScheduleFallback
             'tiktok-events' => [60, fn () => self::sendTikTokEvents()],
             'product-feed' => [3600, fn () => Artisan::call('feeds:products')],
             'sitemap' => [86400, fn () => Artisan::call('sitemap:generate')],
+            'llms' => [86400, fn () => Artisan::call('seo:llms')],
+            'seo-generate' => [86400, fn () => Artisan::call('seo:generate')],
             'indexnow' => [3600, fn () => Artisan::call('indexnow:submit')],
+            'search-log-prune' => [86400, fn () => Artisan::call('search-log:prune')],
+            'review-reminders' => [3600, fn () => Artisan::call('reviews:remind')],
         ];
     }
 

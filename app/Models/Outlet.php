@@ -27,4 +27,10 @@ class Outlet extends Model
         // Calculation page turns bKash / Nagad agent service on or off.
         'mfs_enabled'  => 'boolean',
     ];
+
+    /** Staff limited to this branch (Employees page); see App\Support\BranchAccess. */
+    public function users(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'outlet_user')->withTimestamps();
+    }
 }

@@ -14,6 +14,7 @@ use App\Events\SendOrderGotSms;
 use App\Events\SendOrderMail;
 use App\Events\SendOrderPush;
 use App\Events\SendOrderSms;
+use App\Events\SendOnlineOrderTelegram;
 use App\Http\Requests\PaymentRequest;
 use App\Libraries\AppLibrary;
 use App\Models\Currency;
@@ -22,6 +23,8 @@ use App\Models\PaymentGateway;
 use App\Models\Stock;
 use App\Models\ThemeSetting;
 use App\Services\PaymentManagerService;
+use App\Services\StockGuard;
+use App\Support\OnlinePacking;
 use App\Support\PaymentLink;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
@@ -89,6 +92,14 @@ class PaymentController extends Controller
         // unpaid order by posting its id.
         if (!PaymentLink::granted($request, $order->id)) {
             return redirect()->route('home');
+        }
+
+        // A paid order has nothing left to pay. index() refuses to show the
+        // page for one, but a browser that opened it earlier could post the
+        // form again: the wallet gateway debited the balance once more each
+        // time, and an online gateway would start a second charge.
+        if ((int) $order->payment_status === PaymentStatus::PAID || !blank($order->transaction)) {
+            return redirect()->route('payment.successful', ['order' => $order]);
         }
 
         // paymentMethod becomes a class name; only real gateways get that far.
@@ -186,13 +197,37 @@ class PaymentController extends Controller
                         $order->save();
 
                         // Same commit the gateways perform: until this runs the
-                        // stock is still provisional and is not deducted.
+                        // stock is still provisional and is not deducted. The
+                        // lines come off the packing branch, if one is chosen.
+                        app(OnlinePacking::class)->assign($order);
+                        $placed = Stock::where([
+                            'model_id'   => $order->id,
+                            'model_type' => Order::class,
+                            'status'     => Status::INACTIVE,
+                        ])->get();
                         Stock::where([
                             'model_id'   => $order->id,
                             'model_type' => Order::class,
                             'status'     => Status::INACTIVE,
                         ])->update(['status' => Status::ACTIVE]);
+                        // Paid already, so never refused here: marked beyond
+                        // stock where it went past a shelf, last unit announced.
+                        app(StockGuard::class)->settle(app(StockGuard::class)->changesOf($placed, 1, false), false, true);
                     });
+                }
+
+                // Only an order a gateway (or the wallet block above) actually
+                // committed is a real order. Idempotency alone stops the same
+                // id firing twice, but it does not tell a paid order from a
+                // checkout the customer abandoned at the gateway: walking
+                // order ids sent the shop a billable "new order" SMS for every
+                // abandoned one, and took the token of an order still at the
+                // gateway, so its real confirmation later sent nothing at all.
+                // The token is handed back, because the order may yet be paid.
+                if ((int) $order->active !== Ask::YES) {
+                    $this->releaseConfirmation($order);
+
+                    return redirect('/account/order-details/' . $order->id . '?status=success');
                 }
 
                 // After the response, not before it. The queue is `sync` on
@@ -227,6 +262,13 @@ class PaymentController extends Controller
             SendOrderGotPush::dispatch(['order_id' => $order->id]);
         } catch (\Exception $e) {
             $this->releaseConfirmation($order, $e);
+        } finally {
+            // The shop's Telegram chat, like the POS sale alerts. In finally:
+            // the mail and push listeners above can throw, and a broken mail
+            // server must not keep the shop from hearing about the order. It
+            // never throws itself, and sends once per order however often
+            // this runs (a failure above lets a refresh run it again).
+            SendOnlineOrderTelegram::dispatch(['order_id' => $order->id]);
         }
     }
 
@@ -236,9 +278,14 @@ class PaymentController extends Controller
      * permanently unconfirmed with no way to retry — a refresh would find the
      * token already taken and skip the work silently.
      */
-    private function releaseConfirmation(Order $order, \Exception $e): void
+    private function releaseConfirmation(Order $order, ?\Exception $e = null): void
     {
-        Log::error('Order confirmation failed for #' . $order->id . ': ' . $e->getMessage());
+        // No exception: the order simply was not committed yet (an abandoned
+        // checkout, or one still at the gateway). That is not a fault, and the
+        // token goes back so the real confirmation can still claim it.
+        if ($e !== null) {
+            Log::error('Order confirmation failed for #' . $order->id . ': ' . $e->getMessage());
+        }
 
         try {
             Cache::forget('order-confirmed-' . $order->id);

@@ -177,9 +177,9 @@ export default {
     margin: 16px 0 0;
     padding: 10px 13px;
     border-radius: 9px;
-    background: #f7f8fa;
+    background: rgb(var(--cream));
     font-size: 12.5px;
-    color: #6e7191;
+    color: rgb(var(--text));
 }
 
 .guest-tip svg {

@@ -115,4 +115,32 @@ return [
         'name' => env('MAIL_FROM_NAME', 'Example'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Markdown Mail Settings
+    |--------------------------------------------------------------------------
+    |
+    | If you are using Markdown based email rendering, you may configure your
+    | theme and component paths here, allowing you to customize the design
+    | of the emails. Or, you may simply stick with the Laravel defaults.
+    |
+    | Theme and paths are the framework's defaults. The Autolink extension
+    | turns a bare URL into a link: Laravel's mail Markdown loads only the
+    | CommonMark core and table extensions, so the review link in an order
+    | message would otherwise arrive as plain text.
+    |
+    */
+
+    'markdown' => [
+        'theme' => env('MAIL_MARKDOWN_THEME', 'default'),
+
+        'paths' => [
+            resource_path('views/vendor/mail'),
+        ],
+
+        'extensions' => [
+            \League\CommonMark\Extension\Autolink\AutolinkExtension::class,
+        ],
+    ],
+
 ];

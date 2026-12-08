@@ -119,6 +119,7 @@ class ProductMetaResolver
     public static function forget(string $slug): void
     {
         Cache::forget('suglow_product_meta:' . $slug);
+        ProductSeoContent::forget($slug);
     }
 
     /**

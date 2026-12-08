@@ -8,8 +8,10 @@ use App\Libraries\QueryExceptionLibrary;
 use App\Models\NotificationSetting;
 use Dipokhalder\EnvEditor\EnvEditor;
 use Exception;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
 use Dipokhalder\Settings\Facades\Settings;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 class NotificationService
 {
@@ -46,10 +48,7 @@ class NotificationService
                 Settings::group('notification')->set($request->validated());
 
                 if ($request->notification_fcm_json_file) {
-                    $newFilename = 'service-account-file' . '.' . $request->file('notification_fcm_json_file')->getClientOriginalExtension();
-                    $setting = NotificationSetting::where('key', 'notification_fcm_json_file')->first();
-                    $setting->clearMediaCollection('notification-file');
-                    $setting->addMedia($request->file('notification_fcm_json_file'))->usingFileName($newFilename)->toMediaCollection('notification-file');
+                    $this->storeServiceAccountKey($request->file('notification_fcm_json_file'));
                 }
                 return $this->list();
             } else {
@@ -59,5 +58,24 @@ class NotificationService
             Log::info($exception->getMessage());
             throw new Exception(QueryExceptionLibrary::message($exception), 422);
         }
+    }
+
+    /**
+     * The Firebase service-account file is a private key. It used to sit on
+     * the public disk - at a guessable /storage/{media id}/ path that
+     * LiteSpeed serves straight from disk - under the client's extension. It
+     * is kept on the private disk under a fixed name; the old one goes only
+     * once the new one is in.
+     */
+    public function storeServiceAccountKey(UploadedFile $file): Media
+    {
+        $setting = NotificationSetting::where('key', 'notification_fcm_json_file')->firstOrFail();
+
+        $media = $setting->addMedia($file)
+            ->usingFileName(NotificationSetting::KEY_FILE)
+            ->toMediaCollection('notification-file', NotificationSetting::KEY_DISK);
+        $setting->clearMediaCollectionExcept('notification-file', [$media]);
+
+        return $media;
     }
 }

@@ -6,28 +6,28 @@
                     class=" w-full h-full object-cover rounded-full border-2 border-white">
             </RouterLink>
             <h3 class="capitalize text-lg font-semibold text-center mb-0.5">{{ profile.name }}</h3>
-            <p class="text-center text-text" v-if="profile.phone">{{ profile.country_code }}{{ profile.phone }}</p>
+            <p class="text-center text-text" v-if="profile.phone" dir="ltr">{{ phoneText(profile.phone, profile.country_code) }}</p>
         </div>
         <nav class="flex flex-col">
             <router-link
                 class="profile-link font-medium flex items-center gap-4 capitalize py-3 px-4 group hover:text-primary transition-all duration-500"
                 :to="{ name: 'frontend.account.overview' }">
                 <i
-                    class="lab lab-fill-dashboard text-[#A0A3BD] group-hover:text-primary transition-all duration-500"></i>
+                    class="lab lab-fill-dashboard text-muted group-hover:text-primary transition-all duration-500"></i>
                 <span>{{ $t('menu.overview') }}</span>
             </router-link>
 
             <router-link
                 class="profile-link font-medium flex items-center gap-4 capitalize py-3 px-4 group hover:text-primary transition-all duration-500"
                 :to="{ name: 'frontend.account.orderHistory' }">
-                <i class="lab lab-fill-bag text-[#A0A3BD] group-hover:text-primary transition-all duration-500"></i>
+                <i class="lab lab-fill-bag text-muted group-hover:text-primary transition-all duration-500"></i>
                 <span>{{ $t('menu.order_history') }}</span>
             </router-link>
 
             <router-link
                 class="profile-link font-medium flex items-center gap-4 capitalize py-3 px-4 group hover:text-primary transition-all duration-500"
                 :to="{ name: 'frontend.account.returnOrders' }">
-                <i class="lab lab-fill-refresh text-[#A0A3BD] group-hover:text-primary transition-all duration-500"></i>
+                <i class="lab lab-fill-refresh text-muted group-hover:text-primary transition-all duration-500"></i>
                 <span>{{ $t('menu.return_orders') }}</span>
             </router-link>
 
@@ -35,21 +35,21 @@
                 v-if="walletStatus"
                 class="profile-link font-medium flex items-center gap-4 capitalize py-3 px-4 group hover:text-primary transition-all duration-500"
                 :to="{ name: 'frontend.account.wallet' }">
-                <i class="lab lab-fill-wallet text-[#A0A3BD] group-hover:text-primary transition-all duration-500"></i>
+                <i class="lab lab-fill-wallet text-muted group-hover:text-primary transition-all duration-500"></i>
                 <span>{{ $t('button.wallet') }}</span>
             </router-link>
 
             <router-link
                 class="profile-link font-medium flex items-center gap-4 capitalize py-3 px-4 group hover:text-primary transition-all duration-500"
                 :to="{ name: 'frontend.account.accountInfo' }">
-                <i class="lab lab-fill-user text-[#A0A3BD] group-hover:text-primary transition-all duration-500"></i>
+                <i class="lab lab-fill-user text-muted group-hover:text-primary transition-all duration-500"></i>
                 <span>{{ $t('menu.account_info') }}</span>
             </router-link>
 
             <router-link
                 class="profile-link font-medium flex items-center gap-4 capitalize py-3 px-4 group hover:text-primary transition-all duration-500"
                 :to="{ name: 'frontend.account.changePassword' }">
-                <i class="lab lab-fill-key text-[#A0A3BD] group-hover:text-primary transition-all duration-500"></i>
+                <i class="lab lab-fill-key text-muted group-hover:text-primary transition-all duration-500"></i>
                 <span>{{ $t('menu.change_password') }}</span>
             </router-link>
 
@@ -57,7 +57,7 @@
                 class="profile-link font-medium flex items-center gap-4 capitalize py-3 px-4 group hover:text-primary transition-all duration-500"
                 :to="{ name: 'frontend.account.address' }">
                 <i
-                    class="lab lab-fill-location text-[#A0A3BD] group-hover:text-primary transition-all duration-500"></i>
+                    class="lab lab-fill-location text-muted group-hover:text-primary transition-all duration-500"></i>
                 <span>{{ $t('menu.address') }}</span>
             </router-link>
         </nav>
@@ -65,6 +65,8 @@
 </template>
 
 <script>
+import phoneService from "../../../services/phoneService";
+
 export default {
     name: "AccountMenuComponent",
     data() {
@@ -85,6 +87,11 @@ export default {
         walletStatus: function () {
             const settings = this.$store.getters['frontendSetting/lists'];
             return settings.wallet_status ?? true;
+        },
+    },
+    methods: {
+        phoneText: function (phone, countryCode) {
+            return phoneService.display(phone, countryCode);
         },
     }
 };

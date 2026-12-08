@@ -8,6 +8,7 @@ use App\Enums\SwitchBox;
 use App\Models\NotificationAlert;
 use App\Models\Order;
 use App\Models\User;
+use App\Support\OrderMessage;
 use Exception;
 use Illuminate\Support\Facades\Log;
 
@@ -16,6 +17,7 @@ class OrderPushNotificationBuilder
     public int $orderId;
     public mixed $status;
     public object $order;
+    private ?User $user = null;
 
     public function __construct($orderId, $status)
     {
@@ -27,15 +29,15 @@ class OrderPushNotificationBuilder
     public function send(): void
     {
         if (!blank($this->order)) {
-            $user = User::find($this->order->user_id);
-            if (!blank($user)) {
-                if (!blank($user->web_token) || !blank($user->device_token)) {
+            $this->user = User::find($this->order->user_id);
+            if (!blank($this->user)) {
+                if (!blank($this->user->web_token) || !blank($this->user->device_token)) {
                     $fcmTokenArray = [];
-                    if (!blank($user->web_token)) {
-                        $fcmTokenArray[] = $user->web_token;
+                    if (!blank($this->user->web_token)) {
+                        $fcmTokenArray[] = $this->user->web_token;
                     }
-                    if (!blank($user->device_token)) {
-                        $fcmTokenArray[] = $user->device_token;
+                    if (!blank($this->user->device_token)) {
+                        $fcmTokenArray[] = $this->user->device_token;
                     }
                     $this->message($fcmTokenArray, $this->status, $this->orderId);
                 }
@@ -64,6 +66,7 @@ class OrderPushNotificationBuilder
     private function notification($fcmTokenArray, $orderId, $message): void
     {
         try {
+            $message           = OrderMessage::fill($message, $this->order, $this->user);
             $pushNotification = (object)[
                 'title'       => 'Order Notification',
                 'description' => $message,

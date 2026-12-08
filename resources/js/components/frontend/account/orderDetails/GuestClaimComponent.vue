@@ -13,22 +13,34 @@
                 <h3 class="text-xl sm:text-2xl font-bold text-heading mt-4 mb-1.5">
                     {{ $t('label.save_your_order_history') }}
                 </h3>
-                <p class="text-sm text-paragraph mb-6 max-w-lg">
+                <p class="text-sm text-paragraph mb-4 max-w-lg">
                     {{ $t('message.guest_claim_intro') }}
                 </p>
 
-                <button type="button" class="claim-cta" @click="step = 'phone'">
-                    <span class="flex items-center justify-center gap-2">
+                <div class="mb-5 max-w-lg">
+                    <PolicyAgreeComponent v-model="agreed" @update:modelValue="error = null" />
+                    <small class="field-alert text-xs" v-if="error">{{ error }}</small>
+                </div>
+
+                <!-- One tap: the code goes straight to the number this order
+                     was placed on. -->
+                <button type="button" class="claim-cta" :disabled="loading" @click="start">
+                    <span v-if="!loading" class="flex items-center justify-center gap-2">
                         {{ $t('button.create_my_account') }}
                         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                              stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M5 12h14M13 6l6 6-6 6" />
                         </svg>
                     </span>
+                    <span v-else class="flex items-center justify-center gap-2">
+                        <span class="claim-spinner" aria-hidden="true"></span>
+                        {{ $t('label.please_wait') }}
+                    </span>
                 </button>
             </div>
 
-            <!-- Step 2 — the customer types the number the order was placed on. -->
+            <!-- Step 2 — only when the session has no usable number: the
+                 customer types the number the order was placed on. -->
             <form v-else-if="step === 'phone'" class="claim-step" @submit.prevent="sendOtp" novalidate>
                 <h3 class="text-lg sm:text-xl font-bold text-heading mb-1.5">
                     {{ $t('label.verify_your_number') }}
@@ -49,7 +61,7 @@
                             type="tel"
                             inputmode="numeric"
                             autocomplete="tel-national"
-                            placeholder="1XXXXXXXXX"
+                            placeholder="01XXXXXXXXX"
                             class="w-full h-full bg-transparent text-sm font-medium outline-none"
                         />
                     </div>
@@ -77,7 +89,7 @@
                 </h3>
                 <p class="text-sm text-paragraph mb-6">
                     {{ $t('message.code_sent_to') }}
-                    <span class="font-semibold text-heading">{{ form.country_code }}{{ form.phone }}</span>
+                    <span class="font-semibold text-heading" dir="ltr">{{ phoneText(form.phone, form.country_code) }}</span>
                 </p>
 
                 <div
@@ -183,6 +195,8 @@
 <script>
 import appService from "../../../../services/appService";
 import alertService from "../../../../services/alertService";
+import phoneService from "../../../../services/phoneService";
+import PolicyAgreeComponent from "../../components/PolicyAgreeComponent.vue";
 
 // Fallback only. The real length comes from the otp_digit_limit site setting,
 // the same one OtpManagerService generates against for forgot-password, so the
@@ -192,9 +206,12 @@ const RESEND_SECONDS = 45;
 
 export default {
     name: "GuestClaimComponent",
+    components: { PolicyAgreeComponent },
     data() {
         return {
             step: "intro",
+            // The store policies are agreed to when the account is created.
+            agreed: false,
             loading: false,
             done: false,
             error: null,
@@ -238,10 +255,39 @@ export default {
         phoneNumber: function (e) {
             return appService.phoneNumber(e);
         },
+        phoneText: function (phone, countryCode) {
+            return phoneService.display(phone, countryCode);
+        },
+        /**
+         * "Create my account": the guest session already holds the number the
+         * order was placed on, so the code is sent there at once instead of
+         * asking for it again. The code is what proves the number; filling it
+         * in for them proves nothing either way.
+         */
+        start: function () {
+            if (!this.agreed) {
+                this.error = this.$t("message.agree_policies_required");
+                return;
+            }
+
+            const user = this.$store.getters.authInfo || {};
+            const phone = phoneService.local(user.phone);
+
+            if (!phoneService.isValid(phone)) {
+                this.error = null;
+                this.step = "phone";
+                return;
+            }
+
+            this.form.phone = phone;
+            this.form.country_code = user.country_code || "+880";
+            this.sendOtp();
+        },
         confettiStyle: function (n) {
             // Deterministic spread — no randomness, so it looks the same every
             // time and never lands badly.
-            const palette = ["#1AB759", "#FFBC1F", "#0072F4", "#FD0063", "#9353DE"];
+            // The logo's colours: rose, gold, blush, light gold, espresso.
+            const palette = ["rgb(var(--primary))", "rgb(var(--gold))", "rgb(var(--blush))", "#DEC186", "rgb(var(--secondary))"];
             return {
                 left: `${(n * 7) % 100}%`,
                 background: palette[n % palette.length],
@@ -445,7 +491,7 @@ export default {
     font-size: 0.95rem;
     font-weight: 500;
     background: #ffffff;
-    border: 1px solid #d9dbe9;
+    border: 1px solid rgb(var(--line));
     border-radius: 0.75rem;
     transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
@@ -471,8 +517,8 @@ export default {
     padding-right: 0.6rem;
     font-size: 0.8rem;
     font-weight: 600;
-    color: #6e7191;
-    border-right: 1px solid #eff0f6;
+    color: rgb(var(--text));
+    border-right: 1px solid rgb(var(--cream-deep));
 }
 
 /* OTP grid */
@@ -496,9 +542,9 @@ export default {
     text-align: center;
     font-size: 1.15rem;
     font-weight: 700;
-    color: #1f1f39;
+    color: rgb(var(--heading));
     background: #ffffff;
-    border: 1.5px solid #d9dbe9;
+    border: 1.5px solid rgb(var(--line));
     border-radius: 0.75rem;
     transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s cubic-bezier(0.22, 1.15, 0.36, 1);
 }
@@ -556,9 +602,9 @@ export default {
     border-radius: 9999px;
     font-weight: 600;
     font-size: 0.9rem;
-    color: #6e7191;
+    color: rgb(var(--text));
     background: transparent;
-    border: 1.5px solid #eff0f6;
+    border: 1.5px solid rgb(var(--cream-deep));
     transition: color 0.2s ease, border-color 0.2s ease;
 }
 

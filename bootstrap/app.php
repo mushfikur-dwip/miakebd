@@ -6,6 +6,7 @@ use App\Http\Middleware\FlushPublicResponses;
 use App\Http\Middleware\Idempotent;
 use App\Http\Middleware\CaptureMetaClickIds;
 use App\Http\Middleware\CaptureTikTokClickId;
+use App\Http\Middleware\EnsureBranchAccess;
 use App\Http\Middleware\EnsureNotInstalled;
 use App\Http\Middleware\EnsureStaff;
 use App\Http\Middleware\EnsureUserIsActive;
@@ -56,14 +57,25 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
         // Page loads only: saves Meta's ad-click and browser ids as cookies so
         // a sale is still credited to its ad when the pixel script is blocked.
+        // QueueLandingEvents reports the landing page's PageView/ViewContent
+        // from the server, after the response - see App\Support\LandingEvents.
         $middleware->web(append: [
             CaptureMetaClickIds::class,
             CaptureTikTokClickId::class,
+            \App\Http\Middleware\QueueLandingEvents::class,
+        ]);
+        // The sign-in token travels in an HttpOnly cookie for the shop's own
+        // JavaScript (App\Support\AuthCookie); this copies it into the
+        // Authorization header Sanctum reads, before any route middleware.
+        $middleware->api(prepend: [
+            \App\Http\Middleware\AuthTokenFromCookie::class,
         ]);
         // Meta's and TikTok's own cookies, read by their pixels in the browser
         // and by the Conversions/Events APIs on the server. Encrypting them
         // would make both see gibberish. They hold ad ids, nothing of ours.
-        $middleware->encryptCookies(except: ['_fbc', '_fbp', '_ttp', CaptureTikTokClickId::COOKIE]);
+        // The auth cookie is a Sanctum token, itself a random secret that is
+        // only ever compared by hash; the web group must not try to decrypt it.
+        $middleware->encryptCookies(except: ['_fbc', '_fbp', '_ttp', CaptureTikTokClickId::COOKIE, \App\Support\AuthCookie::NAME]);
         $middleware->validateCsrfTokens(
             except: [
                 '/payment/sslcommerz/*',
@@ -91,6 +103,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'not-installed' => EnsureNotInstalled::class,
             'active' => EnsureUserIsActive::class,
             'staff' => EnsureStaff::class,
+            'branch' => EnsureBranchAccess::class,
             'cache.public' => CachePublicResponse::class,
             'flush.public' => FlushPublicResponses::class,
             'idempotent' => Idempotent::class,

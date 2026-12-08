@@ -7,6 +7,7 @@ use Exception;
 use GuzzleHttp\Client;
 use App\Models\NotificationSetting;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Dipokhalder\Settings\Facades\Settings;
 use Google\Auth\Credentials\ServiceAccountCredentials;
 
@@ -70,20 +71,11 @@ class FirebaseService
 
     function getAccessToken()
     {
-
-        $keyFilePath = NotificationSetting::where(['key' => 'notification_fcm_json_file'])->first()->file;
-        $parsed_url = parse_url($keyFilePath);
-
-        if (isset($parsed_url['path'])) {
-            $relative_path = ltrim($parsed_url['path'], '/storage');
-            $this->filePath = storage_path('app/public/' . $relative_path);
-        } else {
-            throw new Exception('No file found in the URL');
-        }
+        $this->filePath = $this->keyFilePath();
 
         $SCOPES = ['https://www.googleapis.com/auth/cloud-platform'];
 
-        if (!file_exists($this->filePath)) {
+        if ($this->filePath === null || !file_exists($this->filePath)) {
             throw new Exception('Service account key file not found');
         }
 
@@ -95,5 +87,18 @@ class FirebaseService
         } else {
             throw new Exception('Failed to fetch access token');
         }
+    }
+
+    /**
+     * The service-account key on whichever disk holds it: the private one
+     * (NotificationService::storeServiceAccountKey), or the public one until
+     * the migration that moves it has run. It used to be worked out from the
+     * file's public URL.
+     */
+    public function keyFilePath(): ?string
+    {
+        $media = NotificationSetting::where(['key' => 'notification_fcm_json_file'])->first()?->getFirstMedia('notification-file');
+
+        return $media ? Storage::disk($media->disk)->path($media->getPathRelativeToRoot()) : null;
     }
 }

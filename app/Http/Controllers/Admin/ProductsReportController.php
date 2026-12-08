@@ -72,10 +72,7 @@ class ProductsReportController extends AdminController implements HasMiddleware
             $copyright   = Settings::group('site')->get('site_copyright');
             $products = $this->productService->productReport($request);
 
-            $imagePath = ThemeSetting::where(['key' => 'theme_logo'])->first()?->logo;
-            $response = Http::withOptions(['verify' => false])->get($imagePath);
-            $data = $response->body();
-            $theme_logo = 'data:image/png;base64,' . base64_encode($data);
+            $theme_logo = \App\Support\ThemeLogoDataUri::get();
 
             $pdf = Pdf::loadView('reports.productReport', compact('company', 'theme_logo', 'products', 'copyright'))
                 ->setPaper('a4');

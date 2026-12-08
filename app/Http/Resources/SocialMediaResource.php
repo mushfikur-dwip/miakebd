@@ -28,7 +28,9 @@ class SocialMediaResource extends JsonResource
             "social_media_facebook"  => $this->info['social_media_facebook'],
             "social_media_instagram" => $this->info['social_media_instagram'],
             "social_media_twitter"   => $this->info['social_media_twitter'],
-            "social_media_youtube"   => $this->info['social_media_youtube']
+            "social_media_youtube"   => $this->info['social_media_youtube'],
+            // Added 2026-10-23; installs from before have no row for it.
+            "social_media_tiktok"    => $this->info['social_media_tiktok'] ?? null,
 
         ];
     }

@@ -29,6 +29,9 @@ class SimpleOrderResource extends JsonResource
             'transaction'             => new TransactionResource($this->transaction),
             'order_type'              => $this->order_type,
             'pos_payment_method_name' => trans("posPaymentMethod." . $this->pos_payment_method),
+            'pos_payment_method'      => $this->pos_payment_method,
+            // For a split sale: how it was paid, part by part.
+            'pos_payment_note'        => $this->pos_payment_note,
         ];
     }
 }

@@ -70,6 +70,7 @@
                         <input type="number" v-model="temp.quantity" v-on:keypress="onlyNumber($event)"
                             v-on:keyup="quantityUp" class="text-center w-full h-5 text-sm font-medium">
                         <button @click.prevent="quantityIncrement" type="button"
+                            :class="Number(temp.quantity) >= room ? 'cursor-not-allowed opacity-40' : ''"
                             class="lab-fill-circle-plus text-lg leading-none transition-all duration-300 hover:text-primary"></button>
                     </div>
                     <div v-if="!initialVariations.length || selectedVariation != null">
@@ -78,8 +79,17 @@
                             <b>({{ temp.stock }}) </b>
                             {{ product.unit }}
                         </p>
-                        <p v-else class="capitalize text-danger">
+                        <!-- Nothing on this branch's shelf: refused while the switch is
+                             on, sold beyond stock while it is off. -->
+                        <p v-else-if="temp.stockLimited" class="capitalize text-danger">
                             {{ $t('label.stock_out') }}
+                        </p>
+                        <p v-else class="text-amber-700">
+                            {{ $t('message.no_stock_can_sell') }}
+                        </p>
+                        <!-- Some already in the cart: the + stops at what is left. -->
+                        <p v-if="temp.stockLimited && inCart > 0" class="text-sm text-gray-500">
+                            {{ $t('message.n_in_cart', { n: inCart }) }}
                         </p>
                     </div>
                 </dd>
@@ -93,8 +103,8 @@
             </dl>
 
             <div class="flex flex-wrap items-center gap-8 mb-10">
-                <button @click.prevent="addToCart" :disabled="enableAddToCardButton" type="button"
-                    :class="enableAddToCardButton === false ? 'shadow-btn-primary !bg-primary' : ''"
+                <button @click.prevent="addToCart" :disabled="enableAddToCardButton || room < 1" type="button"
+                    :class="enableAddToCardButton === false && room >= 1 ? 'shadow-btn-primary !bg-primary' : ''"
                     class="flex items-center gap-3 px-8 h-12 leading-12 rounded-full transition-all duration-500 bg-slate-400 text-white">
                     <i class="lab-line-bag text-xl"></i>
                     <span class="whitespace-nowrap font-bold">{{ $t("button.add_to_cart") }}</span>
@@ -116,6 +126,7 @@ import ProductListComponent from "../components/ProductListComponent";
 import VariationComponent from "../components/VariationComponent";
 import appService from "../../../services/appService";
 import alertService from "../../../services/alertService";
+import { refusalText, roomLeft } from "../../../services/posStockRule";
 
 export default {
     name: "ProductDetailsComponent",
@@ -164,6 +175,7 @@ export default {
                 variationId: null,
                 sku: null,
                 stock: 0,
+                stockLimited: false,
                 quantity: 1,
                 discount: 0,
                 price: 0,
@@ -178,6 +190,7 @@ export default {
                 productId: 0,
                 sku: null,
                 stock: 0,
+                stockLimited: false,
                 taxes: {},
                 quantity: 1,
                 discount: 0,
@@ -209,6 +222,17 @@ export default {
         outlet: function () {
             return this.$store.getters["posCart/outlet"];
         },
+        // What the cart already holds of the product or variation on show.
+        inCart: function () {
+            const line = (this.$store.getters["posCart/lists"] || []).find(list =>
+                list.product_id === this.temp.productId && list.variation_id === this.temp.variationId);
+            return line ? Number(line.quantity) : 0;
+        },
+        // How many more the till may add: the branch's count less the cart
+        // while the switch is on, no limit otherwise.
+        room: function () {
+            return roomLeft({ stock: this.temp.stock, stock_limited: this.temp.stockLimited }, this.inCart);
+        },
     },
     mounted() {
         this.modalShow();
@@ -237,6 +261,7 @@ export default {
                         variationId: null,
                         sku: res.data.data.sku,
                         stock: res.data.data.stock,
+                        stockLimited: Boolean(res.data.data.stock_limited),
                         quantity: 1,
                         discount: 0,
                         price: res.data.data.price,
@@ -251,6 +276,7 @@ export default {
                         productId: res.data.data.id,
                         sku: res.data.data.sku,
                         stock: res.data.data.stock,
+                        stockLimited: Boolean(res.data.data.stock_limited),
                         taxes: res.data.data.taxes,
                         quantity: 1,
                         discount: 0,
@@ -292,6 +318,7 @@ export default {
             this.temp.variationId = this.initProduct.variationId;
             this.temp.sku = this.initProduct.sku;
             this.temp.stock = this.initProduct.stock;
+            this.temp.stockLimited = this.initProduct.stockLimited;
             this.temp.quantity = this.initProduct.quantity;
             this.temp.discount = this.initProduct.discount;
             this.temp.price = this.initProduct.price;
@@ -305,6 +332,7 @@ export default {
                 this.temp.variationId = variation.id;
                 this.temp.sku = variation.sku;
                 this.temp.stock = variation.stock;
+                this.temp.stockLimited = Boolean(variation.stock_limited);
                 this.temp.quantity = 1;
                 this.temp.discount = 0;
                 this.temp.price = variation.price;
@@ -318,9 +346,16 @@ export default {
             if (this.temp.quantity === 0 || this.temp.quantity < 0) {
                 this.temp.quantity = 1;
             }
+            // Typed past what the branch has left: the most it has.
+            if (Number(this.temp.quantity) > this.room && this.room >= 1) {
+                this.temp.quantity = this.room;
+            }
             this.totalPriceSetup();
         },
         quantityIncrement: function () {
+            if (Number(this.temp.quantity) + 1 > this.room) {
+                return;
+            }
             this.temp.quantity++;
             if (this.temp.quantity <= 0) {
                 this.temp.quantity = 1;
@@ -337,6 +372,12 @@ export default {
         totalPriceSetup: function () {
             this.temp.totalPrice = (this.temp.price * this.temp.quantity);
         },
+        /** The cart refused it: more than the branch holds, switch on. */
+        refused: function (err) {
+            if (err && err.message === 'stockOut') {
+                alertService.error(refusalText((key, values) => this.$t(key, values), err));
+            }
+        },
         addToCart: function () {
             this.enableAddToCardButton = true;
             this.productArray = {
@@ -347,6 +388,7 @@ export default {
                 variation_id: this.temp.variationId,
                 sku: this.temp.sku,
                 stock: this.temp.stock,
+                stock_limited: this.temp.stockLimited,
                 taxes: this.temp.taxes,
                 quantity: this.temp.quantity,
                 discount: this.temp.discount,
@@ -376,6 +418,7 @@ export default {
                         this.temp.oldPrice = this.initProduct.oldPrice;
                         this.temp.totalPrice = this.initProduct.price;
                     }).catch((err) => {
+                        this.refused(err);
                         this.variationComponent = true;
                         this.selectedVariation = null;
                         this.temp.stock = this.initProduct.stock;
@@ -401,6 +444,7 @@ export default {
                     this.temp.oldPrice = this.initProduct.oldPrice;
                     this.temp.totalPrice = this.initProduct.price;
                 }).catch((err) => {
+                    this.refused(err);
                     this.enableAddToCardButton = false;
                     this.selectedVariation = null;
                     this.temp.stock = this.initProduct.stock;

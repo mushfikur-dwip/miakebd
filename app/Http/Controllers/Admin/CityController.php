@@ -26,7 +26,7 @@ class CityController extends AdminController implements HasMiddleware
     public static function middleware(): array
     {
         return [
-            new Middleware('permission:settings', only: ['index', 'store', 'update', 'destroy']),
+            new Middleware('permission:settings', only: ['index', 'show', 'store', 'update', 'destroy']),
         ];
     }
 
@@ -48,6 +48,11 @@ class CityController extends AdminController implements HasMiddleware
             Log::info($exception->getMessage());
             return response(['status' => false, 'message' => $exception->getMessage()], 422);
         }
+    }
+
+    public function show(City $city): CityResource
+    {
+        return new CityResource($city);
     }
 
     public function update(CityRequest $request, City $city)

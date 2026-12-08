@@ -26,7 +26,11 @@ class ProductBrandController extends AdminController implements HasMiddleware
     {
         return [
             new Middleware('permission:settings|products|pos', only: ['index']),
-            new Middleware('permission:settings', only: ['store', 'update', 'destroy', 'show']),
+            // The product form's "+ Add brand" box posts here, and that form is
+            // shown to anyone with products_create - so they may add a brand
+            // too. Editing and deleting stay with Settings.
+            new Middleware('permission:settings|products_create', only: ['store']),
+            new Middleware('permission:settings', only: ['update', 'destroy', 'show']),
         ];
     }
 

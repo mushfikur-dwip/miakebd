@@ -9,11 +9,13 @@ use App\Enums\Role as EnumRole;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use App\Http\Requests\EmployeeRequest;
 use App\Http\Requests\PaginateRequest;
 use App\Http\Requests\ChangeImageRequest;
 use App\Http\Requests\UserChangePasswordRequest;
 use App\Libraries\QueryExceptionLibrary;
+use App\Support\CustomerPhoto;
 
 
 class EmployeeService
@@ -37,7 +39,7 @@ class EmployeeService
             $orderColumn = $request->get('order_column') ?? 'id';
             $orderType   = $request->get('order_type') ?? 'desc';
 
-            return User::with('media', 'addresses', 'roles')->withSalesTotals($request->get('from_date'), $request->get('to_date'))->where(
+            return User::with('media', 'addresses', 'roles', 'outlets')->withSalesTotals($request->get('from_date'), $request->get('to_date'))->where(
                 function ($query) use ($requests) {
                     $query->whereHas('roles', function ($query) {
                         $query->where('id', '!=', EnumRole::ADMIN);
@@ -77,14 +79,21 @@ class EmployeeService
                         'email'             => $request->email,
                         'phone'             => $request->phone,
                         'username'          => $this->username($request->email),
-                        'password'          => bcrypt($request->password),
+                        // An employee kept only to be credited with sales has no
+                        // sign-in: can_login off, and a password nobody knows.
+                        // See LoginController and EnsureUserIsActive.
+                        'password'          => bcrypt($request->password ?: Str::random(40)),
                         'status'            => $request->status,
                         'email_verified_at' => now(),
                         'country_code'      => $request->country_code,
                         'is_guest'          => Ask::NO,
+                        'can_login'         => $request->has('can_login') ? $request->boolean('can_login') : true,
                     ]);
 
                     $this->user->assignRole($request->role_id);
+                    // The branches this employee may work in; none = every
+                    // branch (see App\Support\BranchAccess).
+                    $this->user->outlets()->sync($this->outletIds($request));
                 });
                 return $this->user;
             } else {
@@ -117,7 +126,20 @@ class EmployeeService
                     if ($request->password) {
                         $this->user->password = Hash::make($request->password);
                     }
+                    // Only when the form sent them: an older client that knows
+                    // nothing of branch access must not reset it.
+                    if ($request->has('can_login')) {
+                        $this->user->can_login = $request->boolean('can_login');
+                    }
                     $this->user->save();
+                    if ($request->has('outlet_ids')) {
+                        $this->user->outlets()->sync($this->outletIds($request));
+                    }
+                    // Sign-in withdrawn: a tab already open loses its token now,
+                    // not whenever it next happens to be checked.
+                    if (!$this->user->can_login) {
+                        $this->user->tokens()->delete();
+                    }
                 });
                 $this->user->syncRoles($request->role_id);
                 return $this->user;
@@ -180,6 +202,17 @@ class EmployeeService
         return $emails[0] . mt_rand();
     }
 
+    /** The branch ids the form sent, cleaned; empty means every branch. */
+    private function outletIds(EmployeeRequest $request): array
+    {
+        return collect($request->input('outlet_ids', []))
+            ->map(fn($id) => (int) $id)
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+    }
+
     /**
      * @throws Exception
      */
@@ -206,9 +239,9 @@ class EmployeeService
     {
         try {
             if (!in_array(optional($employee->roles[0])->id, $this->blockRoles)) {
+                // As CustomerService::changeImage.
                 if ($request->image) {
-                    $employee->clearMediaCollection('profile');
-                    $employee->addMediaFromRequest('image')->toMediaCollection('profile');
+                    CustomerPhoto::replace($employee, $request->file('image'), 'profile');
                 }
                 return $employee;
             } else {

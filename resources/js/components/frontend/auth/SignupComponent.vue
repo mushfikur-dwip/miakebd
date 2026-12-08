@@ -1,15 +1,10 @@
 <template>
     <LoadingComponent :props="loading" />
     <div
-        class="w-full max-w-3xl mx-auto rounded-2xl flex overflow-hidden gap-y-6 bg-white shadow-card mb-24 !sm:mb-0"
+        class="auth-card w-full max-w-3xl mx-auto rounded-2xl flex overflow-hidden gap-y-6 bg-white shadow-card mb-24 !sm:mb-0"
     >
-        <img
-            :src="APP_URL + '/images/required/auth.jpg'"
-            alt="banners"
-            class="w-full hidden sm:block sm:max-w-xs md:max-w-sm flex-shrink-0"
-            loading="lazy"
-        />
-        <form class="w-full p-6" @submit.prevent="signup">
+        <AuthArtComponent variant="signup" />
+        <form class="auth-form w-full p-6" @submit.prevent="signup">
             <div class="text-center mb-8">
                 <h3 class="capitalize text-2xl mb-2 font-bold text-primary">
                     {{ $t("label.sign_up") }}
@@ -26,7 +21,7 @@
                     :class="errors.name ? 'invalid' : ''"
                     id="formName"
                     type="text"
-                    class="w-full h-12 px-4 rounded-lg text-base border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
+                    class="w-full h-12 px-4 rounded-lg text-base border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
                 />
                 <small class="db-field-alert" v-if="errors.name">{{
                     errors.name[0]
@@ -42,7 +37,7 @@
                 </label>
                 <div
                     :class="errors.phone ? 'invalid' : ''"
-                    class="flex items-center gap-1.5 px-4 h-12 rounded-lg border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
+                    class="flex items-center gap-1.5 px-4 h-12 rounded-lg border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
                 >
                     <div class="w-fit flex-shrink-0 px-2">
                         <span class="flex items-center gap-1">
@@ -81,7 +76,7 @@
                     :class="errors.email ? 'invalid' : ''"
                     id="formEmail"
                     type="email"
-                    class="w-full h-12 px-4 rounded-lg text-base border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
+                    class="w-full h-12 px-4 rounded-lg text-base border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
                 />
                 <small class="db-field-alert" v-if="errors.email">{{
                     errors.email[0]
@@ -99,11 +94,15 @@
                     :class="errors.password ? 'invalid' : ''"
                     id="formPassword"
                     type="password"
-                    class="w-full h-12 px-4 rounded-lg text-base border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
+                    class="w-full h-12 px-4 rounded-lg text-base border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
                 />
                 <small class="db-field-alert" v-if="errors.password">{{
                     errors.password[0]
                 }}</small>
+            </div>
+            <div class="mb-6">
+                <PolicyAgreeComponent v-model="agreed" />
+                <small class="db-field-alert" v-if="errors.agree">{{ errors.agree }}</small>
             </div>
             <button
                 type="submit"
@@ -127,20 +126,25 @@
 </template>
 
 <script>
+import AuthArtComponent from "./AuthArtComponent.vue";
 import LoadingComponent from "../components/LoadingComponent";
 import appService from "../../../services/appService";
 import ENV from "../../../config/env";
 import askEnum from "../../../enums/modules/askEnum";
 import alertService from "../../../services/alertService";
 import router from "../../../router";
+import PolicyAgreeComponent from "../components/PolicyAgreeComponent.vue";
 export default {
     name: "LoginComponent",
-    components: { LoadingComponent },
+    components: { AuthArtComponent, LoadingComponent, PolicyAgreeComponent },
     data() {
         return {
             loading: {
                 isActive: false,
             },
+            // Creating an account is where the store policies are agreed to
+            // (checkout no longer asks), so it starts unticked.
+            agreed: false,
             form: {
                 name: "",
                 email: "",
@@ -178,6 +182,11 @@ export default {
             return appService.phoneNumber(e);
         },
         signup: function () {
+            if (!this.agreed) {
+                this.errors = { agree: this.$t("message.agree_policies_required") };
+                return;
+            }
+
             try {
                 this.loading.isActive = true;
                 this.form.country_code = "+880";

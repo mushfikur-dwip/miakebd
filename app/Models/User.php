@@ -43,6 +43,7 @@ class User extends Authenticatable implements HasMedia
         'country_code',
         'is_guest',
         'status',
+        'can_login',
         'email_verified_at'
     ];
 
@@ -72,6 +73,8 @@ class User extends Authenticatable implements HasMedia
         'country_code'      => 'string',
         'is_guest'          => 'integer',
         'status'            => 'integer',
+        // 0 = kept only to be credited with till sales; no sign-in anywhere.
+        'can_login'         => 'boolean',
         'email_verified_at' => 'datetime',
     ];
 
@@ -97,6 +100,33 @@ class User extends Authenticatable implements HasMedia
     public function scopeEmployees($query)
     {
         return $query->whereHas('roles', fn($roles) => $roles->whereNotIn('id', [\App\Enums\Role::ADMIN, \App\Enums\Role::CUSTOMER]));
+    }
+
+    /**
+     * The branches this staff member may work in, set on the Employees page.
+     * No rows means every branch; see App\Support\BranchAccess.
+     */
+    public function outlets(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(Outlet::class, 'outlet_user')->withTimestamps();
+    }
+
+    /**
+     * Staff who work at one of $outletIds: assigned to it, or assigned to no
+     * branch at all (company-wide). An empty list means no filter. The POS
+     * "Sale By" picker and its validation both use this.
+     */
+    public function scopeWorksAt($query, array $outletIds)
+    {
+        $outletIds = array_values(array_filter(array_map('intval', $outletIds)));
+        if ($outletIds === []) {
+            return $query;
+        }
+
+        return $query->where(function ($users) use ($outletIds) {
+            $users->whereDoesntHave('outlets')
+                ->orWhereHas('outlets', fn($outlets) => $outlets->whereIn('outlets.id', $outletIds));
+        });
     }
 
     /**

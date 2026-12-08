@@ -9,6 +9,7 @@ use App\Http\Requests\ChangeImageRequest;
 use App\Http\Requests\ChangePasswordRequest;
 use App\Libraries\QueryExceptionLibrary;
 use App\Models\User;
+use App\Support\CustomerPhoto;
 
 class ProfileService
 {
@@ -30,9 +31,10 @@ class ProfileService
                 $user->save();
             }
 
+            // Rebuilt without EXIF/GPS, under a random name; the old photo
+            // goes only once the new one is in (CustomerPhoto).
             if ($request->image) {
-                $user->clearMediaCollection('profile');
-                $user->addMediaFromRequest('image')->toMediaCollection('profile');
+                CustomerPhoto::replace($user, $request->file('image'), 'profile');
             }
 
             return $user;
@@ -76,8 +78,7 @@ class ProfileService
         try {
             $user = User::find(auth()->user()->id);
             if ($request->image) {
-                $user->clearMediaCollection('profile');
-                $user->addMediaFromRequest('image')->toMediaCollection('profile');
+                CustomerPhoto::replace($user, $request->file('image'), 'profile');
             }
             $user->save();
             return $user;

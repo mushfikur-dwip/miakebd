@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\SmsAudience;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\SmsCampaignRequest;
 use App\Http\Requests\SmsCampaignTestRequest;
@@ -44,10 +45,20 @@ class SmsCampaignController extends Controller implements HasMiddleware
     }
 
     /** How many people a campaign would reach, shown before anything is sent. */
-    public function audience()
+    public function audience(Request $request)
     {
         try {
-            return response(['status' => true, 'total' => $this->smsCampaignService->audienceSize()]);
+            // ?? rather than query()'s own default: an explicit empty/null
+            // value is still present, so the default only kicks in when the
+            // key is truly missing - query() alone would let a present-but-
+            // null value fall through to the "unknown audience" check below.
+            $audience = $request->query('audience') ?? SmsAudience::ALL;
+
+            if (!in_array($audience, SmsAudience::LIST, true)) {
+                return response(['status' => false, 'message' => 'Unknown audience.'], 422);
+            }
+
+            return response(['status' => true, 'total' => $this->smsCampaignService->audienceSize($audience)]);
         } catch (Exception $exception) {
             return response(['status' => false, 'message' => $exception->getMessage()], 422);
         }
@@ -67,7 +78,16 @@ class SmsCampaignController extends Controller implements HasMiddleware
     {
         try {
             return new SmsCampaignResource(
-                $this->smsCampaignService->create($request->message, $request->title)
+                $this->smsCampaignService->create(
+                    $request->message,
+                    $request->title,
+                    // ?? rather than input()'s own default: an explicit
+                    // {"audience": null} in the body is a present key, so
+                    // input()'s default never applies and null would reach
+                    // create()'s non-nullable $audience and crash. An
+                    // explicit null means "everyone", same as a missing key.
+                    $request->input('audience') ?? SmsAudience::ALL
+                )
             );
         } catch (Exception $exception) {
             return response(['status' => false, 'message' => $exception->getMessage()], 422);

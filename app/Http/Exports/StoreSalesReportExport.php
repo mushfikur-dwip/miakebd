@@ -4,6 +4,7 @@ namespace App\Exports;
 
 use App\Libraries\AppLibrary;
 use App\Services\StoreSalesReportService;
+use App\Support\PosTenders;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 
@@ -30,7 +31,7 @@ class StoreSalesReportExport implements FromCollection, WithHeadings
                 $order?->user?->name,
                 AppLibrary::flatAmountFormat($order->total),
                 AppLibrary::flatAmountFormat($order->discount),
-                trans("posPaymentMethod." . $order->pos_payment_method),
+                PosTenders::label($order),
                 trans('orderStatus.' . $order->status),
             ];
         }

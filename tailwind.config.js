@@ -27,16 +27,27 @@ export default {
                 'xh': {'min': '0px', 'max': '767px'},
             },
             colors: {
-                "text": "#6E7191",
+                // Palette colours are CSS variables (resources/css/app.css):
+                // the shop takes them from the Suglow logo, and the admin
+                // panel's `admin-theme` class gives it back its old values.
+                "text": "rgb(var(--text) / <alpha-value>)",
                 "success": "#1AB759",
                 "danger": "#E93C3C",
-                "focus": "#006CC0",
-                "heading": "#1F1F39",
-                "paragraph": "#6E7191",
+                "focus": "rgb(var(--focus) / <alpha-value>)",
+                "heading": "rgb(var(--heading) / <alpha-value>)",
+                "paragraph": "rgb(var(--text) / <alpha-value>)",
                 "primary": "rgb(var(--primary) / <alpha-value>)",
+                "primary-dark": "rgb(var(--primary-dark) / <alpha-value>)",
                 "primary-light": "rgb(var(--primary-light) / <alpha-value>)",
                 "primary-slate": "rgb(var(--primary-slate) / <alpha-value>)",
-                "secondary": "#1F1F39",
+                "secondary": "rgb(var(--secondary) / <alpha-value>)",
+                "muted": "rgb(var(--muted) / <alpha-value>)",
+                "line": "rgb(var(--line) / <alpha-value>)",
+                "line-strong": "rgb(var(--line-strong) / <alpha-value>)",
+                "cream": "rgb(var(--cream) / <alpha-value>)",
+                "cream-deep": "rgb(var(--cream-deep) / <alpha-value>)",
+                "gold": "rgb(var(--gold) / <alpha-value>)",
+                "blush": "rgb(var(--blush) / <alpha-value>)",
                 "shopperz-red": "#FF6262",
                 "shopperz-gray": "#EFF0F6",
                 "shopperz-slate": "#D9DBE9",
@@ -88,7 +99,7 @@ export default {
                 "cart": "0px 6px 10px rgba(242, 62, 20, 0.34)",
                 // Was rgba(242,62,20) — the orange left over from the ShopKing
                 // template, which glowed orange under the new rose buttons.
-                "btn-primary": "0px 8px 15px rgba(169, 97, 107, 0.22)",
+                "btn-primary": "0px 8px 15px rgb(var(--primary) / 0.22)",
                 "btn-secondary": "0px 4px 8px rgba(0, 0, 0, 0.04), 0px 0px 2px rgba(0, 0, 0, 0.06), 0px 0px 1px rgba(0, 0, 0, 0.04)",
             },
         },

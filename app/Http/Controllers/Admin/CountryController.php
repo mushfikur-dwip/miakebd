@@ -26,7 +26,7 @@ class CountryController extends AdminController implements HasMiddleware
     {
         return [
             new Middleware('permission:settings|administrators|customers|employees', only: ['index']),
-            new Middleware('permission:settings', only: ['store', 'update', 'destroy']),
+            new Middleware('permission:settings', only: ['show', 'store', 'update', 'destroy']),
         ];
     }
 
@@ -45,6 +45,11 @@ class CountryController extends AdminController implements HasMiddleware
         } catch (Exception $exception) {
             return response(['status' => false, 'message' => $exception->getMessage()], 422);
         }
+    }
+
+    public function show(Country $country): CountryResource
+    {
+        return new CountryResource($country);
     }
 
     public function update(CountryRequest $request, Country $country) {

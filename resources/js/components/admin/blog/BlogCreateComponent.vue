@@ -56,6 +56,8 @@
                     </div>
                 </div>
 
+                <BlogVideoEditor v-model="form.videos" :errors="errors" />
+
                 <!-- ------------------------------- SEO -->
                 <div class="db-card">
                     <div class="db-card-header border-none">
@@ -261,13 +263,14 @@
 <script>
 import LoadingComponent from "../components/LoadingComponent";
 import MetaKeywordsInput from "./MetaKeywordsInput";
+import BlogVideoEditor from "./BlogVideoEditor.vue";
 import statusEnum from "../../../enums/modules/statusEnum";
 import alertService from "../../../services/alertService";
 import { quillEditor } from "vue3-quill";
 
 export default {
     name: "BlogCreateComponent",
-    components: { LoadingComponent, quillEditor, MetaKeywordsInput },
+    components: { LoadingComponent, quillEditor, MetaKeywordsInput, BlogVideoEditor },
     data() {
         return {
             loading: { isActive: false },
@@ -282,6 +285,7 @@ export default {
                 tags: [],
                 excerpt: "",
                 content: "",
+                videos: [],
                 author_name: "",
                 is_featured: false,
                 published_at: "",
@@ -369,6 +373,7 @@ export default {
                     tags: post.tag_ids || [],
                     excerpt: post.excerpt,
                     content: post.content,
+                    videos: post.videos || [],
                     author_name: post.author_name,
                     is_featured: post.is_featured,
                     published_at: post.published_at,
@@ -398,6 +403,7 @@ export default {
                 fd.append("tags", (this.form.tags || []).join(","));
                 fd.append("excerpt", this.form.excerpt || "");
                 fd.append("content", this.form.content || "");
+                fd.append("videos", JSON.stringify(this.form.videos || []));
                 fd.append("author_name", this.form.author_name || "");
                 // FormData stringifies booleans to "true"/"false", which
                 // Laravel's boolean rule rejects. 1/0 validates cleanly.

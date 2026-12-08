@@ -18,6 +18,7 @@ use App\Events\SendOrderGotSms;
 use App\Events\SendOrderGotMail;
 use App\Events\SendOrderGotPush;
 use App\Libraries\QueryExceptionLibrary;
+use App\Support\OnlinePacking;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -53,7 +54,12 @@ class PaymentService
                 $order->active         = Ask::YES;
                 $order->payment_status = PaymentStatus::PAID;
                 $order->save();
+                // Delivery lines come off the packing branch (Stock page), if one is chosen.
+                app(OnlinePacking::class)->assign($order);
+                $placed = Stock::where(['model_id' => $order->id, 'model_type' => Order::class, 'status' => Status::INACTIVE])->get();
                 Stock::where(['model_id' => $order->id, 'model_type' => Order::class, 'status' => Status::INACTIVE])?->update(['status' => Status::ACTIVE]);
+                // Its units are off the shelf now: one down to its last is announced.
+                app(StockGuard::class)->settle(app(StockGuard::class)->changesOf($placed, 1, false), false, true);
 
                 SendOrderMail::dispatch(['order_id' => $order->id, 'status' => OrderStatus::PENDING]);
                 SendOrderSms::dispatch(['order_id' => $order->id, 'status' => OrderStatus::PENDING]);
@@ -73,28 +79,40 @@ class PaymentService
 
     public function cashBack($order, $gatewaySlug, $transactionNo)
     {
-        $transaction = Transaction::where(['order_id' => $order->id])->first();
-        if ($transaction) {
-            $user = User::find($order->user_id);
-            $balanceAfter = 0;
+        return DB::transaction(function () use ($order, $gatewaySlug, $transactionNo) {
+            // Lock an existing row before checking for a refund. Locking only
+            // a refund query cannot serialise requests while no refund exists.
+            $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+            $refund = Transaction::where('order_id', $order->id)->where('type', 'cash_back')->first();
+            if ($refund) {
+                return $refund;
+            }
+
+            // Cashback rewards and earlier refund rows are not payments.
+            if (!Transaction::where('order_id', $order->id)->where('type', 'payment')->exists()) {
+                return null;
+            }
+
+            $user = User::whereKey($order->user_id)->lockForUpdate()->first();
+            $balanceBefore = $user ? (float) $user->balance : 0;
+            $balanceAfter = $balanceBefore;
             if ($user) {
-                $user->balance = ($user->balance + $order->total);
+                $user->balance = $balanceBefore + (float) $order->total;
                 $user->save();
                 $balanceAfter = $user->balance;
             }
 
-            $transaction = Transaction::create([
+            return Transaction::create([
                 'order_id'       => $order->id,
                 'transaction_no' => $transactionNo,
                 'amount'         => $order->total,
                 'payment_method' => $gatewaySlug,
-                'sign'           => '-',
+                'sign'           => '+',
                 'type'           => 'cash_back',
                 'user_id'        => $order->user_id,
+                'balance_before' => $balanceBefore,
                 'balance_after'  => $balanceAfter
             ]);
-        }
-
-        return $transaction;
+        });
     }
 }

@@ -1,14 +1,15 @@
 <template>
     <LoadingComponent :props="loading" />
-    <section v-reveal v-if="categories.length > 0" class="sm:mb-10">
+    <section v-reveal v-if="categories.length > 0" class="storefront-categories mb-8 sm:mb-12" aria-labelledby="category-heading">
         <div class="container">
-            <h2 class="text-2xl sm:text-4xl font-bold -mb-10">Product Categories</h2>
-            <Swiper dir="ltr" :speed="1000" :loop="true" :navigation="true" :modules="modules" class="navigate-swiper" :breakpoints="breakpoints">
-                <SwiperSlide v-for="category in categories" class="mobile:!w-24">
+            <p class="storefront-eyebrow">A little inspiration</p>
+            <h2 id="category-heading" class="text-2xl sm:text-4xl font-bold -mb-10">{{ $t('label.browse_by_categories') }}</h2>
+            <Swiper :dir="direction" :speed="500" :loop="false" :watch-overflow="true" :navigation="true" :modules="modules" class="navigate-swiper" :breakpoints="breakpoints">
+                <SwiperSlide v-for="category in categories" :key="category.id" class="mobile:!w-28">
                     <router-link :to="{name: 'frontend.productCategory', params: { slug: category.slug }}"
-                                 class="w-full rounded-2xl shadow-xs group">
-                        <img class="w-full h-[120px] object-cover block rounded-tl-2xl rounded-tr-2xl" :src="category.thumb" alt="category" >
-                        <span class="text-sm sm:text-xl font-medium capitalize text-center py-2 px-3 overflow-hidden whitespace-nowrap text-ellipsis block rounded-bl-2xl rounded-br-2xl group-hover:text-primary">
+                                 class="storefront-category-card w-full rounded-2xl group">
+                        <img class="w-full aspect-square object-cover block rounded-xl" :src="category.thumb" :alt="category.name" loading="lazy" decoding="async">
+                        <span class="text-sm sm:text-base font-semibold capitalize text-center pt-3 pb-1 px-1 overflow-hidden whitespace-nowrap text-ellipsis block group-hover:text-primary">
                             {{ category.name }}
                         </span>
                     </router-link>
@@ -26,6 +27,7 @@ import 'swiper/css';
 import 'swiper/css/navigation';
 import 'swiper/css/pagination';
 import statusEnum from "../../../enums/modules/statusEnum";
+import displayModeEnum from "../../../enums/modules/displayModeEnum";
 import LoadingComponent from "../components/LoadingComponent";
 
 
@@ -36,6 +38,10 @@ export default {
         SwiperSlide,
         LoadingComponent
     },
+    // Said once, when the categories are in or the shop did not answer: the
+    // home page keeps this block and everything under it back until then
+    // (HomeComponent, held()).
+    emits: ['settled'],
     setup() {
         return {
             modules: [Navigation, Pagination, Autoplay],
@@ -60,6 +66,9 @@ export default {
         }
     },
     computed: {
+        direction() {
+            return this.$store.getters['globalState/lists']?.display_mode === displayModeEnum.RTL ? 'rtl' : 'ltr';
+        },
         categories: function () {
             return this.$store.getters["frontendProductCategory/lists"];
         },
@@ -76,6 +85,8 @@ export default {
             this.loading.isActive = false;
         }).catch((err) => {
             this.loading.isActive = false;
+        }).finally(() => {
+            this.$emit('settled');
         });
     },
 }

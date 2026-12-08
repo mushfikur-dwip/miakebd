@@ -22,6 +22,7 @@ use Dipokhalder\Settings\Facades\Settings;
 use App\Http\Requests\OrderStatusRequest;
 use App\Http\Requests\ReturnAndRefundRequest;
 use App\Libraries\QueryExceptionLibrary;
+use App\Support\CustomerPhoto;
 
 class ReturnAndRefundService
 {
@@ -120,10 +121,11 @@ class ReturnAndRefundService
                             'user_id'              => Auth::user()->id,
                         ]);
                     }
+                    // Rebuilt without EXIF/GPS, under a random name: the
+                    // client's name was kept, so a PNG called photo.html was
+                    // served from /storage as a page (CustomerPhoto).
                     if ($request->image) {
-                        foreach ($request->image as $image) {
-                            $this->returnAndRefund->addMedia($image)->toMediaCollection('return');
-                        }
+                        CustomerPhoto::addMany($this->returnAndRefund, $request->file('image'), 'return');
                     }
                 });
                 return $this->returnAndRefund;

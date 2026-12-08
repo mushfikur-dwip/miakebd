@@ -12,7 +12,7 @@
                 <router-link :to="{ name: 'frontend.blog.category', params: { slug: section.slug } }"
                     class="shrink-0 text-sm font-semibold text-primary transition-opacity hover:opacity-80">
                     {{ $t("label.view_all") }}
-                    <i class="lab lab-line-arrow-right text-xs rtl:rotate-180"></i>
+                    <i class="lab lab-line-chevron-right text-xs rtl:rotate-180"></i>
                 </router-link>
             </div>
 

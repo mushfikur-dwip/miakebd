@@ -42,7 +42,7 @@
                             <td class="db-table-body-td text-center" colspan="5">
                                 <div class="p-4">
                                     <div class="max-w-[300px] mx-auto mt-2">
-                                        <img class="w-full h-full" :src="setting.not_found" alt="Not Found">
+                                        <img class="w-full h-full art-float" :src="setting.not_found" alt="Not Found">
                                     </div>
                                     <span class="d-block mt-3 text-lg">{{ $t('message.no_data_found') }}</span>
                                 </div>

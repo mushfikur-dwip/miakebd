@@ -50,9 +50,9 @@
                             </td>
                             <td class="p-4 border-b group-last:border-0 border-gray-100">
 
-                                <div class="flex items-center gap-1 w-20 p-1 rounded-full bg-[#F7F7FC]">
+                                <div class="flex items-center gap-1 w-20 p-1 rounded-full bg-cream">
                                     <button @click.prevent="quantityDecrement(index, product)" type="button"
-                                        :class="product.quantity === 1 ? 'cursor-not-allowed text-[#A0A3BD]' : 'text-primary'"
+                                        :class="product.quantity === 1 ? 'cursor-not-allowed text-muted' : 'text-primary'"
                                         class="lab-fill-circle-minus text-lg leading-none">
                                     </button>
                                     <input type="number" :id="'quantityInput' + index"
@@ -60,8 +60,8 @@
                                         v-on:keypress="onlyNumber($event)" v-model="product.quantity"
                                         class="text-center w-full h-5 text-sm font-medium">
                                     <button @click.prevent="quantityIncrement(index, product)" type="button"
-                                        :class="product.quantity === product.order_quantity ? 'cursor-not-allowed text-[#A0A3BD]' : 'text-primary'"
-                                        class="lab-fill-circle-plus text-lg leading-none text-[#A0A3BD]"></button>
+                                        :class="product.quantity === product.order_quantity ? 'cursor-not-allowed text-muted' : 'text-primary'"
+                                        class="lab-fill-circle-plus text-lg leading-none text-muted"></button>
                                 </div>
                             </td>
                         </tr>
@@ -175,15 +175,21 @@ export default {
         close: function () {
             this.errors.products = ""
         },
+        // An order line is a product AND a variation. Matching on the product
+        // alone treated two sizes of the same product as one line, so "Select
+        // All" dropped one of them and a quantity change hit the wrong one.
+        sameLine(a, b) {
+            return a.product_id === b.product_id && (a.variation_id || 0) === (b.variation_id || 0);
+        },
         selectAll(e, products) {
             products.forEach((product, i) => {
                 let quantity = 1;
                 let quantityExist = this.qty.find(p =>
-                    p.product_id === product.product_id
+                    this.sameLine(p, product)
                 );
 
                 let quantityIndex = this.qty.findIndex(p =>
-                    p.product_id === product.product_id
+                    this.sameLine(p, product)
                 );
 
                 let productData = {
@@ -211,12 +217,12 @@ export default {
                     if (product.is_refundable) {
                         product.isReturn = true;
                         let productExist = this.products.find(p =>
-                            p.product_id === product.product_id
+                            this.sameLine(p, product)
                         );
 
                         if (productExist) {
                             let productIndex = this.products.findIndex(p =>
-                                p.product_id === product.product_id
+                                this.sameLine(p, product)
                             );
                             this.products.splice(productIndex, 1);
                             this.products.push(productData);
@@ -236,11 +242,11 @@ export default {
         selectProduct(e, i, product) {
             let quantity = 1;
             let quantityExist = this.qty.find(p =>
-                p.product_id === product.product_id
+                this.sameLine(p, product)
             );
 
             let quantityIndex = this.qty.findIndex(p =>
-                p.product_id === product.product_id
+                this.sameLine(p, product)
             );
 
             let productData = {
@@ -268,7 +274,7 @@ export default {
                 this.products.push(productData);
             } else {
                 let productIndex = this.products.findIndex(p =>
-                    p.product_id === product.product_id
+                    this.sameLine(p, product)
                 );
                 this.products.splice(productIndex, 1);
                 this.isAllReturn = false;
@@ -277,7 +283,7 @@ export default {
 
         quantityIncrement: function (i, product) {
             let quantityExist = this.qty.find(p =>
-                p.product_id === product.product_id
+                this.sameLine(p, product)
             );
 
             let quantity = 1;
@@ -285,7 +291,7 @@ export default {
 
             if (quantityExist) {
                 quantityIndex = this.qty.findIndex(p =>
-                    p.product_id === product.product_id
+                    this.sameLine(p, product)
                 );
 
                 if (product.quantity < this.qty[quantityIndex].max_quantity) {
@@ -298,12 +304,12 @@ export default {
             }
 
             let productExist = this.products.find(p =>
-                p.product_id === product.product_id
+                this.sameLine(p, product)
             );
 
             if (productExist) {
                 let productIndex = this.products.findIndex(p =>
-                    p.product_id === product.product_id
+                    this.sameLine(p, product)
                 );
                 this.products[productIndex].quantity = quantity;
                 this.products[productIndex].return_price = parseFloat(quantity * product.price);
@@ -320,7 +326,7 @@ export default {
                 product.quantity -= 1;
             }
             let quantityExist = this.qty.find(p =>
-                p.product_id === product.product_id
+                this.sameLine(p, product)
             );
 
             let quantity = product.quantity;
@@ -335,7 +341,7 @@ export default {
                 this.qty.push(quantityData);
             } else {
                 quantityIndex = this.qty.findIndex(p =>
-                    p.product_id === product.product_id
+                    this.sameLine(p, product)
                 );
 
                 if (quantity === 0) {
@@ -345,12 +351,12 @@ export default {
             }
 
             let productExist = this.products.find(p =>
-                p.product_id === product.product_id
+                this.sameLine(p, product)
             );
 
             if (productExist) {
                 let productIndex = this.products.findIndex(p =>
-                    p.product_id === product.product_id
+                    this.sameLine(p, product)
                 );
                 this.products[productIndex].quantity = quantity;
                 this.products[productIndex].return_price = parseFloat(quantity * product.price);
@@ -378,7 +384,7 @@ export default {
             }
 
             let quantityExist = this.qty.find(p =>
-                p.product_id === product.product_id
+                this.sameLine(p, product)
             );
 
             if (!quantityExist) {
@@ -386,18 +392,18 @@ export default {
                 this.qty.push(quantityData);
             } else {
                 quantityIndex = this.qty.findIndex(p =>
-                    p.product_id === product.product_id
+                    this.sameLine(p, product)
                 );
                 this.qty[quantityIndex].quantity = quantity;
             }
 
             let productExist = this.products.find(p =>
-                p.product_id === product.product_id
+                this.sameLine(p, product)
             );
 
             if (productExist) {
                 let productIndex = this.products.findIndex(p =>
-                    p.product_id === product.product_id
+                    this.sameLine(p, product)
                 );
                 this.products[productIndex].quantity = quantity;
                 this.products[productIndex].return_price = parseFloat(quantity * product.price);

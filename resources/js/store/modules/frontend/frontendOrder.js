@@ -48,9 +48,9 @@ export const frontendOrder = {
                     url = url + appService.requestHandler(payload.search);
                 }
                 axios.get(url).then((res) => {
-                    if (typeof payload.vuex === "undefined" || payload.vuex === true) {
+                    if (payload?.vuex !== false) {
                         context.commit("lists", res.data.data);
-                        if(typeof payload.search.paginate !== 'undefined' && payload.search.paginate === 1) {
+                        if (payload?.search?.paginate === 1) {
                             context.commit("pagination", res.data);
                             context.commit("page", res.data.meta);
                         }

@@ -7,6 +7,7 @@ use App\Http\Requests\OutletRequest;
 use App\Http\Requests\PaginateRequest;
 use App\Libraries\QueryExceptionLibrary;
 use App\Models\Outlet;
+use App\Support\BranchAccess;
 use Exception;
 use Illuminate\Support\Facades\Log;
 use Dipokhalder\Settings\Facades\Settings;
@@ -38,13 +39,17 @@ class OutletService
             $orderColumn = $request->get('order_column') ?? 'id';
             $orderType   = $request->get('order_type') ?? 'desc';
 
-            return Outlet::where(function ($query) use ($requests) {
+            $outlets = Outlet::where(function ($query) use ($requests) {
                 foreach ($requests as $key => $request) {
                     if (in_array($key, $this->outletFilter)) {
                         $query->where($key, 'like', '%' . $request . '%');
                     }
                 }
-            })->orderBy($orderColumn, $orderType)->$method(
+            });
+
+            // Every branch picker fills from this list. Staff assigned to
+            // particular branches see only those (see BranchAccess).
+            return BranchAccess::current()->scope($outlets, 'id')->orderBy($orderColumn, $orderType)->$method(
                 $methodValue
             );
         } catch (Exception $exception) {

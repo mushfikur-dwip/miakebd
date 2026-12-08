@@ -16,6 +16,7 @@ use App\Models\OrderCoupon;
 use App\Models\Product;
 use App\Models\Stock;
 use App\Models\User;
+use App\Support\OrderTotals;
 use Dipokhalder\Settings\Facades\Settings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
@@ -71,6 +72,16 @@ class OrderTotalsTest extends TestCase
             'buying_price' => 100, 'selling_price' => 500, 'variation_price' => 500,
             // The live catalogue's usual limit; the column's own default is 1.
             'maximum_purchase_quantity' => 100,
+        ]);
+
+        // On the shelf, because the website may not sell what the shop does
+        // not have while the "stock cannot be zero" switch is on - and it is
+        // on by default. These tests are about money, not stock, so there is
+        // plenty of it. See StockZeroSwitchTest for the rule itself.
+        Stock::create([
+            'product_id' => $this->product->id, 'outlet_id' => null, 'model_type' => Product::class,
+            'model_id' => $this->product->id, 'item_type' => Product::class, 'item_id' => $this->product->id,
+            'quantity' => 500, 'status' => Status::ACTIVE,
         ]);
     }
 
@@ -258,10 +269,44 @@ class OrderTotalsTest extends TestCase
         $this->assertSame(0, Order::count());
     }
 
+    /**
+     * The limit was checked per request line, so two lines of the same product
+     * at quantity 1 each slipped past a limit of 1. The lines are added up
+     * per product first.
+     */
+    public function test_the_purchase_limit_applies_to_the_product_not_to_each_line(): void
+    {
+        $this->product->update(['maximum_purchase_quantity' => 3]);
+
+        $this->order(['subtotal' => 2000, 'total' => 2095], [$this->line(), $this->line()])
+            ->assertStatus(422)
+            ->assertJsonPath('message', trans('all.message.purchase_limit_exceeded', ['max' => 3, 'name' => 'Serum']));
+    }
+
     public function test_a_line_at_the_purchase_limit_goes_through(): void
     {
         $this->product->update(['maximum_purchase_quantity' => 2]);
 
         $this->order()->assertCreated();
+    }
+
+    /**
+     * The same rule without a saved address (2026-11-10): an order staff type
+     * in carries only the district, and its suggested delivery charge must be
+     * the one the checkout would charge for that district.
+     */
+    public function test_delivery_charge_follows_the_district_without_a_saved_address(): void
+    {
+        $this->assertSame(95.0, OrderTotals::deliveryCharge(OrderType::DELIVERY, 'Bangladesh', 'Dhaka', []));
+        $this->assertSame(120.0, OrderTotals::deliveryCharge(OrderType::DELIVERY, 'Bangladesh', 'Sylhet', []));
+        $this->assertSame(120.0, OrderTotals::deliveryCharge(OrderType::DELIVERY, 'Bangladesh', null, []));
+        $this->assertSame(0.0, OrderTotals::deliveryCharge(OrderType::PICK_UP, 'Bangladesh', 'Dhaka', []));
+    }
+
+    public function test_a_flat_rate_ignores_the_district(): void
+    {
+        Settings::group('shipping_setup')->set(['shipping_setup_method' => ShippingMethod::FLAT_WISE]);
+
+        $this->assertSame(130.0, OrderTotals::deliveryCharge(OrderType::DELIVERY, 'Bangladesh', 'Sylhet', []));
     }
 }

@@ -1,0 +1,335 @@
+<?php
+
+namespace App\Services\Attendance;
+
+use App\Models\AttendanceLock;
+use App\Models\AttendancePin;
+use App\Support\AttendanceClock;
+use App\Support\AttendanceException;
+use App\Support\AttendanceRules;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+
+/**
+ * Every attendance PIN: the employees' own and the admin PIN that opens the
+ * admin area.
+ *
+ * One rule for both, with the owner's two settings behind it (`max_tries`,
+ * `lock_minutes`). An employee PIN is locked per employee, wherever it is
+ * tried; the admin PIN is locked per signed-in account, so a cashier guessing
+ * on the till cannot lock the owner's own login out.
+ *
+ * Attendance tries are counted in `attendance_locks` and never touch
+ * `cash_pin_failures`, so guessing here cannot lock the cash page or the stock
+ * switch, and their limits do not count attendance tries.
+ *
+ * A wrong try is saved in its own committed transaction *before* the request
+ * is refused: unlike the older services here, this code never calls a bare
+ * DB::rollBack(), which would throw away the caller's work as well as its own.
+ */
+class AttendancePinService
+{
+    public const DEFAULT_ADMIN_PIN = '51920';
+
+    /** The admin PIN lives in attendance_pins under a user id no user has. */
+    public const ADMIN_ROW = 0;
+
+    public const SCOPE_EMPLOYEE = 'employee';
+    public const SCOPE_ADMIN    = 'admin';
+
+    public const MIN_DIGITS = 4;
+    public const MAX_DIGITS = 8;
+
+    public function __construct(private readonly AttendanceEventLog $events)
+    {
+    }
+
+    /** A PIN as the employee typed it: "0420" stays "0420", 420 becomes "420". */
+    public static function normalize(mixed $pin): ?string
+    {
+        if (is_string($pin)) {
+            return $pin;
+        }
+
+        return is_int($pin) ? (string) $pin : null;
+    }
+
+    public static function validFormat(?string $pin): bool
+    {
+        return $pin !== null && preg_match('/^\d{' . self::MIN_DIGITS . ',' . self::MAX_DIGITS . '}$/', $pin) === 1;
+    }
+
+    public function usingDefaultAdminPin(): bool
+    {
+        $hash = $this->adminHash();
+
+        return $hash === null || Hash::check(self::DEFAULT_ADMIN_PIN, $hash);
+    }
+
+    public function matchesAdmin(string $pin): bool
+    {
+        $hash = $this->adminHash();
+
+        return $hash === null ? hash_equals(self::DEFAULT_ADMIN_PIN, $pin) : Hash::check($pin, $hash);
+    }
+
+    /** {locked, minutes_left} for one PIN; a lock that has run out is not one. */
+    public function lockState(string $scope, int $subjectId, Carbon $now): array
+    {
+        $until = AttendanceLock::where('scope', $scope)->where('subject_id', $subjectId)->value('locked_until');
+
+        if (blank($until)) {
+            return ['locked' => false, 'minutes_left' => 0];
+        }
+
+        $seconds = (int) $now->diffInSeconds(
+            Carbon::createFromFormat('Y-m-d H:i:s', (string) $until, AttendanceClock::ZONE),
+            false
+        );
+
+        if ($seconds <= 0) {
+            return ['locked' => false, 'minutes_left' => 0];
+        }
+
+        return ['locked' => true, 'minutes_left' => (int) ceil($seconds / 60)];
+    }
+
+    /**
+     * The admin PIN, as typed on one signed-in account.
+     *
+     * @throws AttendanceException admin_pin_required (422, not counted),
+     *                             admin_locked (429), admin_wrong_pin (422)
+     */
+    public function checkAdmin(mixed $pin, int $accountId, AttendanceRules $rules, Carbon $now): void
+    {
+        $typed = self::normalize($pin);
+
+        // No PIN at all is a page that has not asked for one yet, not a guess:
+        // it is refused before anything else and is never counted.
+        if ($typed === null || $typed === '') {
+            throw new AttendanceException('admin_pin_required', 'The attendance admin PIN is required.', 422);
+        }
+
+        $this->guard(self::SCOPE_ADMIN, $accountId, $typed, $accountId, null, $rules, $now, fn(string $pin) => $this->matchesAdmin($pin));
+    }
+
+    /**
+     * One employee's PIN.
+     *
+     * @throws AttendanceException locked (429), wrong_pin (422)
+     */
+    public function checkEmployee(int $employeeId, mixed $pin, int $actorId, AttendanceRules $rules, Carbon $now): void
+    {
+        $typed = self::normalize($pin) ?? '';
+
+        $this->guard(self::SCOPE_EMPLOYEE, $employeeId, $typed, $actorId, $employeeId, $rules, $now, function (string $pin) use ($employeeId) {
+            $hash = AttendancePin::where('user_id', $employeeId)->value('pin_hash');
+
+            return $hash !== null && Hash::check($pin, $hash);
+        });
+    }
+
+    /**
+     * Sets or replaces one employee's PIN. True when a PIN was replaced.
+     *
+     * Tracking starts today, or tomorrow when the last time has already
+     * passed, and only on the first set - a changed PIN never moves the day
+     * the employee started being counted.
+     *
+     * @throws AttendanceException pin_format, pin_matches_admin
+     */
+    public function setEmployeePin(int $employeeId, mixed $newPin, int $actorId, AttendanceRules $rules, Carbon $now): bool
+    {
+        $pin = $this->requireFormat($newPin);
+
+        if ($this->matchesAdmin($pin)) {
+            throw new AttendanceException('pin_matches_admin', 'That PIN is the admin PIN.', 422);
+        }
+
+        $existing = AttendancePin::where('user_id', $employeeId)->first();
+        $changed  = $existing !== null;
+
+        $trackedFrom = $existing?->tracked_from;
+        if (blank($trackedFrom)) {
+            $trackedFrom = $rules->windowState($now) === AttendanceRules::AFTER
+                ? $now->copy()->addDay()->format('Y-m-d')
+                : $now->format('Y-m-d');
+        }
+
+        AttendancePin::updateOrCreate(
+            ['user_id' => $employeeId],
+            ['pin_hash' => Hash::make($pin), 'tracked_from' => $trackedFrom, 'set_by' => $actorId]
+        );
+
+        $this->events->record('pin_set', $actorId, $employeeId, ['changed' => $changed]);
+
+        return $changed;
+    }
+
+    /** True when a PIN was there to remove. The records already made stay. */
+    public function removeEmployeePin(int $employeeId): bool
+    {
+        return AttendancePin::where('user_id', $employeeId)->delete() > 0;
+    }
+
+    /**
+     * @throws AttendanceException pin_format, pin_matches_employee
+     */
+    public function changeAdminPin(mixed $newPin): void
+    {
+        $pin = $this->requireFormat($newPin);
+
+        foreach (AttendancePin::where('user_id', '!=', self::ADMIN_ROW)->pluck('pin_hash') as $hash) {
+            if (Hash::check($pin, $hash)) {
+                throw new AttendanceException('pin_matches_employee', 'That PIN belongs to an employee.', 422);
+            }
+        }
+
+        AttendancePin::updateOrCreate(
+            ['user_id' => self::ADMIN_ROW],
+            ['pin_hash' => Hash::make($pin), 'tracked_from' => null, 'set_by' => auth()->id()]
+        );
+    }
+
+    /** Back to 51920, and every admin lock lifted. Run from the server only. */
+    public function resetAdminPin(): void
+    {
+        AttendancePin::where('user_id', self::ADMIN_ROW)->delete();
+        AttendanceLock::where('scope', self::SCOPE_ADMIN)->delete();
+    }
+
+    public function unlock(string $scope, int $subjectId): void
+    {
+        AttendanceLock::where('scope', $scope)->where('subject_id', $subjectId)->delete();
+    }
+
+    // ------------------------------------------------------------ internals
+
+    /**
+     * The check order the spec fixes: locked first (so even the right PIN is
+     * refused while a lock runs, or the lock would still let guesses through
+     * one by one), then the comparison, then the counted refusal.
+     *
+     * @throws AttendanceException
+     */
+    private function guard(
+        string $scope,
+        int $subjectId,
+        string $typed,
+        int $actorId,
+        ?int $employeeId,
+        AttendanceRules $rules,
+        Carbon $now,
+        \Closure $matches
+    ): void {
+        $admin = $scope === self::SCOPE_ADMIN;
+        $lock  = $this->lockState($scope, $subjectId, $now);
+
+        if ($lock['locked']) {
+            throw new AttendanceException(
+                $admin ? 'admin_locked' : 'locked',
+                'That PIN is locked for ' . $lock['minutes_left'] . ' more minute(s).',
+                429,
+                ['minutes_left' => $lock['minutes_left']]
+            );
+        }
+
+        // A PIN that cannot be one is wrong without ever being hashed, so a
+        // 200-character body never reaches bcrypt.
+        if (self::validFormat($typed) && $matches($typed)) {
+            $this->unlock($scope, $subjectId);
+
+            return;
+        }
+
+        $counted = $this->countWrongTry($scope, $subjectId, $rules, $now);
+
+        if ($counted['locked']) {
+            $this->events->record($admin ? 'admin_locked' : 'locked', $actorId, $employeeId, ['minutes' => $rules->lockMinutes]);
+
+            throw new AttendanceException(
+                $admin ? 'admin_locked' : 'locked',
+                'That PIN is locked for ' . $counted['minutes_left'] . ' more minute(s).',
+                429,
+                ['minutes_left' => $counted['minutes_left']]
+            );
+        }
+
+        $this->events->record($admin ? 'admin_wrong_pin' : 'wrong_pin', $actorId, $employeeId, ['tries_left' => $counted['tries_left']]);
+
+        throw new AttendanceException(
+            $admin ? 'admin_wrong_pin' : 'wrong_pin',
+            'Wrong PIN. ' . $counted['tries_left'] . ' try(s) left.',
+            422,
+            ['tries_left' => $counted['tries_left']]
+        );
+    }
+
+    /**
+     * Saves the wrong try and says where that leaves the PIN. Its own
+     * transaction, committed before the caller throws, so the count survives
+     * the failed request.
+     */
+    private function countWrongTry(string $scope, int $subjectId, AttendanceRules $rules, Carbon $now): array
+    {
+        $today = $now->format('Y-m-d');
+        $stamp = $now->format('Y-m-d H:i:s');
+
+        return DB::transaction(function () use ($scope, $subjectId, $rules, $now, $today, $stamp) {
+            $row = AttendanceLock::where('scope', $scope)
+                ->where('subject_id', $subjectId)
+                ->lockForUpdate()
+                ->first();
+
+            // The count starts again on a new Dhaka day and once a lock has
+            // run out; a correct PIN and an admin unlock delete the row.
+            $expiredLock = $row && filled($row->locked_until) && (string) $row->locked_until <= $stamp;
+            $carried     = $row && (string) $row->failed_on === $today && !$expiredLock
+                ? (int) $row->failed_tries
+                : 0;
+
+            $tries  = $carried + 1;
+            $locked = $tries >= $rules->maxTries;
+
+            AttendanceLock::updateOrCreate(
+                ['scope' => $scope, 'subject_id' => $subjectId],
+                [
+                    'failed_tries' => $tries,
+                    'failed_on'    => $today,
+                    'locked_until' => $locked ? $now->copy()->addMinutes($rules->lockMinutes)->format('Y-m-d H:i:s') : null,
+                ]
+            );
+
+            return [
+                'locked'       => $locked,
+                'tries_left'   => max(0, $rules->maxTries - $tries),
+                'minutes_left' => $locked ? $rules->lockMinutes : 0,
+            ];
+        });
+    }
+
+    /**
+     * @throws AttendanceException pin_format
+     */
+    private function requireFormat(mixed $pin): string
+    {
+        $typed = self::normalize($pin);
+
+        if (!self::validFormat($typed)) {
+            throw new AttendanceException(
+                'pin_format',
+                'A PIN is ' . self::MIN_DIGITS . ' to ' . self::MAX_DIGITS . ' digits.',
+                422,
+                ['min' => self::MIN_DIGITS, 'max' => self::MAX_DIGITS]
+            );
+        }
+
+        return (string) $typed;
+    }
+
+    private function adminHash(): ?string
+    {
+        return AttendancePin::where('user_id', self::ADMIN_ROW)->value('pin_hash');
+    }
+}

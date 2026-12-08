@@ -27,6 +27,10 @@ export default {
         ProductListComponent,
         LoadingComponent
     },
+    // Said once, when the products are in or the shop did not answer: the
+    // home page keeps this block and everything under it back until then
+    // (HomeComponent, held()).
+    emits: ['settled'],
     data() {
         return {
             loading: {
@@ -48,6 +52,8 @@ export default {
             this.loading.isActive = false;
         }).catch((err) => {
             this.loading.isActive = false;
+        }).finally(() => {
+            this.$emit('settled');
         });
     },
 }

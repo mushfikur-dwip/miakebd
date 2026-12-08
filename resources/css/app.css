@@ -3,20 +3,64 @@
 @tailwind utilities;
 
 @layer base {
+    /* The storefront palette, taken from the Suglow logo (the live theme
+       logo, sampled 2026-10-23): a rose-gold "S" (#CB9787 to #E5AF9F), a gold
+       ring (#C69E5F), a blush-to-cream ground (#EAC4BD, #F6F1DD) and a dark
+       espresso wordmark (#312820). The template's navy and bluish greys are
+       gone from the shop; every colour below is one of those or a tone of one.
+       Values are "R G B" so Tailwind's opacity modifiers work. */
     :root {
-        /* Suglow rose, taken from the logo badge.
-           #A9616B. The logo's own pinks are far paler (#F0D0C0 / #F0C0C0), but
-           every primary button in this theme is `bg-primary text-white`, and
-           white on that blush measures 2.5:1 — unreadable, and an accessibility
-           failure. #A9616B is the lightest rose in the same family that still
-           clears WCAG AA at 4.56:1, so "Add to Cart" stays legible.
-           The true blush tones live below, where they sit behind dark text. */
-        --primary: 169 97 107;
-        --primary-light: 249 233 227;
-        --primary-slate: 253 246 242;
+        /* The logo's rose, as lively as the pinks Shajgoj and Daraz sell with
+           (#C15246), and still dark enough for white text at 4.6:1 (WCAG AA):
+           the logo's own rose is 2.4:1, unreadable on a button. Same hue
+           family as the "S"; the old #A9616B was a cooler, duller pink. */
+        --primary: 193 82 70;
+        /* Hover and pressed, Add to Cart's words, rose links: 6.84:1 on white. */
+        --primary-dark: 153 61 51;
+        /* The logo's blush: Add to Cart's fill (dark rose words on it read
+           at 5.45:1), and light backgrounds. */
+        --primary-light: 248 225 217;
+        --primary-slate: 252 247 242;
+        /* The wordmark: headings, badges and the footer. */
+        --secondary: 49 40 32;
+        --heading: 49 40 32;
+        /* Warm greys in place of the template's blue-greys, at the same
+           lightness: body text 5.45:1 on white, muted text, borders. */
+        --text: 116 103 97;
+        --muted: 167 155 150;
+        --line: 230 217 210;
+        --line-strong: 208 195 187;
+        --cream: 250 246 242;
+        --cream-deep: 245 239 234;
+        /* Keyboard focus in the brand colour instead of the template's blue. */
+        --focus: 153 61 51;
+        /* Accents straight from the logo: the gold ring and the blush. */
+        --gold: 198 158 95;
+        --blush: 234 196 189;
         --client-font: 'Urbanist', sans-serif;
         --admin-font: 'Public Sans', sans-serif;
         --icon-font: 'Iconly';
+    }
+
+    /* The admin panel keeps the colours it had. DefaultComponent puts this
+       class on <html> for admin pages, and master.blade.php already sends it
+       with any /admin address, so the first paint is right too. */
+    :root.admin-theme {
+        --primary: 169 97 107;
+        --primary-dark: 135 74 83;
+        --primary-light: 249 233 227;
+        --primary-slate: 253 246 242;
+        --secondary: 31 31 57;
+        --heading: 31 31 57;
+        --text: 110 113 145;
+        --muted: 160 163 189;
+        --line: 217 219 233;
+        --line-strong: 198 199 207;
+        --cream: 247 247 252;
+        --cream-deep: 239 240 246;
+        --focus: 0 108 192;
+        --gold: 198 158 95;
+        --blush: 234 196 189;
     }
     body { @apply font-client text-base font-normal scroll-smooth bg-white }
 
@@ -108,8 +152,8 @@
     .left-arrow { @apply after:content-["\e038"] after:font-icon after:text-sm flex items-center justify-between gap-1.5 }
 
     /* TRACKING */
-    .order-track-list { @apply flex items-center justify-between px-2 mx-2 md:mx-10 mb-24 relative before:absolute before:top-0 before:left-0 before:w-full before:h-1 before:bg-[#EFF0F6] }
-    .order-track-item { @apply relative before:absolute before:-top-1/2 before:left-1/2 before:-translate-y-1/2 before:-translate-x-1/2 before:w-9 before:h-9 before:rounded-full before:border-[4px] before:border-white before:bg-[#D9DBE9] }
+    .order-track-list { @apply flex items-center justify-between px-2 mx-2 md:mx-10 mb-24 relative before:absolute before:top-0 before:left-0 before:w-full before:h-1 before:bg-cream-deep }
+    .order-track-item { @apply relative before:absolute before:-top-1/2 before:left-1/2 before:-translate-y-1/2 before:-translate-x-1/2 before:w-9 before:h-9 before:rounded-full before:border-[4px] before:border-white before:bg-line }
     .order-track-item.check { @apply before:bg-[#2AC769] before:content-['\f058'] before:font-icon before:font-bold before:text-white before:text-sm before:leading-7 before:text-center }
     .order-track-status { @apply absolute -bottom-16 left-1/2 -translate-x-1/2 text-sm leading-[18px] text-center capitalize }
 
@@ -191,7 +235,8 @@
     .banner-swiper .swiper-button-next { @apply w-8 h-8 leading-8 sm:w-10 sm:h-10 sm:leading-10 shadow-lg text-center rounded-full bg-white text-secondary after:!content-['\e037'] after:font-icon after:text-lg sm:after:text-xl invisible opacity-0 transition-all duration-300 hover:bg-primary hover:after:text-white !right-7 !left-[inherit] }
     .banner-swiper:hover .swiper-button-prev,
     .banner-swiper:hover .swiper-button-next { @apply visible opacity-100 }
-    .banner-swiper .swiper-pagination { @apply flex items-center justify-center gap-2.5 !bottom-5 sm:!bottom-7 }
+    /* Close to the edge on phones: a 183px banner has its text all the way down. */
+    .banner-swiper .swiper-pagination { @apply flex items-center justify-center gap-2.5 !bottom-2 sm:!bottom-7 }
     .banner-swiper .swiper-pagination-bullet { @apply flex-shrink-0 w-3 h-1.5 rounded-xl shadow !m-0 opacity-30 bg-primary transition-all duration-300 }
     .banner-swiper .swiper-pagination-bullet-active { @apply flex-shrink-0 w-4 opacity-100 }
 
@@ -201,6 +246,16 @@
     .navigate-swiper .swiper-button-next { @apply mobile:hidden w-10 h-10 leading-10 text-center rounded-full bg-primary-slate text-primary ltr:after:content-['\e037'] rtl:after:content-['\e038'] after:font-icon after:text-xl transition-all duration-300 hover:bg-primary hover:after:text-white top-6 ltr:right-0 rtl:left-0 }
     .navigate-swiper:hover .swiper-button-prev,
     .navigate-swiper:hover .swiper-button-next { @apply visible opacity-100 }
+
+    /* Swiper's own core layout, duplicated verbatim from swiper.css. That
+       file travels in one bundled stylesheet (product-media-*.css), and when
+       one CDN response for it fails, every carousel on the page fell apart:
+       nothing clipped the hero, so the next slide drew beside it right across
+       the page (seen on the home page, 2026-10-23). With the same rules here
+       too, one lost file no longer changes the layout. */
+    .swiper { margin-left: auto; margin-right: auto; position: relative; overflow: hidden; list-style: none; padding: 0; z-index: 1; display: block }
+    .swiper-wrapper { position: relative; width: 100%; height: 100%; z-index: 1; display: flex; transition-property: transform; box-sizing: content-box }
+    .swiper-slide { flex-shrink: 0; width: 100%; height: 100%; position: relative; transition-property: transform; display: block }
 
     /* GALLERY */
     .gallery-swiper { @apply px-1 mb-3 }
@@ -220,6 +275,13 @@
     .swiper.banner-swiper { min-height: 0 }
     .thumb-swiper .swiper-slide-thumb-active { @apply border-primary }
     .thumb-swiper .swiper-slide-thumb-active img { @apply border-white }
+    /* The product gallery starts Swiper one frame after its first paint
+       (ProductDetailsComponent::initGallery). Until then the thumbnails take
+       the width, gap and first-active border Swiper will give them, so
+       nothing moves when it starts. */
+    .thumb-swiper:not(.swiper-initialized) .swiper-slide { width: calc((100% - 36px) / 4); margin-right: 12px }
+    .thumb-swiper:not(.swiper-initialized) .swiper-slide:first-child { @apply border-primary }
+    .thumb-swiper:not(.swiper-initialized) .swiper-slide:first-child img { @apply border-white }
     /*==================================
             CLIENT SIDE PART END
     ==================================*/
@@ -232,7 +294,7 @@
     .site-footer {
         background:
             linear-gradient(to bottom, rgb(255 255 255 / 0.04), transparent 240px),
-            #1F1F39;
+            rgb(var(--secondary));
         border-top: 2px solid rgb(var(--primary));
     }
     /* Small, spaced and muted. The old 22px solid-white headings competed with
@@ -243,6 +305,17 @@
     .footer-link { @apply w-fit text-[13px] font-medium capitalize whitespace-nowrap text-white/70 transition-colors duration-200 hover:text-white }
     .footer-helpline { @apply w-fit flex items-center gap-2 mt-1 px-3.5 py-2 rounded-full text-[13px] font-semibold tracking-wide whitespace-nowrap text-white bg-white/[0.07] ring-1 ring-white/10 transition-all duration-300 hover:bg-primary hover:ring-primary }
     .footer-social { @apply w-8 h-8 !leading-8 text-center rounded-full text-sm text-white/70 bg-white/[0.07] ring-1 ring-white/10 transition-all duration-300 hover:text-white hover:bg-primary hover:ring-primary }
+    /* The footer's one contact button: WhatsApp's own green, a soft glow and a
+       lift on hover - the owner wanted it alone and modern (2026-10-24). */
+    .footer-wa {
+        @apply w-fit inline-flex items-center gap-3 py-2.5 pl-2.5 pr-5 rounded-full text-sm font-bold text-white transition-all duration-300;
+        background: linear-gradient(135deg, #25d366 0%, #1ebe5b 55%, #128c7e 100%);
+        box-shadow: 0 10px 24px -8px rgb(37 211 102 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.25);
+    }
+    .footer-wa:hover { transform: translateY(-2px); box-shadow: 0 14px 28px -8px rgb(37 211 102 / 0.65), inset 0 1px 0 rgb(255 255 255 / 0.25); }
+    .footer-wa:hover .lab-line-arrow-right { transform: translateX(3px); }
+    .footer-wa-icon { @apply flex-shrink-0 w-9 h-9 inline-flex items-center justify-center rounded-full bg-white/20 ring-1 ring-white/30; }
+    .footer-wa-icon svg { width: 19px; height: 19px; }
     .footer-grid { @apply grid gap-8 grid-cols-2 md:grid-cols-3; }
     @media (min-width: 1024px) {
         /* auto-fit collapses empty tracks, so hiding the Help or Top Categories
@@ -592,7 +665,7 @@
     ================================*/
     .co-card {
         background: #ffffff;
-        border: 1px solid #e8e9ee;
+        border: 1px solid rgb(var(--line));
         border-radius: 13px;
     }
 
@@ -601,7 +674,7 @@
         align-items: center;
         gap: 9px;
         padding: 13px 17px;
-        border-bottom: 1px solid #f0f1f4;
+        border-bottom: 1px solid rgb(var(--cream-deep));
     }
 
     .co-card-icon {
@@ -636,7 +709,7 @@
         font-size: 13px;
         font-weight: 600;
         white-space: nowrap;
-        color: #006cc0;
+        color: rgb(var(--primary-dark));
     }
 
     .co-card-link:hover {
@@ -654,7 +727,7 @@
         font-weight: 700;
         letter-spacing: 0.09em;
         text-transform: uppercase;
-        color: #6e7191;
+        color: rgb(var(--text));
     }
 
     /* Selectable option cards — delivery zone, outlet, payment method. */
@@ -672,14 +745,14 @@
         padding: 12px 13px;
         text-align: left;
         background: #ffffff;
-        border: 1.5px solid #e4e5ea;
+        border: 1.5px solid rgb(var(--line));
         border-radius: 10px;
         cursor: pointer;
         transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
     }
 
     .co-opt:hover {
-        border-color: #c9cad2;
+        border-color: rgb(var(--line-strong));
     }
 
     .co-opt:active {
@@ -696,7 +769,7 @@
         flex: 0 0 15px;
         height: 15px;
         margin-top: 2px;
-        border: 1.5px solid #c6c7cf;
+        border: 1.5px solid rgb(var(--line-strong));
         border-radius: 99px;
         transition: border-color 0.2s ease;
     }
@@ -724,7 +797,7 @@
     .co-opt-text {
         display: block;
         min-width: 0;
-        color: #1f1f39;
+        color: rgb(var(--heading));
     }
 
     .co-opt-text b {
@@ -738,7 +811,7 @@
         display: block;
         font-size: 12px;
         line-height: 1.45;
-        color: #6e7191;
+        color: rgb(var(--text));
     }
 
     .co-opt-text img {
@@ -751,9 +824,9 @@
         margin-top: 11px;
         padding: 9px 12px;
         font-size: 12.5px;
-        color: #20548a;
-        background: #f4f8fd;
-        border: 1px solid #dce9f7;
+        color: rgb(var(--primary-dark));
+        background: rgb(var(--primary-slate));
+        border: 1px solid rgb(var(--primary-light));
         border-radius: 8px;
     }
 
@@ -767,7 +840,7 @@
         display: flex;
         gap: 11px;
         padding: 13px 0;
-        border-bottom: 1px solid #f0f1f4;
+        border-bottom: 1px solid rgb(var(--cream-deep));
     }
 
     .co-items > .co-item:last-child {
@@ -802,7 +875,7 @@
     .co-item-text span {
         display: block;
         font-size: 11.5px;
-        color: #6e7191;
+        color: rgb(var(--text));
     }
 
     .co-item .co-price {
@@ -832,7 +905,7 @@
     .co-row.total {
         margin-top: 6px;
         padding-top: 13px;
-        border-top: 1px solid #f0f1f4;
+        border-top: 1px solid rgb(var(--cream-deep));
         font-size: 16px;
         font-weight: 700;
     }
@@ -848,7 +921,7 @@
         align-items: flex-start;
         margin: 13px 0;
         font-size: 12.5px;
-        color: #6e7191;
+        color: rgb(var(--text));
     }
 
     .co-cbx {
@@ -859,7 +932,7 @@
         height: 16px;
         margin-top: 2px;
         border-radius: 4px;
-        border: 1.5px solid #c6c7cf;
+        border: 1.5px solid rgb(var(--line-strong));
         color: #ffffff;
         font-size: 10px;
         cursor: pointer;
@@ -902,7 +975,7 @@
         font-size: 15.5px;
         font-weight: 700;
         color: #ffffff;
-        background: #1a1a20;
+        background: rgb(var(--secondary));
         transition: filter 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
     }
 
@@ -923,7 +996,7 @@
         margin: 10px 0 0;
         font-size: 11.5px;
         text-align: center;
-        color: #6e7191;
+        color: rgb(var(--text));
     }
 
     /* Coupon / voucher panel. Tinted with the brand pinks so it reads as its
@@ -944,7 +1017,7 @@
         margin: 0 0 12px;
         font-size: 15px;
         font-weight: 700;
-        color: #1f1f39;
+        color: rgb(var(--heading));
     }
 
     .co-extra h4 svg {
@@ -964,9 +1037,9 @@
         padding: 6px 13px;
         font-size: 12px;
         font-weight: 600;
-        color: #6e7191;
+        color: rgb(var(--text));
         background: #ffffff;
-        border: 1px solid #e4e5ea;
+        border: 1px solid rgb(var(--line));
         border-radius: 99px;
         transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
     }
@@ -1004,7 +1077,7 @@
         font-size: 13px;
         text-transform: uppercase;
         letter-spacing: 0.05em;
-        color: #a0a3bd;
+        color: rgb(var(--muted));
     }
 
     .co-cpn input:focus {
@@ -1065,7 +1138,7 @@
         padding: 10px 13px;
         padding-bottom: calc(10px + env(safe-area-inset-bottom));
         background: #ffffff;
-        border-top: 1px solid #e8e9ee;
+        border-top: 1px solid rgb(var(--line));
         box-shadow: 0 -6px 18px -12px rgb(0 0 0 / 0.28);
     }
 
@@ -1088,7 +1161,7 @@
     .co-bar-total span {
         display: block;
         font-size: 10.5px;
-        color: #6e7191;
+        color: rgb(var(--text));
     }
 
     .co-bar-total b {
@@ -1107,7 +1180,7 @@
         font-size: 14px;
         font-weight: 700;
         color: #ffffff;
-        background: #1a1a20;
+        background: rgb(var(--secondary));
         border-radius: 9px;
         transition: filter 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
     }
@@ -1127,13 +1200,375 @@
         cursor: not-allowed;
     }
 
+    /* Confirm Order, on the payment step: an arrow that leans forward on
+       hover, and a spinner with "Placing order..." while it is sending - at
+       full strength, because greyed out read as broken. */
+    .co-confirm {
+        gap: 8px;
+    }
+
+    .co-confirm.is-busy:disabled {
+        opacity: 1;
+        cursor: progress;
+    }
+
+    .co-confirm-arrow {
+        flex-shrink: 0;
+        width: 17px;
+        height: 17px;
+        transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    @media (hover: hover) {
+        .co-confirm:hover:not(:disabled) .co-confirm-arrow {
+            transform: translateX(3px);
+        }
+    }
+
+    .co-spin {
+        flex-shrink: 0;
+        width: 16px;
+        height: 16px;
+        border: 2px solid rgb(255 255 255 / 0.35);
+        border-top-color: #ffffff;
+        border-radius: 999px;
+        animation: co-spin 0.7s linear infinite;
+    }
+
+    @keyframes co-spin {
+        to {
+            transform: rotate(360deg);
+        }
+    }
+
+    /* Payment methods: a row each - picture, name, a line on what happens
+       next, and a tick - rather than the small radio cards the delivery and
+       branch choices use. .co-opt is shared with those, so everything here
+       hangs off .co-pay. Only transform and opacity animate. */
+    .co-opts--pay {
+        grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    }
+
+    .co-opt.co-pay {
+        position: relative;
+        align-items: center;
+        gap: 12px;
+        padding: 11px 12px;
+        border-radius: 12px;
+        transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.25s ease,
+            transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+        /* `backwards`, not `both`: a held final frame would override the
+           hover lift and the press below for good. */
+        animation: co-pay-in 0.45s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--i, 0) * 70ms) backwards;
+    }
+
+    @media (hover: hover) {
+        .co-opt.co-pay:hover {
+            border-color: rgb(var(--line-strong));
+            transform: translateY(-1px);
+            box-shadow: 0 10px 22px -16px rgb(var(--secondary) / 0.45);
+        }
+    }
+
+    .co-opt.co-pay:active {
+        transform: scale(0.985);
+    }
+
+    .co-opt.co-pay.selected {
+        border-color: rgb(var(--primary));
+        background: rgb(var(--primary-slate));
+        box-shadow: 0 0 0 3px rgb(var(--primary) / 0.1);
+    }
+
+    /* No frame of its own: the gateway logos the shop ships with (bKash,
+       SSLCommerz...) are already drawn on a rounded tile, and a second border
+       round that read as a box in a box. */
+    .co-pay-icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 56px;
+        height: 48px;
+        border-radius: 10px;
+    }
+
+    .co-pay-icon img {
+        max-width: 100%;
+        max-height: 100%;
+        object-fit: contain;
+    }
+
+    /* The shop's own pictures (cash on delivery, wallet) are drawn on
+       transparency, so they get the blush tile. */
+    .co-pay-icon--art {
+        background: rgb(var(--primary-light) / 0.7);
+    }
+
+    .co-pay-icon--art img {
+        width: 42px;
+        height: 42px;
+    }
+
+    .co-opt.co-pay.selected .co-pay-icon img {
+        animation: co-pay-pop 0.5s cubic-bezier(0.34, 1.4, 0.64, 1);
+    }
+
+    .co-pay-text {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .co-pay-text b {
+        display: block;
+        font-size: 14px;
+        font-weight: 700;
+        line-height: 1.3;
+        color: rgb(var(--heading));
+    }
+
+    .co-pay-text span {
+        display: block;
+        margin-top: 2px;
+        font-size: 12px;
+        line-height: 1.4;
+        color: rgb(var(--text));
+    }
+
+    .co-pay-check {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 22px;
+        height: 22px;
+        border-radius: 999px;
+        border: 1.5px solid rgb(var(--line-strong));
+        color: #ffffff;
+        transition: background-color 0.2s ease, border-color 0.2s ease;
+    }
+
+    .co-pay-check svg {
+        width: 13px;
+        height: 13px;
+    }
+
+    .co-pay-check path {
+        stroke-dasharray: 20;
+        stroke-dashoffset: 20;
+        transition: stroke-dashoffset 0.28s cubic-bezier(0.65, 0, 0.35, 1) 0.08s;
+    }
+
+    .co-opt.co-pay.selected .co-pay-check {
+        background: rgb(var(--primary));
+        border-color: rgb(var(--primary));
+        animation: co-pay-pop 0.4s cubic-bezier(0.34, 1.4, 0.64, 1);
+    }
+
+    .co-opt.co-pay.selected .co-pay-check path {
+        stroke-dashoffset: 0;
+    }
+
+    @keyframes co-pay-in {
+        from {
+            opacity: 0;
+            transform: translateY(8px);
+        }
+    }
+
+    @keyframes co-pay-pop {
+        0% {
+            transform: scale(1);
+        }
+        40% {
+            transform: scale(1.12);
+        }
+        100% {
+            transform: scale(1);
+        }
+    }
+
+    /* "Placing your order..." - one look for both halves of the trip: the
+       overlay PaymentComponent raises when Confirm Order is pressed
+       (OrderPlacingComponent), and the copy master.blade.php paints on the
+       order page before the app has loaded there. The browser keeps the old
+       page on screen through the payment redirects, so the customer sees one
+       screen from the tap to "Order placed!" instead of a blank reload. The
+       backdrop matches the success card's, which takes over from it. */
+    .ob {
+        position: fixed;
+        inset: 0;
+        z-index: 65;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        background: rgb(var(--secondary) / 0.55);
+        overscroll-behavior: contain;
+        touch-action: none;
+        transition: opacity 0.24s ease;
+    }
+
+    .ob-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        width: 100%;
+        max-width: 300px;
+        padding: 28px 22px 24px;
+        text-align: center;
+        background: #ffffff;
+        border-radius: 22px;
+        box-shadow: 0 24px 60px -12px rgb(var(--secondary) / 0.35);
+        animation: ob-in 0.45s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    }
+
+    /* The page-load copy is already there when the page first paints; it
+       continues the screen the last page left up rather than arriving. */
+    .ob--static .ob-card {
+        animation: none;
+    }
+
+    .ob-badge {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 76px;
+        height: 76px;
+        margin-bottom: 16px;
+    }
+
+    .ob-pulse {
+        position: absolute;
+        inset: 0;
+        border-radius: 999px;
+        background: rgb(var(--primary) / 0.14);
+        animation: ob-pulse 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+
+    .ob-spin {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        animation: ob-turn 1.1s linear infinite;
+    }
+
+    .ob-spin circle {
+        fill: none;
+        stroke: rgb(var(--primary));
+        stroke-width: 3;
+        stroke-linecap: round;
+        stroke-dasharray: 58 170;
+    }
+
+    .ob-core {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 54px;
+        height: 54px;
+        border-radius: 999px;
+        color: rgb(var(--primary));
+        background: rgb(var(--primary-light));
+    }
+
+    .ob-core svg {
+        width: 25px;
+        height: 25px;
+    }
+
+    .ob-title {
+        font-size: 16.5px;
+        font-weight: 700;
+        line-height: 1.35;
+        color: rgb(var(--heading));
+    }
+
+    .ob-text {
+        margin-top: 4px;
+        font-size: 13px;
+        line-height: 1.45;
+        color: rgb(var(--text));
+    }
+
+    /* Sent anywhere but the success card (e.g. to log in): fade it all. */
+    .ob.ob-leaving {
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    /* Handing over to the success card, which brings its own backdrop: drop
+       this one at once (two stacked would flash darker) and fade the card. */
+    .ob.ob-handoff {
+        background: transparent;
+        pointer-events: none;
+    }
+
+    .ob.ob-handoff .ob-card {
+        opacity: 0;
+        transform: scale(0.97);
+        transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    @keyframes ob-in {
+        from {
+            opacity: 0;
+            transform: translateY(14px) scale(0.96);
+        }
+    }
+
+    @keyframes ob-pulse {
+        0% {
+            opacity: 0.9;
+            transform: scale(0.8);
+        }
+        100% {
+            opacity: 0;
+            transform: scale(1.35);
+        }
+    }
+
+    @keyframes ob-turn {
+        to {
+            transform: rotate(360deg);
+        }
+    }
+
+    /* The shop's illustrations on empty and error screens (public/images/art,
+       served through the image_cart / image_wishlist / not_found / image_403 /
+       image_404 settings): they rise in, then drift gently. Transform only, so
+       it is cheap to leave running; reduced motion stops it (the global rule
+       at the end of this file). */
+    .art-float {
+        animation: art-in 0.6s cubic-bezier(0.16, 1, 0.3, 1) backwards,
+            art-drift 5s ease-in-out 0.6s infinite;
+    }
+
+    @keyframes art-in {
+        from {
+            opacity: 0;
+            transform: translateY(12px) scale(0.97);
+        }
+    }
+
+    @keyframes art-drift {
+        0%,
+        100% {
+            transform: translateY(0);
+        }
+        50% {
+            transform: translateY(-6px);
+        }
+    }
+
     /* "Trouble ordering?" panel — the WhatsApp / call pair under every
        checkout step. Sits on the blush ground so it reads as an offer of help
        rather than another form section. */
     .co-help {
         margin-top: 22px;
         padding: 18px 16px;
-        border: 1px solid #e8e9ee;
+        border: 1px solid rgb(var(--line));
         border-radius: 13px;
         background: rgb(var(--primary-slate));
         text-align: center;
@@ -1144,14 +1579,14 @@
         font-size: 15.5px;
         font-weight: 700;
         line-height: 1.4;
-        color: #1a1a20;
+        color: rgb(var(--secondary));
     }
 
     .co-help-text {
         margin: 5px 0 0;
         font-size: 13px;
         line-height: 1.6;
-        color: #6e7191;
+        color: rgb(var(--text));
     }
 
     .co-help-actions {
@@ -1220,7 +1655,7 @@
         font-size: 13px;
         font-weight: 600;
         font-variant-numeric: tabular-nums;
-        color: #6e7191;
+        color: rgb(var(--text));
     }
 
     .co-help-number:hover {
@@ -1460,6 +1895,228 @@ input[type="search"]::-webkit-search-results-decoration { display: none; }
     contain: layout;
 }
 
+/* Storefront styling stays inside the customer shell so dashboard screens
+   keep their own spacing and controls. */
+.storefront-shell {
+    color: rgb(var(--heading));
+    background: #fffdfb;
+    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+}
+
+.storefront-shell :is(a, button, input, select, textarea):focus-visible {
+    outline: 2px solid rgb(var(--primary));
+    outline-offset: 4px;
+}
+
+.storefront-skip-link {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    z-index: 100;
+    padding: 12px 20px;
+    border-radius: 999px;
+    color: white;
+    background: rgb(var(--heading));
+    transform: translateY(-180%);
+}
+
+.storefront-skip-link:focus { transform: translateY(0); }
+.storefront-header { border-bottom: 1px solid rgb(var(--line) / 0.6); }
+.storefront-header-row > * { min-width: 0; }
+.storefront-category-menu { position: static; }
+.storefront-mega-menu { border-top: 1px solid rgb(var(--line) / 0.6); }
+.storefront-mega-menu > .container > div { max-height: 70vh; overflow-y: auto; }
+.storefront-mega-menu nav:first-child { flex-wrap: wrap; }
+.storefront-mega-menu nav:first-child > a { flex-shrink: 0; }
+
+/* The shop's introduction as a slim strip card under the hero (it used to sit
+   above it as a tall block - the owner wanted the carousel first and these
+   lines as a low banner-like band in the space below it, 2026-10-23). */
+.storefront-welcome {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+    padding: 16px 22px;
+    border: 1px solid rgb(var(--primary) / 0.16);
+    border-radius: 18px;
+    background:
+        radial-gradient(520px 150px at 8% 0%, rgb(var(--primary) / 0.08), transparent 70%),
+        linear-gradient(115deg, rgb(var(--cream) / 0.85), #fff 60%);
+}
+
+.storefront-welcome > div { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+
+/* A short hairline leading into the kicker, so the strip reads as a set
+   piece rather than three loose lines. */
+.storefront-welcome .storefront-eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.storefront-welcome .storefront-eyebrow::before {
+    content: "";
+    flex-shrink: 0;
+    width: 22px;
+    height: 1px;
+    background: rgb(var(--primary) / 0.45);
+}
+
+.storefront-welcome .storefront-eyebrow { margin-bottom: 5px; }
+.storefront-welcome .storefront-intro { margin-top: 5px; }
+
+.storefront-eyebrow {
+    margin-bottom: 8px;
+    color: rgb(var(--primary));
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.5;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+}
+
+/* Strip-sized: the h1 of a low band, not of a page-top hero block. */
+.storefront-welcome h1 {
+    color: rgb(var(--heading));
+    font-size: clamp(20px, 2.2vw, 28px);
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.025em;
+}
+
+.storefront-intro { margin-top: 10px; color: rgb(var(--text)); font-size: 14px; line-height: 1.6; white-space: pre-line; }
+.storefront-shop-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    min-height: 44px;
+    padding: 10px 22px;
+    border: 1px solid rgb(var(--primary) / 0.35);
+    border-radius: 999px;
+    color: rgb(var(--primary-dark));
+    background: #fff;
+    font-size: 14px;
+    font-weight: 700;
+    transition: background 0.2s, border-color 0.2s;
+}
+.storefront-shop-link:hover { background: rgb(var(--primary-slate)); border-color: rgb(var(--primary)); }
+.storefront-categories .storefront-eyebrow { margin-bottom: 6px; }
+.storefront-category-card {
+    padding: 8px;
+    border: 1px solid rgb(var(--line) / 0.75);
+    background: #fff;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+.storefront-category-card:hover { border-color: rgb(var(--primary) / 0.6); box-shadow: 0 6px 20px rgb(var(--secondary) / 0.06); }
+.storefront-product-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border: 1px solid rgb(var(--line) / 0.7);
+    box-shadow: 0 2px 8px rgb(var(--secondary) / 0.02);
+}
+.storefront-product-info { flex: 1; }
+.storefront-product-actions { margin-top: auto; padding-top: 8px; }
+.storefront-product-rating { min-height: 22px; }
+.storefront-product-card .pi { background-color: rgb(var(--cream)); }
+.storefront-benefit { padding: 20px; border: 1px solid rgb(var(--line) / 0.75); border-radius: 18px; background: #fff; }
+/* The phone header's call + profiles cluster never shows more than two
+   profiles: with search that is four 40px targets, the most a 360px header
+   holds beside the logo. Every profile stays in the menu and the footer. */
+.storefront-header-quick nav a:nth-child(n+3) { display: none; }
+
+/* The trust strip above the footer (FrontendFooterComponent). Phones: three
+   columns, icon over a two-line title, no subtitle. From sm up: icon beside
+   title and subtitle. */
+.trust-item { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; text-align: center; }
+.trust-icon {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 999px;
+    background: rgb(var(--primary) / 0.08);
+    color: rgb(var(--primary));
+    box-shadow: 0 0 0 5px rgb(var(--primary) / 0.04), inset 0 0 0 1px rgb(var(--primary) / 0.14);
+    transition: background-color 0.3s ease, color 0.3s ease, transform 0.3s ease, box-shadow 0.3s ease;
+}
+.trust-icon svg { width: 21px; height: 21px; transition: transform 0.35s ease; }
+.trust-title { color: rgb(var(--heading)); font-size: 12px; font-weight: 700; line-height: 1.35; }
+.trust-sub { display: none; color: rgb(var(--text)); font-size: 14px; }
+/* Phones: one short line under each title ("১০০% অরিজিনাল পণ্য"). */
+.trust-sub-short { margin-top: 2px; color: rgb(var(--text)); font-size: 11px; line-height: 1.3; }
+
+/* Hover (and keyboard focus): the badge fills with the brand rose and lifts a
+   touch; the van nudges forward. Transform and colour only. */
+.trust-item:hover .trust-icon,
+.trust-item:focus-visible .trust-icon {
+    background: rgb(var(--primary));
+    color: #fff;
+    transform: translateY(-2px);
+    box-shadow: 0 0 0 5px rgb(var(--primary) / 0.1), 0 8px 18px rgb(var(--primary) / 0.22);
+}
+.trust-item:hover .trust-icon circle,
+.trust-item:focus-visible .trust-icon circle { fill: rgb(var(--primary)); }
+.trust-item:hover .trust-icon--move svg { transform: translateX(2px); }
+
+/* The shield's tick draws itself once the strip is revealed (v-reveal). */
+.trust-draw { stroke-dasharray: 12; stroke-dashoffset: 12; }
+.reveal-visible .trust-draw,
+.trust-item:not(.reveal) .trust-draw { animation: trust-draw 0.6s 0.35s ease-out forwards; }
+@keyframes trust-draw { to { stroke-dashoffset: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+    .trust-draw { stroke-dashoffset: 0; animation: none !important; }
+    .trust-icon, .trust-icon svg { transition: none; }
+}
+
+@media (min-width: 640px) {
+    .trust-item { flex-direction: row; gap: 16px; text-align: left; }
+    .trust-icon { width: 46px; height: 46px; }
+    .trust-icon svg { width: 22px; height: 22px; }
+    .trust-title { font-size: 16px; }
+    .trust-sub { display: block; }
+    .trust-sub-short { display: none; }
+}
+
+.storefront-mobile-nav { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid rgb(var(--line) / 0.7); }
+.storefront-mobile-nav > :is(a, button) { min-width: 44px; min-height: 44px; justify-content: center; }
+.storefront-shell .footer-heading { color: rgb(255 255 255 / 0.7); }
+.storefront-shell .footer-link { white-space: normal; line-height: 1.5; }
+
+@media (min-width: 1024px) {
+    .storefront-shell { padding-bottom: 0; }
+    .storefront-header-row { flex-wrap: wrap; gap: 0 20px; padding-top: 14px; }
+    .storefront-header .header-nav { order: 10; width: 100%; flex-basis: 100%; margin-top: 12px; border-top: 1px solid rgb(var(--line) / 0.6); }
+    .storefront-header .header-nav-list { justify-content: flex-start; flex-wrap: wrap; gap: 0 28px; }
+    .storefront-header .header-nav-menu { padding-top: 13px; padding-bottom: 13px; font-size: 14px; }
+    .storefront-header .storefront-desktop-search { flex: 1; width: auto; min-width: 180px; }
+    .storefront-header-row > .relative.group { flex-shrink: 0; }
+    .storefront-welcome { padding: 18px 28px; }
+}
+
+@media (max-width: 639px) {
+    /* A mini strip on phones (the owner wants the products visible sooner,
+       2026-10-23): kicker and heading left, button right, and the
+       description line only from sm up - the button says the same thing. */
+    .storefront-welcome { gap: 8px 12px; padding: 12px 14px; border-radius: 14px; }
+    .storefront-welcome .storefront-intro { display: none; }
+    .storefront-welcome h1 { font-size: 17px; }
+    .storefront-welcome .storefront-eyebrow { margin-bottom: 3px; }
+    .storefront-intro { font-size: 13px; }
+    .storefront-eyebrow { font-size: 10px; letter-spacing: 0.1em; }
+    .storefront-shop-link { min-height: 38px; padding: 7px 14px; font-size: 12px; gap: 8px; }
+    .storefront-product-card h3 { font-size: 14px; }
+    .storefront-benefit { padding: 16px 12px; }
+    .storefront-shell .footer-grid { gap: 28px 20px; padding-top: 30px; padding-bottom: 30px; }
+    .storefront-shell .footer-stores { grid-column: 1 / -1; }
+}
+
 /* Honour the OS setting globally, not just for the handful of components that
    remembered to. Near-zero duration rather than `none` so transitionend still
    fires and any JS waiting on it is not left hanging. */
@@ -1478,4 +2135,107 @@ input[type="search"]::-webkit-search-results-decoration { display: none; }
         opacity: 1;
         transform: none;
     }
+}
+
+/* ==================== SIGN IN / SIGN UP (2026-10-24) ====================
+   The owner asked for these pages animated in the shop's theme. One art panel
+   (AuthArtComponent) on all six auth pages plus a card and form entrance.
+   Transform and opacity only, so it all runs on the compositor; every bit of
+   motion stops for prefers-reduced-motion at the end of this block. */
+.auth-card { flex-direction: column; animation: auth-rise 0.7s cubic-bezier(0.16, 1, 0.3, 1) backwards; box-shadow: 0 24px 60px -28px rgb(193 82 70 / 0.35), 0 2px 10px rgb(60 30 20 / 0.04); }
+@media (min-width: 640px) { .auth-card { flex-direction: row; } }
+
+.auth-art { --drop: 190px; --pace: 0.5; --k: 0.7; position: relative; flex-shrink: 0; width: 100%; height: 150px; overflow: hidden; isolation: isolate; background: #f7e6de; }
+@media (min-width: 640px) { .auth-art { --drop: 720px; --pace: 1; --k: 1; width: 20rem; height: auto; min-height: 520px; } }
+@media (min-width: 768px) { .auth-art { width: 24rem; } }
+
+.auth-art-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; transform-origin: 50% 30%; animation: auth-kenburns 22s ease-in-out infinite alternate; }
+@media (min-width: 640px) { .auth-art-photo { object-position: 50% 50%; } }
+
+/* A warm rose wash from the bottom, so the chip and the petals read. */
+.auth-art-shade { position: absolute; inset: 0; background: linear-gradient(180deg, transparent 45%, rgb(193 82 70 / 0.10) 72%, rgb(120 40 34 / 0.28) 100%); }
+
+/* A soft band of light that crosses the photo now and then. */
+.auth-art-sheen { position: absolute; inset: -20% -60%; background: linear-gradient(105deg, transparent 42%, rgb(255 255 255 / 0.28) 50%, transparent 58%); transform: translateX(-60%); animation: auth-sheen 7s ease-in-out 1.2s infinite; mix-blend-mode: soft-light; }
+
+/* Rose petals tumbling down, each on its own path and pace. The photos are
+   full of rose petals already, so these must read on top of them: a pointed
+   base and notched top (a round blob read as a dot), a light base and crease,
+   a white rim, a deeper shadow, and a 3D flutter that flips them as they fall. */
+.auth-petal { position: absolute; top: -12%; width: calc(var(--s, 30px) * var(--k, 1)); height: calc(var(--s, 30px) * var(--k, 1)); color: #f2b4a6; opacity: 0; perspective: 120px; will-change: transform, opacity; animation: auth-fall calc(var(--fall, 11s) * var(--pace, 1)) linear calc(var(--delay, 0s) * var(--pace, 1)) infinite; }
+.auth-petal svg { width: 100%; height: 100%; fill: currentColor; stroke: rgb(255 255 255 / 0.85); stroke-width: 0.9; animation: auth-flutter var(--sway, 3.2s) ease-in-out infinite alternate; filter: drop-shadow(0 4px 5px rgb(120 40 34 / 0.35)); }
+.auth-petal svg .auth-petal-base { fill: rgb(255 255 255 / 0.5); stroke: none; }
+.auth-petal svg .auth-petal-crease { fill: none; stroke: rgb(120 40 34 / 0.22); stroke-width: 0.8; stroke-linecap: round; }
+.auth-petal svg .auth-petal-glint { fill: none; stroke: rgb(255 255 255 / 0.8); stroke-width: 1.3; stroke-linecap: round; }
+.auth-petal--1 { left: 6%;  --fall: 12s; --delay: 0s;   --sway: 3.4s; --s: 30px; }
+.auth-petal--2 { left: 24%; --fall: 10s; --delay: 2.5s; --sway: 2.8s; --s: 26px; color: #c15246; }
+.auth-petal--3 { left: 40%; --fall: 14s; --delay: 5s;   --sway: 3.8s; --s: 36px; color: #f9d3c9; }
+.auth-petal--4 { left: 58%; --fall: 11s; --delay: 1.2s; --sway: 3s;   --s: 32px; color: #e07b6d; }
+.auth-petal--5 { left: 72%; --fall: 13s; --delay: 7s;   --sway: 3.6s; --s: 24px; color: #c15246; }
+.auth-petal--6 { left: 84%; --fall: 9.5s; --delay: 3.6s; --sway: 2.6s; --s: 34px; color: #f9d3c9; }
+.auth-petal--7 { left: 50%; --fall: 15s; --delay: 9s;   --sway: 4s;   --s: 22px; color: #eccb92; }
+@media (max-width: 639px) { .auth-petal--6, .auth-petal--7 { display: none; } }
+
+/* Sparkles that twinkle in place: the "glow" in Suglow. A white star with a
+   warm gold halo reads on any part of either photo. */
+.auth-spark { position: absolute; width: calc(var(--s, 22px) * var(--k, 1)); height: calc(var(--s, 22px) * var(--k, 1)); color: #fff; opacity: 0; will-change: transform, opacity; animation: auth-twinkle var(--tw, 3.2s) ease-in-out var(--td, 0s) infinite; filter: drop-shadow(0 0 4px rgb(255 240 214 / 1)) drop-shadow(0 0 12px rgb(198 158 95 / 0.85)); }
+.auth-spark svg { width: 100%; height: 100%; fill: currentColor; }
+.auth-spark--1 { top: 14%; left: 20%; --tw: 3.4s; --td: 0.4s; --s: 24px; }
+.auth-spark--2 { top: 30%; left: 72%; --tw: 2.8s; --td: 1.6s; --s: 18px; }
+.auth-spark--3 { top: 50%; left: 40%; --tw: 3.8s; --td: 0.9s; --s: 28px; }
+.auth-spark--4 { top: 66%; left: 82%; --tw: 3s;   --td: 2.4s; --s: 18px; }
+.auth-spark--5 { top: 78%; left: 12%; --tw: 3.6s; --td: 3.1s; }
+@media (max-width: 639px) { .auth-spark--4, .auth-spark--5 { display: none; } }
+
+/* The promise, on frosted glass. */
+.auth-art-chip { position: absolute; left: 50%; bottom: 16px; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px 8px 10px; border-radius: 999px; white-space: nowrap; font-size: 12px; font-weight: 700; color: #8f3329; background: rgb(255 255 255 / 0.78); box-shadow: 0 8px 24px -10px rgb(120 40 34 / 0.45), inset 0 0 0 1px rgb(255 255 255 / 0.7); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); transform: translateX(-50%); animation: auth-chip-in 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.5s backwards; }
+.auth-art-chip svg { width: 16px; height: 16px; color: #c15246; flex-shrink: 0; }
+@media (max-width: 639px) { .auth-art-chip { bottom: 10px; font-size: 11px; padding: 6px 12px 6px 8px; } }
+
+/* The form: each block rises in turn, then the fields glow rose on focus. */
+.auth-form > * { animation: auth-field-in 0.6s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+.auth-form > *:nth-child(1) { animation-delay: 0.12s; }
+.auth-form > *:nth-child(2) { animation-delay: 0.18s; }
+.auth-form > *:nth-child(3) { animation-delay: 0.24s; }
+.auth-form > *:nth-child(4) { animation-delay: 0.3s; }
+.auth-form > *:nth-child(5) { animation-delay: 0.36s; }
+.auth-form > *:nth-child(6) { animation-delay: 0.42s; }
+.auth-form > *:nth-child(n+7) { animation-delay: 0.48s; }
+.auth-form h3 { letter-spacing: -0.01em; }
+.auth-form .border-line { transition: border-color 0.25s ease, box-shadow 0.25s ease, background-color 0.25s ease; }
+.auth-form .border-line:focus-within { border-color: rgb(193 82 70 / 0.6); box-shadow: 0 0 0 4px rgb(193 82 70 / 0.12); background-color: #fffaf8; }
+
+/* The main button: brand rose with a sheen that crosses it on hover. */
+.auth-form button[type="submit"] { position: relative; overflow: hidden; isolation: isolate; background-image: linear-gradient(135deg, #cd5f52 0%, #c15246 45%, #a8433a 100%); box-shadow: 0 10px 22px -10px rgb(193 82 70 / 0.7); transition: transform 0.2s ease, box-shadow 0.3s ease; }
+.auth-form button[type="submit"]::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 0.35) 50%, transparent 65%); transform: translateX(-120%); transition: transform 0.7s ease; }
+.auth-form button[type="submit"]:hover { transform: translateY(-1px); box-shadow: 0 14px 26px -10px rgb(193 82 70 / 0.8); }
+.auth-form button[type="submit"]:hover::after { transform: translateX(120%); }
+.auth-form button[type="submit"]:active { transform: translateY(0) scale(0.985); }
+
+@keyframes auth-rise { from { opacity: 0; transform: translateY(18px) scale(0.985); } }
+@keyframes auth-field-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes auth-chip-in { from { opacity: 0; transform: translate(-50%, 12px); } }
+@keyframes auth-kenburns { from { transform: scale(1.02) translate(0, 0); } to { transform: scale(1.12) translate(-2%, -1.5%); } }
+@keyframes auth-sheen { 0% { transform: translateX(-60%); } 45%, 100% { transform: translateX(60%); } }
+@keyframes auth-fall {
+    0% { transform: translate3d(0, 0, 0) rotate(0deg); opacity: 0; }
+    10% { opacity: 1; }
+    85% { opacity: 0.95; }
+    100% { transform: translate3d(-18px, var(--drop, 720px), 0) rotate(260deg); opacity: 0; }
+}
+@keyframes auth-flutter {
+    0% { transform: translateX(-10px) rotate(-14deg) rotateX(0deg) rotateY(0deg); }
+    50% { transform: translateX(2px) rotate(4deg) rotateX(55deg) rotateY(18deg); }
+    100% { transform: translateX(10px) rotate(16deg) rotateX(12deg) rotateY(-38deg); }
+}
+@keyframes auth-twinkle {
+    0% { opacity: 0; transform: scale(0.2) rotate(0deg); }
+    25% { opacity: 1; transform: scale(1) rotate(45deg); }
+    50%, 100% { opacity: 0; transform: scale(0.2) rotate(90deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .auth-card, .auth-form > *, .auth-art-chip, .auth-art-photo, .auth-art-sheen, .auth-petal, .auth-petal svg, .auth-spark { animation: none !important; }
+    .auth-petal, .auth-spark, .auth-art-sheen { display: none; }
+    .auth-form button[type="submit"]::after { display: none; }
 }

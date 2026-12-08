@@ -31,14 +31,14 @@
                         </div>
 
                         <div class="flex items-start justify-between gap-3">
-                            <div class="flex items-center gap-1 w-28 p-1 rounded-full bg-[#F7F7FC]">
+                            <div class="flex items-center gap-1 w-28 p-1 rounded-full bg-cream">
                                 <button @click.prevent="quantityDecrement(index, cart)" type="button"
                                         :class="cart.quantity === 1 ? 'cursor-not-allowed': ''"
                                         aria-label="-" class="lab-fill-circle-minus w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-full text-lg leading-none transition-all duration-300 hover:text-primary"></button>
                                 <input v-on:keypress="onlyNumber($event)" v-on:keyup="quantityUp(index, cart, $event)" v-on:blur="quantityUp(index, cart, $event)"
-                                       type="number" :value="cart.quantity"
+                                       type="number" min="1" step="1" :value="cart.quantity" :aria-label="$t('label.quantity')"
                                        class="text-center w-full min-w-0 h-8 text-sm font-medium bg-transparent">
-                                <button :class="cart.quantity >= cart.stock ? 'cursor-not-allowed': ''"
+                                <button :class="quantityAtLimit(cart) ? 'cursor-not-allowed': ''"
                                         @click.prevent="quantityIncrement(index, cart)" type="button"
                                         aria-label="+" class="lab-fill-circle-plus w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-full text-lg leading-none transition-all duration-300 hover:text-primary"></button>
                             </div>
@@ -93,6 +93,7 @@ import appService from "../../../../services/appService";
 import alertService from "../../../../services/alertService";
 import ExtraComponent from "../ExtraComponent.vue";
 import SummeryComponent from "../SummeryComponent.vue";
+import { normalizeQuantity, quantityAtLimit } from "../../components/quantityControl";
 
 export default {
     name: "CartListComponent",
@@ -112,6 +113,7 @@ export default {
         }
     },
     methods: {
+        quantityAtLimit,
         onlyNumber: function (e) {
             return appService.onlyNumber(e);
         },
@@ -129,37 +131,26 @@ export default {
             );
         },
         quantityUp: function (id, product, e) {
-            let quantity = e.target.value;
-            if (e.type === "keyup" && quantity === "") {
+            const value = e.target.value;
+            if (e.type === "keyup" && value === "") {
                 return;
             }
-
-            if (quantity === 0) {
-                quantity = 1;
-            }
-            if (quantity > product.stock) {
-                quantity = product.stock
-            }
-            // The side cart already said so; the cart page let it through.
-            // The store caps the figure either way.
-            if (Number(quantity) > product.maximum_purchase_quantity) {
+            if (Number(product.maximum_purchase_quantity) > 0 && Number(value) > Number(product.maximum_purchase_quantity)) {
                 alertService.error(this.$t('message.purchase_limit_exceeded'));
             }
+            const quantity = normalizeQuantity(value, product);
+            e.target.value = quantity;
             this.$store.dispatch('frontendCart/quantity', {id: id, status: quantity}).then().catch();
         },
         quantityIncrement: function (id, product) {
-            if (product.quantity >= product.maximum_purchase_quantity) {
+            if (Number(product.maximum_purchase_quantity) > 0 && Number(product.quantity) >= Number(product.maximum_purchase_quantity)) {
                 alertService.error(this.$t('message.purchase_limit_exceeded'));
-                return;
             }
-            this.$store.dispatch('frontendCart/quantity', {id: id, status: 'increment'}).then().catch();
+            const quantity = normalizeQuantity(normalizeQuantity(product.quantity) + 1, product);
+            this.$store.dispatch('frontendCart/quantity', {id: id, status: quantity}).then().catch();
         },
         quantityDecrement: function (id, product) {
-            let quantity = product.quantity;
-            quantity--;
-            if (quantity <= 0) {
-                quantity = 1;
-            }
+            const quantity = normalizeQuantity(normalizeQuantity(product.quantity) - 1, product);
             this.$store.dispatch('frontendCart/quantity', {id: id, status: quantity}).then().catch();
         },
         removeProduct: function (id) {

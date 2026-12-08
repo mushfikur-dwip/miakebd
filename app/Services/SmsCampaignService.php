@@ -3,11 +3,13 @@
 namespace App\Services;
 
 use App\Enums\Role as EnumRole;
+use App\Enums\SmsAudience;
 use App\Enums\SmsCampaignStatus;
 use App\Enums\SmsRecipientStatus;
 use App\Models\SmsCampaign;
 use App\Models\SmsCampaignRecipient;
 use App\Models\User;
+use App\Support\PhoneDial;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -31,29 +33,50 @@ class SmsCampaignService
 
     public const PLACEHOLDER = '{name}';
 
+    public function __construct(private CustomerFollowUpService $followUp)
+    {
+    }
+
     /**
-     * Customers who could receive a campaign.
+     * Customers who could receive a campaign, optionally narrowed to one of
+     * the Customer Follow-up page's groups instead of everyone.
      *
      * Guest-checkout rows are included - they are real buyers - but several of
      * them can share one phone number, so the list is deduplicated by phone
      * before it is stored. Without that one person gets the same promo once per
-     * guest order they ever placed.
+     * guest order they ever placed. A group goes further: customerIds() gives
+     * one row per person and judges the person by all their rows, so a
+     * shopper who bought two days ago is not texted as lapsed through an
+     * older guest row.
+     *
+     * Columns are qualified with `users.` throughout. User::role() is a
+     * whereHas - an EXISTS subquery over Spatie's roles tables, not a join -
+     * and customerIds() adds a whereIn('users.id', ...) subquery that itself
+     * joins users to the follow-up aggregates; spelling out `users.` keeps
+     * every column on this query's own users row whatever those subqueries
+     * select.
      */
-    public function recipientQuery()
+    public function recipientQuery(string $audience = SmsAudience::ALL)
     {
-        return User::role(EnumRole::CUSTOMER)
-            ->whereNotNull('phone')
-            ->where('phone', '!=', '')
-            ->select('id', 'name', 'country_code', 'phone')
-            ->orderBy('id');
+        $query = User::role(EnumRole::CUSTOMER)
+            ->whereNotNull('users.phone')
+            ->where('users.phone', '!=', '')
+            ->select('users.id', 'users.name', 'users.country_code', 'users.phone')
+            ->orderBy('users.id');
+
+        if ($audience !== SmsAudience::ALL) {
+            $query->whereIn('users.id', $this->followUp->customerIds($audience));
+        }
+
+        return $query;
     }
 
     /** How many distinct phone numbers a campaign would reach. */
-    public function audienceSize(): int
+    public function audienceSize(string $audience = SmsAudience::ALL): int
     {
         $seen = [];
 
-        $this->recipientQuery()->chunk(1000, function ($users) use (&$seen) {
+        $this->recipientQuery($audience)->chunk(1000, function ($users) use (&$seen) {
             foreach ($users as $user) {
                 $seen[$this->normalisePhone($user->country_code, $user->phone)] = true;
             }
@@ -67,21 +90,24 @@ class SmsCampaignService
      *
      * The list is a snapshot on purpose: what the admin was shown as the cost
      * before pressing send is what actually gets sent, whatever happens to the
-     * customer table while the batches run.
+     * customer table (or the follow-up group's purchases) while the batches
+     * run. $audience is stored on the campaign too, so a reopened draft shows
+     * the group it actually targeted rather than defaulting back to "all".
      */
-    public function create(string $message, ?string $title = null): SmsCampaign
+    public function create(string $message, ?string $title = null, string $audience = SmsAudience::ALL): SmsCampaign
     {
-        return DB::transaction(function () use ($message, $title) {
+        return DB::transaction(function () use ($message, $title, $audience) {
             $campaign = SmsCampaign::create([
-                'title'   => $title,
-                'message' => $message,
-                'status'  => SmsCampaignStatus::DRAFT,
+                'title'    => $title,
+                'message'  => $message,
+                'status'   => SmsCampaignStatus::DRAFT,
+                'audience' => $audience,
             ]);
 
             $seen = [];
             $total = 0;
 
-            $this->recipientQuery()->chunk(500, function ($users) use ($campaign, &$seen, &$total) {
+            $this->recipientQuery($audience)->chunk(500, function ($users) use ($campaign, &$seen, &$total) {
                 $rows = [];
 
                 foreach ($users as $user) {
@@ -204,17 +230,12 @@ class SmsCampaignService
      *
      * A leading zero is dropped when a country code is present: Bangladeshi
      * numbers are stored both as "01711..." and "1711...", and without this the
-     * same person counts as two recipients and pays for two messages.
+     * same person counts as two recipients and pays for two messages. The rule
+     * itself lives in PhoneDial so the follow-up page's dial links use the
+     * same definition of "the same number".
      */
     private function normalisePhone(?string $countryCode, string $phone): string
     {
-        $code   = preg_replace('/[^0-9]/', '', (string) $countryCode);
-        $number = preg_replace('/[^0-9]/', '', $phone);
-
-        if ($code !== '') {
-            $number = ltrim($number, '0');
-        }
-
-        return $code . $number;
+        return PhoneDial::digits($countryCode, $phone);
     }
 }

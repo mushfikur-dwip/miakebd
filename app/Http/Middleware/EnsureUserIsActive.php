@@ -67,6 +67,24 @@ class EnsureUserIsActive
             ], 401);
         }
 
+        // An employee switched to "sales tracking only" on the Employees page
+        // (users.can_login = 0) keeps no session either: EmployeeService
+        // deletes the tokens at the switch, and this covers any other way the
+        // flag can be turned off.
+        if ($user && isset($user->can_login) && !$user->can_login) {
+            Log::warning('Account without sign-in rejected by EnsureUserIsActive; token revoked.', [
+                'user_id' => $user->id,
+                'path'    => $request->path(),
+            ]);
+
+            $user->currentAccessToken()?->delete();
+
+            return response()->json([
+                'success' => false,
+                'message' => trans('all.message.login_not_allowed'),
+            ], 401);
+        }
+
         return $next($request);
     }
 }

@@ -1,14 +1,10 @@
 <template>
     <LoadingComponent :props="loading" />
     <div
-        class="w-full max-w-3xl mx-auto rounded-2xl flex overflow-hidden gap-y-6 bg-white shadow-card mb-24 !sm:mb-0"
+        class="auth-card w-full max-w-3xl mx-auto rounded-2xl flex overflow-hidden gap-y-6 bg-white shadow-card mb-24 !sm:mb-0"
     >
-        <img
-            :src="APP_URL + '/images/required/auth.jpg'"
-            alt="banners"
-            class="w-full hidden sm:block sm:max-w-xs md:max-w-sm flex-shrink-0"
-        />
-        <form class="w-full p-6" @submit.prevent="save">
+        <AuthArtComponent variant="signin" />
+        <form class="auth-form w-full p-6" @submit.prevent="save">
             <div class="text-center relative mb-8">
                 <router-link
                     :to="{ name: 'auth.login' }"
@@ -56,7 +52,7 @@
                 <div
                     v-if="toggleValue"
                     :class="errors.phone ? 'invalid' : ''"
-                    class="flex items-center gap-1.5 px-4 h-12 rounded-lg border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
+                    class="flex items-center gap-1.5 px-4 h-12 rounded-lg border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
                 >
                     <div class="w-fit flex-shrink-0 px-2">
                         <span class="flex items-center gap-1">
@@ -81,7 +77,7 @@
                     :class="errors.email ? 'invalid' : ''"
                     id="formEmail"
                     type="email"
-                    class="w-full h-12 px-4 rounded-lg text-base border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
+                    class="w-full h-12 px-4 rounded-lg text-base border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
                 />
                 <small class="db-field-alert" v-if="errors.email_or_phone">{{
                     errors.email_or_phone
@@ -117,6 +113,7 @@
 </template>
 
 <script>
+import AuthArtComponent from "./AuthArtComponent.vue";
 import router from "../../../router";
 import askEnum from "../../../enums/modules/askEnum";
 import LoadingComponent from "../components/LoadingComponent";
@@ -126,7 +123,7 @@ import ENV from "../../../config/env";
 
 export default {
     name: "ForgotPasswordComponent",
-    components: { LoadingComponent },
+    components: { AuthArtComponent, LoadingComponent },
     data() {
         return {
             loading: {

@@ -66,6 +66,9 @@
         "classmap": [
             "app/Http/Exports",
             "app/Http/PaymentGateways"
+        ],
+        "exclude-from-classmap": [
+            "/vendor/google/apiclient-services/src/"
         ]
     },
     "autoload-dev": {
@@ -115,6 +118,9 @@
         }
     },
     "config": {
+        "platform": {
+            "php": "8.3.35"
+        },
         "optimize-autoloader": true,
         "preferred-install": "dist",
         "sort-packages": true,

@@ -13,7 +13,7 @@
                         <span class="text-primary text-base font-medium">{{ total }}</span>
                     </div>
                 </div>
-                <div class="mb-4">
+                <div class="mb-4" v-if="!split">
                     <h3 class="capitalize font-medium mb-2">{{ $t("label.select_payment_method") }}</h3>
                     <nav class="flex flex-wrap gap-4 active-group">
                         <button @click.prevent="updatePaymentMethod(posPaymentMethodEnum.CASH)" data-tab="#cash"
@@ -69,12 +69,41 @@
                         </button>
                     </nav>
                 </div>
+                <!-- Paid by more than one method: cash plus card / MFS / other.
+                     Ticked, the four tabs give way to the split editor. -->
+                <label class="pos-split-toggle mb-4 flex cursor-pointer select-none items-center gap-2 text-sm font-medium text-heading">
+                    <input type="checkbox" v-model="split" @change="toggleSplit(split)"
+                        class="h-4 w-4 rounded border-[#D9DBE9] text-primary focus:ring-primary">
+                    <span>{{ $t("label.split_payment") }}</span>
+                    <span class="text-xs font-normal text-gray-500">({{ $t("label.cash") }} + {{ $t("label.card") }} / {{ $t("label.mfs") }} / {{ $t("label.other") }})</span>
+                </label>
+                <template v-if="!split">
                 <div id="cash" :class="pos_payment_method === posPaymentMethodEnum.CASH ? 'active' : ''"
                     class="db-tab-div">
                     <div class="mb-4">
                         <h3 class="capitalize font-medium mb-2">{{ $t("label.input_amount") }}</h3>
-                        <input ref="pos_received_amount" v-model="pos_received_amount" id="cashInput" type="float"
-                            class="h-12 w-full rounded-lg border py-1.5 px-4 placeholder:text-xs border-[#D9DBE9] text-black">
+                        <!-- A text box with a decimal keypad on phones: type="float"
+                             is not a type, so the browser treated it as plain text
+                             without the keypad. Enter confirms, as on a till. -->
+                        <input ref="pos_received_amount" v-model="pos_received_amount" id="cashInput" type="text"
+                            inputmode="decimal" autocomplete="off" @keydown.enter.prevent="confirm"
+                            class="h-12 w-full rounded-lg border py-1.5 px-4 placeholder:text-xs border-[#D9DBE9] text-black text-lg font-medium tabular-nums">
+                        <!-- The exact total and the notes a customer is likely to hand
+                             over, one tap each; then what to give back. -->
+                        <div class="flex flex-wrap gap-2 mt-2">
+                            <button v-for="quick in quickAmounts" :key="quick.key" type="button" @click="setReceived(quick.value)"
+                                class="pos-quick-amount px-3 py-1.5 rounded-full border text-xs font-medium transition"
+                                :class="Number(pos_received_amount) === quick.value ? 'border-primary bg-primary text-white' : 'border-[#D9DBE9] bg-white text-heading hover:border-primary'">
+                                {{ quick.label }}
+                            </button>
+                        </div>
+                        <p v-if="received > 0 && shortBy > 0" class="pos-short mt-2 text-sm font-medium text-amber-700" aria-live="polite">
+                            {{ $t("label.short_by") }} {{ money(shortBy) }}
+                        </p>
+                        <p v-else-if="received > 0" class="pos-change mt-2 flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-2 text-sm" aria-live="polite">
+                            <span class="font-medium text-emerald-800">{{ $t("label.change_due") }}</span>
+                            <span class="text-lg font-bold text-emerald-800 tabular-nums">{{ money(changeDue) }}</span>
+                        </p>
                     </div>
                     <div class="grid grid-cols-4 gap-x-4 gap-y-3.5 mb-6">
                         <button @click="solve('1', 'cashInput')" value="1"
@@ -121,6 +150,7 @@
                     <div class="mb-4">
                         <h3 class="capitalize font-medium mb-2">{{ $t("label.enter_card_last_4_digits") }}</h3>
                         <input ref="pos_payment_note" v-model="pos_payment_note"  id="cardInput" max="4" type="number"
+                            @keydown.enter.prevent="confirm"
                             class="h-12 w-full rounded-lg border py-1.5 px-4 placeholder:text-xs border-[#D9DBE9] text-black"
                             required>
                     </div>
@@ -169,6 +199,7 @@
                     <div class="mb-4">
                         <h3 class="capitalize font-medium mb-2">{{ $t("label.enter_transaction_id") }}</h3>
                         <input ref="pos_payment_note" v-model="pos_payment_note" id="mfs-trans" type="text"
+                            @keydown.enter.prevent="confirm"
                             class="h-12 w-full rounded-lg border py-1.5 px-4 placeholder:text-xs border-[#D9DBE9]">
                     </div>
                     <div class="board grid grid-cols-10 justify-between gap-1.5 mb-6"></div>
@@ -177,16 +208,38 @@
                     class="db-tab-div">
                     <div class="mb-4">
                         <h3 class="capitalize font-medium mb-2">{{ $t("label.enter_note") }}</h3>
-                        <input ref="pos_payment_note" @change="getData" v-model="pos_payment_note" id="other-trans"
-                            type="text"
+                        <!-- @change="getData" called a method that never existed. -->
+                        <input ref="pos_payment_note" v-model="pos_payment_note" id="other-trans"
+                            type="text" @keydown.enter.prevent="confirm"
                             class="h-12 w-full rounded-lg border py-1.5 px-4 placeholder:text-xs border-[#D9DBE9]">
                     </div>
                     <div class="board grid grid-cols-10 justify-between gap-1.5 mb-6"></div>
                 </div>
+                </template>
+                <div v-else class="pos-split-panel">
+                    <PosSplitEditorComponent ref="split" :amount="Number(amount) || 0" @update="onSplitUpdate" @confirm="confirm" />
+                    <!-- The cash tab's numpad, typing into the editor box tapped last. -->
+                    <div class="grid grid-cols-4 gap-x-4 gap-y-3.5 mb-6 mt-4">
+                        <button v-for="key in splitKeys" :key="key.value" type="button" @click="splitKey(key.value)"
+                            class="num bg-[#F7F7FC] rounded-lg p-2.5 flex items-center justify-center text-base font-medium text-[#1F1F39]"
+                            :class="key.span ? 'row-span-2' : ''" :aria-label="key.value === 'back' ? 'Backspace' : key.label">
+                            <svg v-if="key.value === 'back'" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+                                <path
+                                    d="M16.9997 3.75H10.2797C8.86969 3.75 7.52969 4.34 6.57969 5.39L3.04969 9.27C1.63969 10.82 1.63969 13.18 3.04969 14.73L6.57969 18.61C7.52969 19.65 8.86969 20.25 10.2797 20.25H16.9997C19.7597 20.25 21.9997 18.01 21.9997 15.25V8.75C21.9997 5.99 19.7597 3.75 16.9997 3.75ZM16.5297 13.94C16.8197 14.23 16.8197 14.71 16.5297 15C16.3797 15.15 16.1897 15.22 15.9997 15.22C15.8097 15.22 15.6197 15.15 15.4697 15L13.5297 13.06L11.5897 15C11.4397 15.15 11.2497 15.22 11.0597 15.22C10.8697 15.22 10.6797 15.15 10.5297 15C10.2397 14.71 10.2397 14.23 10.5297 13.94L12.4697 12L10.5297 10.06C10.2397 9.77 10.2397 9.29 10.5297 9C10.8197 8.71 11.2997 8.71 11.5897 9L13.5297 10.94L15.4697 9C15.7597 8.71 16.2397 8.71 16.5297 9C16.8197 9.29 16.8197 9.77 16.5297 10.06L14.5897 12L16.5297 13.94Z"
+                                    fill="#1F1F39" />
+                            </svg>
+                            <template v-else>{{ key.label }}</template>
+                        </button>
+                    </div>
+                </div>
+                <!-- Disabled until the payment is complete - cash short of the
+                     total, a card without its four digits, a transfer without
+                     its reference - instead of a validation error after the tap. -->
                 <button
-                    @click.prevent="$emit('orderSubmit', { pos_payment_note: pos_payment_note, pos_payment_method: pos_payment_method, pos_received_amount: pos_received_amount });reset()"
-                    data-modal="#receipt"
-                    class="rounded-3xl text-base py-2 px-3 font-medium w-full text-white bg-primary">{{
+                    @click.prevent="confirm"
+                    data-modal="#receipt" :disabled="!canConfirm"
+                    class="pos-confirm rounded-3xl text-base py-2 px-3 font-medium w-full text-white transition"
+                    :class="canConfirm ? 'bg-primary' : 'bg-gray-300 cursor-not-allowed'">{{
                         $t("button.confirm_and_print_receipt") }}</button>
             </div>
         </div>
@@ -196,12 +249,16 @@
 <script>
 import appService from "../../../services/appService";
 import posPaymentMethodEnum from "../../../enums/modules/posPaymentMethodEnum";
+import PosSplitEditorComponent from "./PosSplitEditorComponent";
 import { ref } from "vue";
 
 export default {
     name: "PaymentComponent",
+    components: { PosSplitEditorComponent },
     props: {
+        // The total as text, for the header - and as a number, for the change.
         total: String,
+        amount: { type: Number, default: 0 },
     },
     data() {
         return {
@@ -211,7 +268,16 @@ export default {
             pos_payment_method: posPaymentMethodEnum.CASH,
             pos_payment_note: '',
             pos_received_amount: null,
-            keyboard: false
+            keyboard: false,
+            // Paid by more than one method: the editor's verdict and payload.
+            split: false,
+            splitState: { valid: false, payload: null },
+            splitKeys: [
+                { value: '1', label: '1' }, { value: '2', label: '2' }, { value: '3', label: '3' }, { value: 'back', label: '', span: true },
+                { value: '4', label: '4' }, { value: '5', label: '5' }, { value: '6', label: '6' },
+                { value: '7', label: '7' }, { value: '8', label: '8' }, { value: '9', label: '9' }, { value: 'clear', label: 'Clear', span: true },
+                { value: '00', label: '00' }, { value: '0', label: '0' }, { value: '.', label: '.' },
+            ],
         };
     },
     computed: {
@@ -221,12 +287,98 @@ export default {
         orderProducts: function () {
             return this.$store.getters['posOrder/orderProducts'];
         },
+        setting: function () {
+            return this.$store.getters['frontendSetting/lists'] || {};
+        },
+        // The cash handed over, as a number; nothing typed is 0.
+        received: function () {
+            const value = parseFloat(this.pos_received_amount);
+            return Number.isFinite(value) && value > 0 ? value : 0;
+        },
+        changeDue: function () {
+            return Math.max(0, Math.round((this.received - (Number(this.amount) || 0)) * 100) / 100);
+        },
+        shortBy: function () {
+            return Math.max(0, Math.round(((Number(this.amount) || 0) - this.received) * 100) / 100);
+        },
+        // Cash: at least the total. Card: its last four digits. Transfer or
+        // other: a reference. The same rules PosOrderRequest applies.
+        canConfirm: function () {
+            if (this.split) {
+                return this.splitState.valid;
+            }
+            if (this.pos_payment_method === posPaymentMethodEnum.CASH) {
+                return this.received > 0 && this.shortBy === 0;
+            }
+            if (this.pos_payment_method === posPaymentMethodEnum.CARD) {
+                return /^\d{4}$/.test(String(this.pos_payment_note || ''));
+            }
+            return String(this.pos_payment_note || '').trim() !== '';
+        },
+        // The exact total, then the notes it rounds up to (100, 500, 1000):
+        // the amounts a customer actually hands over.
+        quickAmounts: function () {
+            const total = Number(this.amount) || 0;
+            if (total <= 0) {
+                return [];
+            }
+            const exact = Math.round(total * 100) / 100;
+            const options = [{ key: 'exact', value: exact, label: this.$t('label.exact_amount') + ' ' + this.money(exact) }];
+            [100, 500, 1000].forEach((note) => {
+                const rounded = Math.ceil(total / note) * note;
+                if (rounded > exact && !options.some((option) => option.value === rounded)) {
+                    options.push({ key: 'note' + note, value: rounded, label: this.money(rounded) });
+                }
+            });
+            return options;
+        },
     },
     mounted() {
         this.$store.dispatch("company/lists").then().catch();
     },
     methods: {
+        money: function (amount) {
+            return appService.currencyFormat(Number(amount) || 0, this.setting.site_digit_after_decimal_point,
+                this.setting.site_default_currency_symbol, this.setting.site_currency_position);
+        },
+        // One of the quick amounts, into the box and the numpad's own value.
+        setReceived: function (value) {
+            this.pos_received_amount = String(value);
+            const input = document.getElementById('cashInput');
+            if (input) {
+                input.value = this.pos_received_amount;
+            }
+            this.focusCash();
+        },
+        focusCash: function () {
+            if (this.pos_payment_method !== posPaymentMethodEnum.CASH) {
+                return;
+            }
+            const input = this.$refs.pos_received_amount;
+            if (input && typeof input.focus === 'function') {
+                input.focus();
+                if (typeof input.select === 'function') {
+                    input.select();
+                }
+            }
+        },
+        // The confirm button and the Enter key.
+        confirm: function () {
+            if (!this.canConfirm) {
+                return;
+            }
+            // Split: the editor's payload is the payment (one used row goes
+            // as that single method, two or more as a split with its parts).
+            this.$emit('orderSubmit', this.split ? this.splitState.payload : {
+                pos_payment_note: this.pos_payment_note,
+                pos_payment_method: this.pos_payment_method,
+                pos_received_amount: this.pos_received_amount,
+            });
+            this.reset();
+        },
         reset: function () {
+            this.split = false;
+            this.splitState = { valid: false, payload: null };
             this.pos_payment_note = '';
             this.pos_received_amount = null;
             ["cashInput", "cardInput", "mfs-trans", "other-trans"].forEach(id => {
@@ -253,7 +405,41 @@ export default {
             }
         },
 
+        // ---- split payment
+        toggleSplit: function (on) {
+            this.split = !!on;
+            this.splitState = { valid: false, payload: null };
+            this.pos_payment_note = '';
+            this.pos_received_amount = null;
+            ["cashInput", "cardInput", "mfs-trans", "other-trans"].forEach(id => {
+                const input = document.getElementById(id);
+                if (input) input.value = '';
+            });
+        },
+        // The editor says after every change whether the split is complete, and what to send.
+        onSplitUpdate: function (state) {
+            this.splitState = state;
+        },
+        // The numpad while split: into whichever editor box was tapped last.
+        splitKey: function (key) {
+            const editor = this.$refs.split;
+            if (!editor) {
+                return;
+            }
+            if (key === 'back') {
+                editor.backspace();
+            } else if (key === 'clear') {
+                editor.clear();
+            } else {
+                editor.type(key);
+            }
+        },
+
         solve: function (val, id) {
+            if (this.split) {
+                this.splitKey(val);
+                return;
+            }
             const v = document.getElementById(id);
             v.value += val;
             if (this.pos_payment_method === posPaymentMethodEnum.CASH) {
@@ -268,6 +454,10 @@ export default {
             inp.value = '';
         },
         back: function (inputId) {
+            if (this.split) {
+                this.splitKey('back');
+                return;
+            }
             if (inputId === "cashInput") {
                 this.pos_received_amount = this.pos_received_amount.slice(0, -1);
             } else if (inputId === "cardInput") {
@@ -317,6 +507,10 @@ export default {
         },
 
         clear: function (id) {
+            if (this.split) {
+                this.splitKey('clear');
+                return;
+            }
             this.pos_received_amount = '';
             this.pos_payment_note = '';
         },

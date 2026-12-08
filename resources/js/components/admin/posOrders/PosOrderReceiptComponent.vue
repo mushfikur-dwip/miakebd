@@ -145,6 +145,31 @@
                             </td>
                             <td class="py-[3px] text-end text-[11px] font-bold text-heading">{{ order.pos_payment_method_name }}</td>
                         </tr>
+                        <!-- A split: each part on its own line, then the notes handed over. -->
+                        <tr v-for="part in order.pos_payments || []" :key="part.method">
+                            <td class="py-[3px] text-start text-[10px] font-semibold uppercase tracking-[0.12em] text-paragraph">
+                                {{ part.method_name }}<span v-if="part.note" class="normal-case tracking-normal"> ({{ part.note }})</span>
+                            </td>
+                            <td class="py-[3px] text-end text-[11px] font-semibold tabular-nums text-heading">{{ part.amount_currency }}</td>
+                        </tr>
+                        <template v-if="isSplit && order.pos_received_amount > 0">
+                            <tr>
+                                <td class="py-[3px] text-start text-[10px] font-semibold uppercase tracking-[0.12em] text-paragraph">
+                                    {{ $t('label.received') }}
+                                </td>
+                                <td class="py-[3px] text-end text-[11px] font-semibold tabular-nums text-heading">
+                                    {{ order.pos_currency_received_amount }}
+                                </td>
+                            </tr>
+                            <tr>
+                                <td class="py-[3px] text-start text-[10px] font-semibold uppercase tracking-[0.12em] text-paragraph">
+                                    {{ $t('label.change') }}
+                                </td>
+                                <td class="py-[3px] text-end text-[11px] font-bold tabular-nums text-heading">
+                                    {{ order.change_currency_amount }}
+                                </td>
+                            </tr>
+                        </template>
                     </tbody>
                 </table>
 
@@ -201,6 +226,9 @@ export default {
         },
         orderProducts: function () {
             return this.$store.getters['posOrder/orderProducts'];
+        },
+        isSplit: function () {
+            return Array.isArray(this.order.pos_payments) && this.order.pos_payments.length > 0;
         },
     },
     mounted() {

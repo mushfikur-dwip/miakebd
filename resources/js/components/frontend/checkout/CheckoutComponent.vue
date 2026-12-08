@@ -26,7 +26,7 @@
             <!--  Checkbox Start -->
             <ul class="multi-step w-full max-w-lg mx-auto my-12 pt-2 pb-5 px-4 flex items-center justify-center">
                 <li class="list-none w-full flex after:content-[''] after:w-full after:h-1 last:after:hidden last:w-fit"
-                    :class="currentRoute === '/checkout/checkout' || currentRoute === '/checkout/payment' ? 'after:bg-success' : 'after:bg-[#EFF0F6]'">
+                    :class="currentRoute === '/checkout/checkout' || currentRoute === '/checkout/payment' ? 'after:bg-success' : 'after:bg-cream-deep'">
                     <router-link :to="{ name: 'frontend.checkout.cartList' }"
                         class="flex flex-col items-center gap-4 -mt-[13px] relative">
                         <i v-if="currentRoute === '/checkout/checkout' || currentRoute === '/checkout/payment'"
@@ -40,13 +40,13 @@
                 </li>
 
                 <li class="list-none w-full flex after:content-[''] after:w-full after:h-1 last:after:hidden last:w-fit"
-                    :class="currentRoute === '/checkout/payment' ? 'after:bg-success' : 'after:bg-[#EFF0F6]'">
+                    :class="currentRoute === '/checkout/payment' ? 'after:bg-success' : 'after:bg-cream-deep'">
                     <router-link :to="{ name: 'frontend.checkout.checkout' }"
                         class="flex flex-col items-center gap-4 -mt-[13px] relative">
                         <i v-if="currentRoute === '/checkout/payment'"
                             class="lab lab-fill-save text-lg w-[30px] h-[30px] leading-[30px] text-center rounded-full text-white bg-success"></i>
                         <span v-else
-                            class="w-[30px] h-[30px] border-[4px] rounded-full border-[#D9DBE9] bg-[#D9DBE9]"></span>
+                            class="w-[30px] h-[30px] border-[4px] rounded-full border-line bg-line"></span>
                         <small :class="currentRoute === '/checkout/checkout' ? 'text-success' : 'text-secondary'"
                             class="text-sm font-medium capitalize absolute -bottom-8">
                             {{ $t('label.checkout') }}
@@ -55,10 +55,10 @@
                 </li>
 
                 <li
-                    class="list-none w-full flex after:content-[''] after:w-full after:h-1 last:after:hidden last:w-fit after:bg-[#EFF0F6]">
+                    class="list-none w-full flex after:content-[''] after:w-full after:h-1 last:after:hidden last:w-fit after:bg-cream-deep">
                     <router-link :to="{ name: 'frontend.checkout.payment' }"
                         class="flex flex-col items-center gap-4 -mt-[13px] relative">
-                        <span class="w-[30px] h-[30px] border-[4px] rounded-full border-[#D9DBE9] bg-[#D9DBE9]"></span>
+                        <span class="w-[30px] h-[30px] border-[4px] rounded-full border-line bg-line"></span>
                         <small :class="currentRoute === '/checkout/payment' ? 'text-success' : 'text-secondary'"
                             class="text-sm font-medium capitalize absolute -bottom-8">
                             {{ $t('label.payment') }}

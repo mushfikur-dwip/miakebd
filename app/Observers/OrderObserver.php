@@ -3,11 +3,12 @@
 namespace App\Observers;
 
 use App\Enums\AddressType;
+use App\Enums\Ask;
 use App\Enums\OrderStatus;
-use App\Enums\OrderType;
 use App\Enums\PaymentStatus;
-use App\Enums\Source;
+use App\Enums\Status;
 use App\Models\Order;
+use App\Models\Stock;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\WalletSetting;
@@ -19,6 +20,27 @@ use Illuminate\Support\Facades\Log;
 
 class OrderObserver
 {
+    /**
+     * Handle the Order "saving" event (fires before both insert and update).
+     *
+     * delivered_at marks the moment an order *becomes* Delivered - the clock
+     * every review reminder and signed review link is measured from - so it
+     * is set once and never moved. `isDirty('status')` is what keeps it to
+     * that moment: without it, any later unrelated save (payment captured,
+     * payment status corrected, ...) of an order already sitting at
+     * Delivered with a still-null delivered_at - every order delivered
+     * before this release - would stamp it today instead of leaving it null.
+     * A status bounce off Delivered and back - there is no state machine
+     * stopping that - still never restarts the reminder or extends the
+     * link's window, because delivered_at is only ever set, never cleared.
+     */
+    public function saving(Order $order): void
+    {
+        if ((int) $order->status === OrderStatus::DELIVERED && $order->isDirty('status') && $order->delivered_at === null) {
+            $order->delivered_at = now();
+        }
+    }
+
     /**
      * Handle the Order "created" event.
      */
@@ -66,11 +88,14 @@ class OrderObserver
      *
      * An online payment is stored but held until the money arrives - see
      * updated(). Till orders are excluded: nobody clicked an ad to reach the
-     * counter, and reporting them would flatter every campaign.
+     * counter, and reporting them would flatter every campaign. So are orders
+     * staff type in from a chat or a call: the request is the admin's own, so
+     * the IP, browser and _fbp/_fbc cookies Meta and TikTok match on would be
+     * the staff member's - crediting the shop's own staff with the sale.
      */
     private function reportPurchase(Order $order): void
     {
-        if ($this->isTillOrder($order)) {
+        if ($this->isTillOrder($order) || $order->isManual()) {
             return;
         }
 
@@ -113,7 +138,27 @@ class OrderObserver
 
     private function isTillOrder(Order $order): bool
     {
-        return (int) $order->source === Source::POS || (int) $order->order_type === OrderType::POS;
+        return $order->isTillOrder();
+    }
+
+    /**
+     * A cancelled or rejected order hands its units back to the branch, on
+     * whichever screen it was cancelled; taking the cancellation back takes
+     * them again. Only a placed order's lines come back - an online order
+     * still waiting for its payment never held any stock.
+     */
+    private function syncStock(Order $order): void
+    {
+        $closed     = [OrderStatus::CANCELED, OrderStatus::REJECTED];
+        $wasClosed  = in_array((int) $order->getOriginal('status'), $closed, true);
+        $isClosed   = in_array((int) $order->status, $closed, true);
+        $lines      = fn() => Stock::where('model_type', Order::class)->where('model_id', $order->id);
+
+        if ($isClosed && !$wasClosed) {
+            $lines()->where('status', Status::ACTIVE)->update(['status' => Status::INACTIVE]);
+        } elseif ($wasClosed && !$isClosed && (int) $order->active === Ask::YES) {
+            $lines()->where('status', Status::INACTIVE)->update(['status' => Status::ACTIVE]);
+        }
     }
 
     /**
@@ -125,6 +170,10 @@ class OrderObserver
             $this->handleCashback($order);
         }
 
+        if ($order->isDirty('status')) {
+            $this->syncStock($order);
+        }
+
         if ($order->wasChanged(['status', 'payment_status', 'pos_payment_method', 'total', 'outlet_id'])) {
             $this->syncCashDrawer($order);
         }
@@ -132,7 +181,7 @@ class OrderObserver
         // The online payment went through: the Purchase stored when the order
         // was placed can go to Meta and TikTok now. A no-op for anything
         // already sent.
-        if ($order->isDirty('payment_status') && (int) $order->payment_status === PaymentStatus::PAID && !$this->isTillOrder($order)) {
+        if ($order->isDirty('payment_status') && (int) $order->payment_status === PaymentStatus::PAID && !$this->isTillOrder($order) && !$order->isManual()) {
             try {
                 app(MetaConversionsService::class)->release('order-' . $order->id);
                 app(TikTokEventsService::class)->release('order-' . $order->id);

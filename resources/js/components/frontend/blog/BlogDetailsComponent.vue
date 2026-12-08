@@ -61,6 +61,11 @@
                         <img v-if="post.cover" :src="post.cover" :alt="post.title"
                             class="mb-6 w-full rounded-2xl object-cover shadow-card" />
 
+                        <div v-if="post.videos && post.videos.length" class="mb-8 space-y-8">
+                            <BlogVideoEmbed v-for="(video, index) in post.videos" :key="`${post.id}-${index}-${video.url}`"
+                                :video="video" :anchor="`video-${index + 1}`" />
+                        </div>
+
                         <!-- ql-editor keeps the Quill output styled the same way
                              the CMS pages already render it. -->
                         <div class="ql-editor blog-content" v-html="post.content"></div>
@@ -106,11 +111,12 @@ import LoadingComponent from "../../admin/components/LoadingComponent";
 import BlogCardComponent from "./BlogCardComponent";
 import BlogNavComponent from "./BlogNavComponent";
 import BlogSidebarComponent from "./BlogSidebarComponent";
+import BlogVideoEmbed from "./BlogVideoEmbed.vue";
 import "vue3-quill/lib/vue3-quill.css";
 
 export default {
     name: "BlogDetailsComponent",
-    components: { LoadingComponent, BlogCardComponent, BlogNavComponent, BlogSidebarComponent },
+    components: { LoadingComponent, BlogCardComponent, BlogNavComponent, BlogSidebarComponent, BlogVideoEmbed },
     setup() {
         const seoHead = ref({});
         useHead(seoHead);

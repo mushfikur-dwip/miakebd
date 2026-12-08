@@ -1,6 +1,6 @@
 <template>
     <!-- Offer Banner -->
-    <div v-if="setting.site_offer_banner_text" class="hidden lg:block w-full bg-[rgb(232,194,179)] text-black py-1 px-4 text-center animate-slideDown">
+    <div v-if="setting.site_offer_banner_text" class="hidden lg:block w-full bg-blush text-heading py-1 px-4 text-center animate-slideDown">
         <p class="text-sm sm:text-base font-medium">{{ setting.site_offer_banner_text }}</p>
     </div>
 
@@ -9,9 +9,9 @@
          up by its height on every scroll away from the top and back down at
          the top - 0.13 layout shift per page on phones. Sticky keeps its
          space in the flow and still pins it while scrolling. -->
-    <header class="sticky top-0 z-30 mb-5 sm:mb-8 shadow-xs bg-white">
+    <header class="storefront-header sticky top-0 z-30 mb-5 sm:mb-8 shadow-xs bg-white">
         <div class="container py-3.5 px-4 lg:py-0">
-            <div class="flex items-center justify-between gap-5">
+            <div class="storefront-header-row flex items-center justify-between gap-5">
                 <!--  Logo & Mobile Responsive Start -->
                 <div class="flex items-center flex-shrink-0 gap-5">
                     <button type="button" class="leading-none flex lg:hidden w-10 h-10 -m-2.5 items-center justify-center rounded-full" aria-label="Menu"
@@ -24,19 +24,34 @@
                         <!-- Matches the preload in master.blade.php: this is the
                              first image on the page, so it should not queue
                              behind the product thumbnails. -->
-                        <img class="w-28 sm:w-32" :src="setting.theme_logo" alt="logo"
+                        <img class="w-28 sm:w-32" :src="setting.theme_logo" alt="Suglow"
                              fetchpriority="high" decoding="async">
                     </router-link>
                 </div>
 
-                <button type="button" class="leading-none flex lg:hidden w-10 h-10 -m-2.5 items-center justify-center rounded-full" aria-label="Search"
-                    @click.prevent="showTarget('search', 'search-active')">
-                    <i class="lab-line-search text-xl"></i>
-                </button>
+                <!-- The phone header's right cluster: tap-to-call, the shop's
+                     profiles, search - the owner asked for call and social
+                     icons in this empty space (2026-10-23). Line icons like
+                     the rest of the header; only the first two profiles show
+                     here (app.css caps the rest - all of them stay in the
+                     menu and the footer), so the row never crowds the logo
+                     on a 360px phone. -->
+                <div class="storefront-header-quick flex lg:hidden items-center gap-0.5">
+                    <a :href="helplineDial" class="leading-none flex w-10 h-10 items-center justify-center rounded-full text-heading" :aria-label="$t('label.support_24_7')">
+                        <i class="lab-line-call-calling text-xl"></i>
+                    </a>
+                    <SocialLinksComponent :setting="setting" :label="$t('label.follow_us')" size="18px"
+                        nav-class="flex items-center gap-0.5"
+                        link-class="leading-none flex w-10 h-10 items-center justify-center rounded-full text-heading" />
+                    <button ref="mobileSearchButton" type="button" class="leading-none flex w-10 h-10 ltr:-mr-2.5 rtl:-ml-2.5 items-center justify-center rounded-full" aria-label="Search"
+                        @click.prevent="showTarget('search', 'search-active')">
+                        <i class="lab-line-search text-xl"></i>
+                    </button>
+                </div>
                 <!--  Logo & Mobile Responsive End -->
 
                 <!-- MenuBar Start -->
-                <nav class="header-nav hidden lg:block">
+                <nav class="header-nav hidden lg:block" aria-label="Main navigation">
                     <ul class="header-nav-list">
                         <li class="header-nav-item">
                             <router-link class="header-nav-menu"
@@ -46,34 +61,37 @@
                             </router-link>
                         </li>
 
-                        <li class="header-nav-item">
-                            <button type="button" class="header-nav-menu down-arrow">
+                        <li class="header-nav-item storefront-category-menu" ref="categoryMenu"
+                            @focusout="!$event.currentTarget.contains($event.relatedTarget) && (categoryMenuOpen = false)">
+                            <button type="button" class="header-nav-menu down-arrow" aria-controls="desktop-category-menu"
+                                :aria-expanded="categoryMenuOpen" @click="categoryMenuOpen = !categoryMenuOpen">
                                 {{ $t('label.categories') }}
                             </button>
-                            <div
-                                class="fixed top-[64px] left-0 z-10 w-full origin-top scale-y-0 transition-all duration-300">
+                            <div id="desktop-category-menu" v-show="categoryMenuOpen"
+                                class="storefront-mega-menu absolute top-full left-0 z-10 w-full">
                                 <div class="container">
                                     <div class="w-full rounded-b-2xl shadow-paper bg-white">
                                         <nav class="w-full flex items-center justify-center">
                                             <router-link v-for="(category, index) in categories" :key="index"
                                                 :to="{ name: 'frontend.productCategory', params: { slug: category.slug } }"
                                                 @mouseover.prevent="activeTab = 'category_' + category.slug"
+                                                @focus="activeTab = 'category_' + category.slug"
                                                 class="capitalize text-sm font-semibold tracking-wide px-5 py-4 transition-all duration-300 relative before:content-[''] before:absolute before:bottom-0 before:left-0 before:h-0.5 before:bg-primary hover:text-primary"
                                                 :class="{ 'text-primary before:w-full before:transition-all before:duration-300': activeTab === 'category_' + category.slug }">
                                                 {{ category.name }}
                                             </router-link>
                                         </nav>
-                                        <div v-for="category in categories">
+                                        <div v-for="category in categories" :key="category.id">
                                             <div v-if="category.children.length > 0"
                                                 :class="{ 'block': activeTab === 'category_' + category.slug, 'hidden': activeTab !== 'category_' + category.slug }"
                                                 class="flex items-start gap-5 pb-5 border-t border-gray-200">
                                                 <div class="w-60 h-80 flex-shrink-0 pt-5 ltr:pl-5 rtl:pr-5">
                                                     <img class="w-full h-full object-top object-cover rounded-lg"
-                                                        :src="category.cover" alt="category" />
+                                                        :src="category.cover" :alt="category.name" loading="lazy" />
                                                 </div>
                                                 <div class="w-full h-80 thin-scrolling pt-5 ltr:pr-5 rtl:pl-5">
                                                     <div class="w-full grid gap-5 grid-cols-3">
-                                                        <div v-for="children in category.children" class="self-start">
+                                                        <div v-for="children in category.children" :key="children.id" class="self-start">
                                                             <h3
                                                                 class="text-sm font-semibold capitalize pb-3 border-b border-slate-200">
                                                                 <router-link
@@ -138,11 +156,11 @@
 
                 <!-- Mobile Search Start -->
                 <form @submit.prevent="search"
-                    class="hidden w-full lg:w-80 h-10 rounded-3xl lg:flex items-center gap-2 px-4 border border-gray-100 bg-gray-100 transition-all duration-300 focus-within:border-primary focus-within:bg-white">
+                    role="search" class="storefront-desktop-search hidden w-full lg:w-80 h-11 rounded-3xl lg:flex items-center gap-2 px-4 border border-gray-100 bg-gray-100 transition-all duration-300 focus-within:border-primary focus-within:bg-white">
                     <button class="lab-line-search text-lg flex-shrink-0" :aria-label="$t('label.search')"></button>
-                    <input v-model="searchProduct" class="w-full h-full" type="search"
+                    <input v-model="searchProduct" class="w-full min-w-0 h-full" type="search" :aria-label="$t('label.search')"
                         :placeholder="$t('label.search') + '...'" />
-                    <button @click="resetSearch" type="button" v-if="searchProduct" class="text-sm text-red-500 fa-regular fa-circle-xmark" ></button>
+                    <button @click="resetSearch" type="button" v-if="searchProduct" :aria-label="$t('button.clear')" class="lab-line-circle-cross text-lg text-primary"></button>
                 </form>
                 <!-- Mobile Search Start -->
 
@@ -171,12 +189,14 @@
                     </button>
 
                     <ul
-                        class="w-40 absolute top-16 ltr:right-0 rtl:left-0 shadow-paper rounded-lg z-10 p-2 bg-white transition-all duration-300 origin-top scale-y-0 group-hover:scale-y-100">
+                        class="w-40 absolute top-16 ltr:right-0 rtl:left-0 shadow-paper rounded-lg z-10 p-2 bg-white transition-all duration-300 origin-top scale-y-0 group-hover:scale-y-100 group-focus-within:scale-y-100">
                         <li v-for="(LoopLanguage, index) in languages" :key="index"
-                            @click.prevent="changeLanguage(LoopLanguage.id, LoopLanguage.code, LoopLanguage.display_mode)"
-                            class="flex items-center gap-3 px-2 py-1.5 rounded-lg relative w-full cursor-pointer transition-all duration-300 hover:bg-slate-100">
+                            class="w-full">
+                            <button type="button" @click.prevent="changeLanguage(LoopLanguage.id, LoopLanguage.code, LoopLanguage.display_mode)"
+                                class="flex items-center gap-3 px-2 py-1.5 rounded-lg relative w-full text-left transition-all duration-300 hover:bg-slate-100">
                             <img :src="LoopLanguage.image" alt="flags" class="w-4 flex-shrink-0" />
                             <span class="text-sm font-medium capitalize flex-auto">{{ LoopLanguage.name }}</span>
+                            </button>
                         </li>
                     </ul>
                 </div>
@@ -196,9 +216,9 @@
 
                 <!-- 24/7 helpline. tel: so a tap dials on mobile. Falls back to
                      the store's own number if company_phone is unset. -->
-                <a :href="'tel:' + helplineNumber"
+                <a :href="helplineDial"
                     class="hidden xl:flex items-center gap-2.5 flex-shrink-0 group">
-                    <i class="lab-line-call text-2xl text-primary"></i>
+                    <i class="lab-line-call-calling text-2xl text-primary"></i>
                     <span class="flex flex-col leading-tight">
                         <span class="text-[11px] font-bold uppercase tracking-wide text-primary">
                             {{ $t('label.support_24_7') }}
@@ -221,7 +241,7 @@
                     <div v-if="logged" v-show="accountOpen"
                         class="w-60 absolute top-full ltr:-right-10 rtl:-left-10 z-50 rounded-2xl overflow-hidden shadow-card bg-white"
                         @click="accountOpen = false">
-                        <div class="flex items-center gap-3 p-4 border-b border-[#EFF0F6]">
+                        <div class="flex items-center gap-3 p-4 border-b border-cream-deep">
                             <img :src="profile.image" alt="avatar"
                                 class="w-11 h-11 rounded-full object-cover flex-shrink-0">
                             <dl class="w-full">
@@ -229,7 +249,7 @@
                                     {{ textShortener(profile.name, 20) }}
                                 </dt>
                                 <dd class="text-sm font-medium whitespace-nowrap text-text" v-if="profile.phone">
-                                    <span dir="ltr">{{ profile.country_code }}{{ profile.phone }}</span>
+                                    <span dir="ltr">{{ phoneText(profile.phone, profile.country_code) }}</span>
                                 </dd>
                             </dl>
                         </div>
@@ -238,7 +258,7 @@
                                 v-if="profile.role_id !== enums.roleEnum.CUSTOMER && Object.keys(authDefaultPermission).length > 0"
                                 class="flex items-center gap-3 px-4 py-2 transition-all duration-500 hover:bg-gray-100"
                                 :to="{ path: '/admin/' + defaultMenu?.url }">
-                                <i class="text-sm text-[#A0A3BD]" :class="defaultMenu?.icon"></i>
+                                <i class="text-sm text-muted" :class="defaultMenu?.icon"></i>
                                 <span class="text-sm font-medium capitalize whitespace-nowrap">
                                     {{ $t('menu.' + defaultMenu?.language) }}
                                 </span>
@@ -247,7 +267,7 @@
                             <router-link
                                 class="flex items-center gap-3 px-4 py-2 transition-all duration-500 hover:bg-gray-100"
                                 :to="{ name: 'frontend.account.orderHistory' }">
-                                <i class="text-sm text-[#A0A3BD] lab-fill-bag"></i>
+                                <i class="text-sm text-muted lab-fill-bag"></i>
                                 <span class="text-sm font-medium capitalize whitespace-nowrap">
                                     {{ $t('menu.order_history') }}
                                 </span>
@@ -256,7 +276,7 @@
                             <router-link
                                 class="flex items-center gap-3 px-4 py-2 transition-all duration-500 hover:bg-gray-100"
                                 :to="{ name: 'frontend.account.returnOrders' }">
-                                <i class="text-sm text-[#A0A3BD] lab-fill-refresh"></i>
+                                <i class="text-sm text-muted lab-fill-refresh"></i>
                                 <span class="text-sm font-medium capitalize whitespace-nowrap">
                                     {{ $t('menu.return_orders') }}
                                 </span>
@@ -265,7 +285,7 @@
                             <router-link
                                 class="flex items-center gap-3 px-4 py-2 transition-all duration-500 hover:bg-gray-100"
                                 :to="{ name: 'frontend.account.accountInfo' }">
-                                <i class="text-sm text-[#A0A3BD] lab-fill-user"></i>
+                                <i class="text-sm text-muted lab-fill-user"></i>
                                 <span class="text-sm font-medium capitalize whitespace-nowrap">
                                     {{ $t('menu.account_info') }}
                                 </span>
@@ -274,7 +294,7 @@
                             <router-link
                                 class="flex items-center gap-3 px-4 py-2 transition-all duration-500 hover:bg-gray-100"
                                 :to="{ name: 'frontend.account.changePassword' }">
-                                <i class="text-sm text-[#A0A3BD] lab-fill-key"></i>
+                                <i class="text-sm text-muted lab-fill-key"></i>
                                 <span class="text-sm font-medium capitalize whitespace-nowrap">
                                     {{ $t('menu.change_password') }}
                                 </span>
@@ -283,7 +303,7 @@
                             <router-link
                                 class="flex items-center gap-3 px-4 py-2 transition-all duration-500 hover:bg-gray-100"
                                 :to="{ name: 'frontend.account.address' }">
-                                <i class="text-sm text-[#A0A3BD] lab-fill-location"></i>
+                                <i class="text-sm text-muted lab-fill-location"></i>
                                 <span class="text-sm font-medium capitalize whitespace-nowrap">
                                     {{ $t('menu.address') }}
                                 </span>
@@ -291,7 +311,7 @@
 
                             <button @click.prevent="logout()"
                                 class="flex items-center gap-3 px-4 py-2 transition-all duration-500 hover:bg-gray-100">
-                                <i class="text-sm text-[#A0A3BD] lab-fill-logout"></i>
+                                <i class="text-sm text-muted lab-fill-logout"></i>
                                 <span class="text-sm font-medium capitalize whitespace-nowrap">
                                     {{ $t('button.logout') }}
                                 </span>
@@ -321,44 +341,59 @@
                 <button @click.prevent="openCanvas('cart-canvas')" type="button" :aria-label="$t('label.cart')"
                     class="hidden lg:block flex-shrink-0 relative" :class="cartBump ? 'cart-bump' : ''">
                     <i
-                        class="lab-line-bag text-xl w-10 h-10 !leading-10 text-center rounded-full bg-secondary text-white"></i>
+                        class="lab-line-bag text-xl w-10 h-10 !leading-10 text-center rounded-full bg-primary text-white"></i>
                     <span v-if="carts.length > 0"
                         class="absolute top-4 ltr:right-1 rtl:left-1 text-[10px] font-medium h-4 px-1 leading-[14px] text-center rounded-full border border-heading text-white bg-primary">
                         {{ carts.length }}
                     </span>
                 </button>
                 <!-- Card Button End -->
+
+                <!-- Social Start: the shop's profiles (Admin > Settings > Social
+                     Media) as round outlined icons at the top-right corner, as
+                     on the owner's reference. This outlined row is desktop
+                     only; the phone header shows its own compact cluster (the
+                     first two profiles plus tap-to-call) beside search. -->
+                <SocialLinksComponent :setting="setting" :label="$t('label.follow_us')" size="15px"
+                    nav-class="hidden lg:flex items-center gap-2 flex-shrink-0 ltr:pl-4 rtl:pr-4 ltr:border-l rtl:border-r border-line"
+                    link-class="w-[34px] h-[34px] inline-flex items-center justify-center rounded-full border-[1.5px] border-line-strong text-text transition-colors duration-300 hover:border-primary hover:text-primary" />
+                <!-- Social End -->
             </div>
         </div>
     </header>
 
     <!-- Mobile Search Start -->
-    <form @submit.prevent="search" id="search"
+    <form @submit.prevent="search" id="search" ref="searchForm" role="search" :inert="!searchOpen" :aria-hidden="!searchOpen"
         class="w-full  lg:w-auto fixed inset-0 z-30 py-5 px-4 bg-white transition-all duration-500 origin-top scale-y-0">
-        <div class="flex items-center justify-between mb-4">
-            <router-link :to="{ name: 'frontend.home' }"
-                class="router-link-active router-link-exact-active flex-shrink-0">
-                <img class="w-28 sm:w-32" :src="setting.theme_logo" alt="logo">
-            </router-link>
-            <button type="button">
-                <i @click.prevent="hideTarget('search', 'search-active')"
-                    class="lab-line-circle-cross text-xl text-danger"></i>
-            </button>
-        </div>
-        <div
-            class="w-full h-10 rounded-3xl flex items-center gap-2 px-4 mb-4 border border-gray-100 bg-gray-100 transition-all duration-300 focus-within:border-primary focus-within:bg-white">
-            <button class="lab-line-search text-lg flex-shrink-0" :aria-label="$t('label.search')"></button>
-            <input id="searchSomething" v-model="searchProduct" @keyup="searchElement" class="w-full h-full"
-                type="search" :placeholder="$t('label.search') + '...'">
-        </div>
-        <div class="lg:hidden h-[calc(100vh_-_140px)] rounded-xl overflow-y-auto p-4 bg-gray-100">
-            <ul v-if="searchProductLists.length > 0" id="searchProductLists">
-                <li :key="searchProductList.name"
-                    class="py-1 hover:px-2 whitespace-nowrap overflow-hidden text-ellipsis rounded-lg transition-all duration-300 hover:bg-white hover:text-primary"
-                    @click.prevent="goSearchProduct(searchProductList.slug)"
-                    v-for="searchProductList in searchProductLists">{{ searchProductList.name }}</li>
-            </ul>
-        </div>
+        <!-- Contents only from the first open, or once the page is idle after loading (see whenPanelNeeded). -->
+        <template v-if="searchReady">
+            <div class="flex items-center justify-between mb-4">
+                <router-link :to="{ name: 'frontend.home' }"
+                    class="router-link-active router-link-exact-active flex-shrink-0">
+                    <img class="w-28 sm:w-32" :src="setting.theme_logo" alt="logo">
+                </router-link>
+                <button type="button" @click.prevent="hideTarget('search', 'search-active')"
+                    :aria-label="$t('button.close')" class="w-11 h-11 flex items-center justify-center">
+                    <i class="lab-line-circle-cross text-xl text-danger" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div
+                class="w-full h-10 rounded-3xl flex items-center gap-2 px-4 mb-4 border border-gray-100 bg-gray-100 transition-all duration-300 focus-within:border-primary focus-within:bg-white">
+                <button class="lab-line-search text-lg flex-shrink-0" :aria-label="$t('label.search')"></button>
+                <input ref="mobileSearchInput" id="searchSomething" v-model="searchProduct" @input="searchElement" class="w-full min-w-0 h-full" :aria-label="$t('label.search')"
+                    type="search" :placeholder="$t('label.search') + '...'">
+            </div>
+            <div class="lg:hidden h-[calc(100vh_-_140px)] rounded-xl overflow-y-auto p-4 bg-gray-100">
+                <ul v-if="searchProductLists.length > 0" id="searchProductLists">
+                    <li :key="searchProductList.name"
+                        class="py-1 hover:px-2 whitespace-nowrap overflow-hidden text-ellipsis rounded-lg transition-all duration-300 hover:bg-white hover:text-primary"
+                        v-for="searchProductList in searchProductLists">
+                        <router-link class="block w-full py-2" @click="hideTarget('search', 'search-active')"
+                            :to="{ name: 'frontend.product.details', params: { slug: searchProductList.slug } }">{{ searchProductList.name }}</router-link>
+                    </li>
+                </ul>
+            </div>
+        </template>
     </form>
     <!-- Mobile Search End -->
 
@@ -401,11 +436,14 @@ import forEach from "lodash/forEach";
 import axios from 'axios';
 import { useCanvas } from "../../../composables/canvas";
 import cartBump from "../../../composables/cartBump";
+import whenPanelNeeded from "../../../services/whenPanelNeeded";
+import phoneService from "../../../services/phoneService";
+import SocialLinksComponent from "../../frontend/components/SocialLinksComponent.vue";
 
 
 export default {
     name: "FrontendNavbarComponent",
-    components: { MenuChildrenComponent },
+    components: { MenuChildrenComponent, SocialLinksComponent },
     mixins: [cartBump],
     setup() {
         // No scroll listener: the header is position: sticky (see the template).
@@ -424,6 +462,11 @@ export default {
             defaultLanguage: null,
             // Account dropdown open state. Click-driven — see the markup above.
             accountOpen: false,
+            categoryMenuOpen: false,
+            searchOpen: false,
+            // The phone search sheet's contents; see whenPanelNeeded.
+            searchReady: false,
+            searchTimer: null,
             enums: {
                 activityEnum: activityEnum,
                 roleEnum: roleEnum
@@ -506,8 +549,12 @@ export default {
 
             return campaigns;
         },
+        // "01709786330", however it was saved in Settings -> Company.
         helplineNumber: function () {
-            return this.setting?.company_phone || '01709786330';
+            return phoneService.display(this.setting?.company_phone || '01709786330', this.setting?.company_calling_code);
+        },
+        helplineDial: function () {
+            return phoneService.dial(this.setting?.company_phone || '01709786330', this.setting?.company_calling_code);
         },
         /**
          * The Community link, normalised for use in href.
@@ -546,9 +593,16 @@ export default {
         },
     },
     mounted() {
-        this.currentRoute = this.$route.path;
+        // The shop's chrome now mounts before the router's first navigation
+        // has finished (see DefaultComponent::initialTheme), when $route is
+        // still the router's blank start location ("/"). The address bar
+        // already says where we are; the $route watcher takes over from here.
+        this.currentRoute = this.$route.matched.length ? this.$route.path : window.location.pathname;
         this.loading.isActive = true;
         this.orderPermissionCheck();
+        this.stopSearchWatch = whenPanelNeeded(this.$refs.searchForm, 'search-active', () => {
+            this.searchReady = true;
+        });
 
         // Close the account dropdown on an outside click or Escape. The
         // trigger stops propagation, so its own click never reaches this.
@@ -665,13 +719,21 @@ export default {
 
     },
     beforeUnmount() {
+        this.stopSearchWatch?.();
+        window.clearTimeout(this.searchTimer);
         // Listeners are on document, so they outlive the component unless
         // removed — every navigation would otherwise leak another pair.
         document.removeEventListener('click', this.closeAccountMenu);
         document.removeEventListener('keydown', this.onAccountKeydown);
     },
     methods: {
+        phoneText: function (phone, countryCode) {
+            return phoneService.display(phone, countryCode);
+        },
         closeAccountMenu: function (event) {
+            if (!this.$refs.categoryMenu?.contains(event.target)) {
+                this.categoryMenuOpen = false;
+            }
             if (!this.accountOpen) {
                 return;
             }
@@ -684,13 +746,27 @@ export default {
         onAccountKeydown: function (event) {
             if (event.key === 'Escape') {
                 this.accountOpen = false;
+                this.categoryMenuOpen = false;
+                this.hideTarget('search', 'search-active');
             }
         },
         showTarget: function (id, cClass) {
             targetService.showTarget(id, cClass);
+            if (id === 'search') {
+                this.searchOpen = true;
+                // So the input exists by the time it is focused below.
+                this.searchReady = true;
+                this.$nextTick(() => this.$refs.mobileSearchInput?.focus());
+            }
         },
         hideTarget: function (id, cClass) {
             targetService.hideTarget(id, cClass);
+            if (id === 'search' && this.searchOpen) {
+                this.searchOpen = false;
+                window.clearTimeout(this.searchTimer);
+                this.searchProductLists = [];
+                this.$refs.mobileSearchButton?.focus();
+            }
         },
         textShortener: function (text, number = 30) {
             return appService.textShortener(text, number);
@@ -728,8 +804,9 @@ export default {
             }).catch();
         },
         search: function () {
-            if (typeof this.searchProduct !== "undefined" && this.searchProduct !== "") {
-                this.$router.push({ name: "frontend.product", query: { name: this.searchProduct } });
+            const query = this.searchProduct.trim();
+            if (query) {
+                this.$router.push({ name: "frontend.product", query: { name: query } });
                 this.searchProduct = "";
                 this.hideTarget('search', 'search-active')
             }
@@ -752,15 +829,21 @@ export default {
             this.orderNotificationStatus = false;
         },
         searchElement: function () {
-            if (this.searchProduct && this.searchProduct.length > 2) {
-                let url = `frontend/product`;
-                url = url + appService.requestHandler({ name: this.searchProduct });
+            window.clearTimeout(this.searchTimer);
+            const query = this.searchProduct.trim();
+            this.searchProductLists = [];
+            if (query.length <= 2) return;
+
+            this.searchTimer = window.setTimeout(() => {
+                const url = 'frontend/product' + appService.requestHandler({ name: query, limit: 8 });
                 axios.get(url).then((res) => {
-                    this.searchProductLists = res.data.data;
-                }).catch();
-            } else {
-                this.searchProductLists = [];
-            }
+                    // A slower previous response must not replace the results
+                    // for the query the customer is currently typing.
+                    if (this.searchOpen && this.searchProduct.trim() === query) {
+                        this.searchProductLists = res.data.data;
+                    }
+                }).catch(() => {});
+            }, 250);
         },
         goSearchProduct: function (slug) {
             targetService.hideTarget('search', 'search-active');
@@ -768,6 +851,8 @@ export default {
         },
         resetSearch: function(){
             this.searchProduct = "";
+            this.searchProductLists = [];
+            window.clearTimeout(this.searchTimer);
         }
     },
     watch: {
@@ -776,6 +861,7 @@ export default {
             // Navigating away must dismiss the menu, or it stays pinned open
             // over the new page after choosing Log In / Register.
             this.accountOpen = false;
+            this.categoryMenuOpen = false;
         },
     }
 }

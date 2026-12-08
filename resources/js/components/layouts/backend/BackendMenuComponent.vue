@@ -67,6 +67,10 @@
 // Font Awesome + Public Sans. Loaded here rather than in app.js so the shop
 // does not download the admin panel's stylesheets.
 import "../../../adminAssets";
+// Puts `menu.attendance` into i18n. The label cannot live in languages/*.json:
+// en.json is in the chunk every shopper downloads, and attendance is staff
+// only. See components/admin/attendance/attendanceMenuLabel.js.
+import "../../admin/attendance/attendanceMenu";
 import appService from "../../../services/appService";
 export default {
     name: "BackendMenuComponent",

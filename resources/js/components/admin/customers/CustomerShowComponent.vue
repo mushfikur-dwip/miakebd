@@ -9,10 +9,32 @@
                     <h3 class="text-[26px] font-semibold font-rubik leading-[40px] capitalize">
                         {{ textShortener(customer.name, 20) }}
                     </h3>
-                    <label
-                        class="p-0.5 px-2 rounded text-[10px] leading-4 font-medium font-rubik uppercase mb-[22px] text-[#E89806] bg-[#FFF5DE]">
-                        {{ $t("label.customer") }}
-                    </label><br>
+                    <div class="flex flex-wrap items-center gap-2 mb-3">
+                        <label
+                            class="p-0.5 px-2 rounded text-[10px] leading-4 font-medium font-rubik uppercase text-[#E89806] bg-[#FFF5DE]">
+                            {{ $t("label.customer") }}
+                        </label>
+                        <!-- A guest row - saved at the till, or left by guest checkout -
+                             is not an account; nobody signs in with it. -->
+                        <label v-if="customer.is_guest === enums.askEnum.YES"
+                            class="p-0.5 px-2 rounded text-[10px] leading-4 font-medium font-rubik uppercase text-gray-600 bg-gray-100">
+                            {{ $t("label.guest") }}
+                        </label>
+                        <span v-if="customer.joined" class="text-xs text-gray-500">{{ $t("label.joined") }}: {{ customer.joined }}</span>
+                    </div>
+                    <!-- The number, and the two ways to reach it, where the owner
+                         looks first. -->
+                    <div class="flex flex-wrap items-center gap-2 mb-4 text-sm" v-if="customer.phone">
+                        <!-- The number is the call button. -->
+                        <a v-if="customer.dial" :href="'tel:+' + customer.dial" class="db-btn-outline" dir="ltr">
+                            <i class="lab lab-line-call-calling"></i>
+                            <span class="font-medium">{{ customer.country_code }}{{ customer.phone }}</span>
+                        </a>
+                        <span v-else dir="ltr" class="font-medium">{{ customer.country_code }}{{ customer.phone }}</span>
+                        <a v-if="customer.dial" :href="'https://wa.me/' + customer.dial" target="_blank" rel="noopener" class="db-btn-outline success">
+                            <span>WhatsApp</span>
+                        </a>
+                    </div>
                     <form @submit.prevent="saveImage">
                         <div class="flex gap-3 md:gap-4">
                             <label for="photo"
@@ -53,7 +75,7 @@
             </button>
             <button type="button" @click="handleTab($event, '#wallet', '.profile-tabBtn', '.profile-tabDiv', 'active')"
                 class="profile-tabBtn w-full justify-start sm:w-fit inline-flex items-center sm:justify-center gap-2 h-[38px] py-2 px-4 rounded-md text-[#6E7191] stroke-[#6E7191]">
-                <i class="lab lab-line-wallet"></i>
+                <i class="lab lab-fill-wallet"></i>
                 <span class="capitalize text-sm">{{ $t("button.wallet") }}</span>
             </button>
             <button type="button" @click="handleTab($event, '#address', '.profile-tabBtn', '.profile-tabDiv', 'active')"
@@ -80,7 +102,7 @@
                                     {{ $t("label.email") }}
                                 </span>
                                 <span class="db-list-item-text w-full sm:w-1/2">
-                                    {{ customer.email }}
+                                    {{ customer.email || '-' }}
                                 </span>
                             </div>
                         </div>
@@ -90,7 +112,17 @@
                                     {{ $t("label.phone") }}
                                 </span>
                                 <span class="db-list-item-text w-full sm:w-1/2" dir="ltr">
-                                    {{ customer.country_code + '' + customer.phone }}
+                                    {{ customer.phone ? customer.country_code + '' + customer.phone : '-' }}
+                                </span>
+                            </div>
+                        </div>
+                        <div class="col-12 sm:col-6 !py-1.5">
+                            <div class="db-list-item p-0">
+                                <span class="db-list-item-title w-full sm:w-1/2">
+                                    {{ $t("label.joined") }}
+                                </span>
+                                <span class="db-list-item-text w-full sm:w-1/2">
+                                    {{ customer.joined || '-' }}
                                 </span>
                             </div>
                         </div>
@@ -172,7 +204,7 @@
                 <div class="db-card-body">
                     <div class="row">
                         <div class="col-12 md:col-6 lg:col-6 xl:col-4" v-if="myOrders.length > 0"
-                            v-for="order in myOrders" :key="order">
+                            v-for="order in myOrders" :key="order.id">
                             <div class="w-full rounded-lg py-2 px-3 flex items-center gap-5 border border-[#EFF0F6]">
                                 <i class="lab lab-line-reserve lab-font-size-24 lab-font-color-2"></i>
                                 <div class="w-full">
@@ -202,7 +234,7 @@
                                             :to="{ name: 'admin.customers.order.details', params: { id: $route.params.id, orderId: order.id } }"
                                             class="text-[10px] leading-4 font-medium font-rubik flex items-center gap-1.5 text-primary">
                                             {{ $t("label.see_order_details") }}
-                                            <i class="lab lab-arrow-right lab-font-size-13"></i>
+                                            <i class="fa-solid fa-arrow-right text-[11px]"></i>
                                         </router-link>
                                     </div>
                                 </div>
@@ -215,7 +247,7 @@
                                         <div class="max-w-[300px] mx-auto mt-2">
                                             <img class="w-full h-full" :src="ENV.API_URL+'/images/default/not-found/not_found.png'" alt="Not Found">
                                         </div>
-                                        <span class="d-block mt-3 text-lg">{{ $t('message.no_data_found') }}</span>
+                                        <span class="block mt-3 text-lg">{{ $t('message.no_data_found') }}</span>
                                     </div>
                                 </div>
                             </div>
@@ -265,6 +297,7 @@ export default {
             },
             enums: {
                 statusEnum: statusEnum,
+                askEnum: askEnum,
                 statusEnumArray: {
                     [statusEnum.ACTIVE]: this.$t("label.active"),
                     [statusEnum.INACTIVE]: this.$t("label.inactive"),
@@ -379,10 +412,8 @@ export default {
                         })
                         .catch((err) => {
                             this.loading.isActive = false;
-                            this.imageErrors = err.response.data.errors;
-                            if(this.imageErrors?.image && this.imageErrors?.image[0]){
-                                alertService.error(this.imageErrors.image[0]);
-                            }
+                            const data = err?.response?.data || {};
+                            alertService.error(data.errors?.image?.[0] || data.message || this.$t("message.something_wrong"));
                         });
                 } catch (err) {
                     this.loading.isActive = false;
@@ -413,7 +444,14 @@ export default {
                     })
                     .catch((err) => {
                         this.loading.isActive = false;
-                        this.password.errors = err.response.data.errors;
+                        // A refusal with no field errors (not a plain customer, a
+                        // lost connection) left `errors` undefined and the form
+                        // crashed on the next render. The message is shown instead.
+                        const data = err?.response?.data || {};
+                        this.password.errors = data.errors || {};
+                        if (!data.errors) {
+                            alertService.error(data.message || this.$t("message.something_wrong"));
+                        }
                     });
             } catch (err) {
                 this.loading.isActive = false;

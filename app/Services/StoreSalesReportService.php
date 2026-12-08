@@ -3,11 +3,11 @@
 namespace App\Services;
 
 use App\Enums\OrderType;
-use App\Enums\PaymentStatus;
 use App\Enums\Source;
 use App\Libraries\AppLibrary;
 use App\Libraries\QueryExceptionLibrary;
 use App\Models\Order;
+use App\Support\BranchAccess;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -80,10 +80,13 @@ class StoreSalesReportService
     {
         $requests = $request->all();
 
-        return Order::with('user', 'outlet')
+        // Paid till sales that still stand: a reversed (cancelled) sale is no
+        // longer a sale of the branch.
+        // Staff assigned to particular branches report on those only.
+        return BranchAccess::current()->scope(Order::with('user', 'outlet'))
             ->where('order_type', OrderType::POS)
             ->where('source', Source::POS)
-            ->where('payment_status', PaymentStatus::PAID)
+            ->countedAsSale()
             ->whereNotNull('outlet_id')
             ->where(function ($query) use ($requests) {
                 if (isset($requests['from_date']) && isset($requests['to_date'])) {

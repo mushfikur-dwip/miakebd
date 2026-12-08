@@ -58,11 +58,14 @@ return [
             'ignore_exceptions' => false,
         ],
 
+        // tap: context keys that look like passwords, tokens, keys or codes
+        // are replaced before the line is written - see App\Logging\RedactSecrets.
         'single' => [
             'driver' => 'single',
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
             'replace_placeholders' => true,
+            'tap' => [App\Logging\RedactSecrets::class],
         ],
 
         'daily' => [
@@ -71,6 +74,7 @@ return [
             'level' => env('LOG_LEVEL', 'debug'),
             'days' => env('LOG_DAILY_DAYS', 14),
             'replace_placeholders' => true,
+            'tap' => [App\Logging\RedactSecrets::class],
         ],
 
         'slack' => [

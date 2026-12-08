@@ -9,20 +9,22 @@
          Previous/Next pagination, the footer's bottom row — was rendered
          underneath the bar and the floating cart button. lg:pb-0 because the
          bar is `lg:hidden`. -->
-    <div v-if="theme === 'frontend'" class="pb-[84px] lg:pb-0">
+    <div v-if="theme === 'frontend'" class="storefront-shell pb-[84px] lg:pb-0">
+        <a class="storefront-skip-link" href="#main">Skip to content</a>
         <!-- Offer Banner for Mobile -->
-        <div v-if="setting.site_offer_banner_text" class="lg:hidden w-full bg-[rgb(232,194,179)] text-black py-[0.25rem] px-4 text-center animate-slideDown">
+        <div v-if="setting.site_offer_banner_text" class="lg:hidden w-full bg-blush text-heading py-[0.25rem] px-4 text-center animate-slideDown">
             <p class="text-sm font-medium">{{ setting.site_offer_banner_text }}</p>
         </div>
 
         <FrontendNavbarComponent />
         <FrontendCartComponent />
-        <!-- min-height from sm up, where the footer is shown: while a page's
-             sections wait for their data the footer used to render near the
-             top of the screen and was then shoved down by the content - a 0.34
-             layout shift on the desktop home page. Starting it below the fold
-             keeps that movement off screen. -->
-        <main id="main" class="sm:min-h-screen">
+        <!-- min-height: while a page's sections wait for their data the footer
+             used to render near the top of the screen and was then shoved down
+             by the content - a 0.34 layout shift on the desktop home page.
+             Starting it below the fold keeps that movement off screen. Phones
+             too, now that they show the footer: 0.14 of the home page's 0.18
+             there was the footer moving. -->
+        <main id="main" tabindex="-1" class="min-h-screen">
             <router-view></router-view>
         </main>
         <FrontendMobileSideBarComponent />
@@ -82,7 +84,7 @@ export default {
     },
     data() {
         return {
-            theme: "loading",
+            theme: this.initialTheme(),
         }
     },
     beforeMount() {
@@ -117,6 +119,24 @@ export default {
         },
     },
     methods: {
+        /**
+         * The storefront's header and footer are the same on every shop page,
+         * so on a shop address they are drawn as soon as the app starts. The
+         * theme used to wait for the router's first navigation, which on a
+         * product, category or brand page waits for that page's own chunk to
+         * download: a 4G phone saw a blank screen for that whole extra trip.
+         * The page itself still appears where <router-view> is once its chunk
+         * arrives; `main` is min-h-screen, so the footer stays below the fold.
+         * Admin addresses (and anything not marked isFrontend) still wait.
+         */
+        initialTheme: function () {
+            try {
+                const { pathname, search, hash } = window.location;
+                return this.$router.resolve(pathname + search + hash).meta.isFrontend === true ? "frontend" : "loading";
+            } catch (e) {
+                return "loading";
+            }
+        },
         displayModeDefine: function () {
             const attributes = {
                 dir: "ltr",
@@ -140,6 +160,18 @@ export default {
             } else {
                 this.theme = "backend";
             }
+        },
+        // The shop's colours come from the Suglow logo; the admin panel keeps
+        // its own (app.css, :root.admin-theme). On <html>, so teleported
+        // dialogs and bars follow too. While an admin address is still
+        // loading, the class the server sent stays as it is.
+        theme: {
+            immediate: true,
+            handler(theme) {
+                if (theme === "backend" || theme === "frontend") {
+                    document.documentElement.classList.toggle("admin-theme", theme === "backend");
+                }
+            },
         },
         displayMode() {
             this.displayModeDefine();

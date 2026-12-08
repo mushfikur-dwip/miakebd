@@ -1,0 +1,276 @@
+<?php
+
+namespace App\Services\Attendance;
+
+use App\Enums\Status;
+use App\Models\Attendance;
+use App\Models\AttendanceDay;
+use App\Models\AttendanceDevice;
+use App\Models\AttendancePin;
+use App\Models\Outlet;
+use App\Models\User;
+use App\Support\AttendanceException;
+use App\Support\AttendanceRules;
+use App\Support\BranchAccess;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Cookie;
+
+/**
+ * Everything behind the admin PIN except the month sheet: the state the four
+ * tabs are drawn from, the corrections, the employees' PINs, the rules, the
+ * special days and the approved devices.
+ *
+ * The admin PIN does not widen who an account may manage: a branch-limited
+ * login that knows the PIN manages its own branch's employees only, and the
+ * owner's login, which has every branch, manages everyone. The rules, the
+ * devices and the admin PIN itself are shop-wide.
+ */
+class AttendanceAdminService
+{
+    /** How far back the Settings tab lists the admin's own special days. */
+    public const SPECIAL_DAYS_BACK = 31;
+
+    public function __construct(
+        private readonly AttendancePinService $pins,
+        private readonly AttendanceDayService $days,
+        private readonly AttendanceDeviceService $devices,
+        private readonly AttendanceEventLog $events
+    ) {
+    }
+
+    /** What every admin answer carries back, so the tabs never fall behind. */
+    public function state(Request $request, User $account, Carbon $now): array
+    {
+        $rules   = AttendanceRules::load();
+        $device  = $this->devices->current($request);
+        $access  = BranchAccess::current();
+
+        $employees = User::employees()
+            ->where('status', Status::ACTIVE)
+            ->worksAt($access->ids())
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        $pins = AttendancePin::whereIn('user_id', $employees->pluck('id')->all())
+            ->get(['user_id', 'tracked_from'])
+            ->keyBy('user_id');
+
+        return [
+            'today'        => $now->format('Y-m-d'),
+            'now'          => $now->format('Y-m-d H:i:s'),
+            'default_pin'  => $this->pins->usingDefaultAdminPin(),
+            'settings'     => $rules->toArray(),
+            'employees'    => $employees->map(function (User $employee) use ($pins, $now) {
+                $lock = $this->pins->lockState(AttendancePinService::SCOPE_EMPLOYEE, (int) $employee->id, $now);
+
+                return [
+                    'id'           => (int) $employee->id,
+                    'name'         => $employee->name,
+                    'has_pin'      => $pins->has($employee->id),
+                    'tracked_from' => $pins->get($employee->id)?->tracked_from,
+                    'locked'       => (bool) $lock['locked'],
+                    'minutes_left' => (int) $lock['minutes_left'],
+                ];
+            })->values()->all(),
+            'devices'      => $this->devices->rows($device),
+            'special_days' => $this->specialDays($now),
+            'outlets'      => $access->scope(Outlet::where('status', Status::ACTIVE), 'id')
+                ->orderBy('id')
+                ->get(['id', 'name'])
+                ->map(fn(Outlet $outlet) => ['id' => (int) $outlet->id, 'name' => $outlet->name])
+                ->values()
+                ->all(),
+        ];
+    }
+
+    /**
+     * One employee this account may manage. EnsureBranchAccess never looks at
+     * `employee_id`, so this is the check that keeps branches apart.
+     *
+     * @throws AttendanceException employee_not_found (404)
+     */
+    public function employee(int $id, bool $activeOnly): User
+    {
+        $query = User::withTrashed()
+            ->employees()
+            ->worksAt(BranchAccess::current()->ids());
+
+        if ($activeOnly) {
+            $query->whereNull('deleted_at')->where('status', Status::ACTIVE);
+        }
+
+        $employee = $query->find($id);
+
+        if (!$employee) {
+            throw new AttendanceException('employee_not_found', 'That employee is not on this attendance list.', 404);
+        }
+
+        return $employee;
+    }
+
+    // ---------------------------------------------------------------- PINs
+
+    public function setPin(User $account, int $employeeId, mixed $newPin, Carbon $now): void
+    {
+        $employee = $this->employee($employeeId, true);
+
+        $this->pins->setEmployeePin((int) $employee->id, $newPin, (int) $account->id, AttendanceRules::load(), $now);
+    }
+
+    /** The records already made stay; the employee simply stops being tracked. */
+    public function removePin(User $account, int $employeeId): void
+    {
+        $employee = $this->employee($employeeId, false);
+
+        if ($this->pins->removeEmployeePin((int) $employee->id)) {
+            $this->events->record('pin_removed', (int) $account->id, (int) $employee->id);
+        }
+    }
+
+    public function unlock(User $account, int $employeeId): void
+    {
+        $employee = $this->employee($employeeId, true);
+
+        $this->pins->unlock(AttendancePinService::SCOPE_EMPLOYEE, (int) $employee->id);
+        $this->events->record('unlock', (int) $account->id, (int) $employee->id);
+    }
+
+    public function changeAdminPin(User $account, mixed $newPin): void
+    {
+        $this->pins->changeAdminPin($newPin);
+
+        $this->events->record('admin_pin_changed', (int) $account->id);
+    }
+
+    // --------------------------------------------------------------- marks
+
+    /**
+     * The owner's "absent to present", and every other correction: Present,
+     * Absent, Leave or Clear on any past date or today; on a future date only
+     * Leave (planned leave) and Clear.
+     *
+     * A record the admin set carries source `admin` and is never removed or
+     * changed by the automatic rules again.
+     *
+     * @throws AttendanceException employee_not_found (404), future_mark (422)
+     */
+    public function mark(User $account, int $employeeId, string $date, string $status, ?string $note, Carbon $now): void
+    {
+        // withTrashed: a month that has already happened can still be put
+        // right after the employee has left.
+        $employee = $this->employee($employeeId, false);
+        $today    = $now->format('Y-m-d');
+
+        if ($date > $today && !in_array($status, ['leave', 'clear'], true)) {
+            throw new AttendanceException('future_mark', 'A future date can only be marked Leave or cleared.', 422);
+        }
+
+        $existing = Attendance::where('user_id', $employee->id)->where('date', $date)->first();
+        $from     = $existing?->state();
+
+        if ($status === 'clear') {
+            if ($existing) {
+                $existing->delete();
+                $this->events->record('clear', (int) $account->id, (int) $employee->id, ['date' => $date, 'from' => $from]);
+            }
+
+            return;
+        }
+
+        $statusId = (int) array_search($status, Attendance::STATES, true);
+
+        Attendance::updateOrCreate(['user_id' => $employee->id, 'date' => $date], [
+            'status' => $statusId,
+            // A Present that was already Present keeps the time it was typed.
+            'signed_in_time' => $statusId === Attendance::PRESENT && $existing && (int) $existing->status === Attendance::PRESENT
+                ? $existing->signed_in_time
+                : null,
+            'source'      => Attendance::SOURCE_ADMIN,
+            'device_id'   => null,
+            'recorded_by' => (int) $account->id,
+            'recorded_at' => $now->format('Y-m-d H:i:s'),
+            'note'        => $note,
+        ]);
+
+        $this->events->record('mark', (int) $account->id, (int) $employee->id, [
+            'date' => $date,
+            'from' => $from,
+            'to'   => $status,
+            'note' => $note,
+        ]);
+    }
+
+    // ----------------------------------------------------- rules and days
+
+    /**
+     * The rules apply from the moment they are saved and never touch a day
+     * that is already recorded - but a change that reopens today (a later last
+     * time, or today turning off or closed) takes today's automatic absences
+     * back out.
+     *
+     * @throws AttendanceException invalid_window (422)
+     */
+    public function saveSettings(User $account, array $values, Carbon $now): void
+    {
+        if ((string) ($values['opens_at'] ?? '') >= (string) ($values['last_time'] ?? '')) {
+            throw new AttendanceException('invalid_window', 'The opening time must be before the last time.', 422);
+        }
+
+        $before = AttendanceRules::load()->toArray();
+        AttendanceRules::save($values);
+        $rules = AttendanceRules::load();
+        $after = $rules->toArray();
+
+        $changed = array_keys(array_filter($after, fn($value, $key) => $value !== ($before[$key] ?? null), ARRAY_FILTER_USE_BOTH));
+
+        if ($changed !== []) {
+            $this->events->record('settings_changed', (int) $account->id, null, [
+                'from' => array_intersect_key($before, array_flip($changed)),
+                'to'   => array_intersect_key($after, array_flip($changed)),
+            ]);
+        }
+
+        $this->days->reopenToday($rules, $now);
+        $this->days->closeDue($rules, $now);
+    }
+
+    public function saveDay(User $account, string $date, ?string $kind, ?string $note, Carbon $now): void
+    {
+        $kindId = $kind === null ? null : (int) array_search($kind, AttendanceDay::KINDS, true);
+
+        $this->days->setSpecialDay($date, $kindId, $note, (int) $account->id, AttendanceRules::load(), $now);
+    }
+
+    // ------------------------------------------------------------- devices
+
+    /** @return array{0: AttendanceDevice, 1: Cookie} */
+    public function approveDevice(Request $request, User $account, string $name, Carbon $now): array
+    {
+        return $this->devices->approve($request, $name, (int) $account->id, $now);
+    }
+
+    public function removeDevice(User $account, int $deviceId, Carbon $now): void
+    {
+        $device = $this->devices->revoke($deviceId, $now);
+
+        $this->events->record('device_removed', (int) $account->id, null, ['name' => $device->name], $device->id);
+    }
+
+    // ------------------------------------------------------------ internals
+
+    private function specialDays(Carbon $now): array
+    {
+        return AttendanceDay::where('by_admin', true)
+            ->where('date', '>=', $now->copy()->subDays(self::SPECIAL_DAYS_BACK)->format('Y-m-d'))
+            ->orderBy('date')
+            ->get(['date', 'kind', 'note'])
+            ->map(fn(AttendanceDay $day) => [
+                'date' => substr((string) $day->date, 0, 10),
+                'kind' => AttendanceDay::KINDS[(int) $day->kind] ?? 'working',
+                'note' => $day->note,
+            ])
+            ->values()
+            ->all();
+    }
+}

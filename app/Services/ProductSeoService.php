@@ -42,11 +42,14 @@ class ProductSeoService
     public function update(ProductSeoRequest $request, Product $product)
     {
         try {
+            // A person is writing this row: seo:generate must never overwrite
+            // it again, so the generated marker comes off with every save.
+            $attributes = $request->validated() + ['generated_at' => null];
             $productSeo = ProductSeo::where('product_id', $product->id)->first();
             if (!blank($productSeo)) {
-                $productSeo->update($request->validated());
+                $productSeo->update($attributes);
             } else {
-                $productSeo = ProductSeo::create($request->validated());
+                $productSeo = ProductSeo::create($attributes);
             }
             if ($request->image) {
                 $productSeo->clearMediaCollection('product-seo');

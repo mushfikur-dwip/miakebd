@@ -18,6 +18,11 @@
                             <span :class="'text-sm capitalize px-2 rounded-3xl ' + orderStatusClass(order.status)">
                                 {{ orderStatusEnumArray[order.status] }}
                             </span>
+                            <!-- Sold beyond stock: this many units went past what the shop held. -->
+                            <span v-if="order.beyond_stock > 0"
+                                class="text-xs h-5 leading-5 px-2 rounded-3xl whitespace-nowrap font-medium text-red-700 bg-red-50">
+                                {{ $t('message.order_sold_beyond_stock', { n: order.beyond_stock }) }}
+                            </span>
                         </div>
                     </div>
                     <ul class="flex flex-col gap-2">
@@ -36,6 +41,21 @@
                             <span class="text-heading">
                                 {{ orderTypeEnumArray[order.order_type] }}
                             </span>
+                        </li>
+                        <!-- Typed in by staff from a chat or a call (Add Order). -->
+                        <li class="text-xs" v-if="order.is_manual">
+                            {{ $t('manual_order.channel') }}:
+                            <span class="text-heading font-medium">{{ order.channel_name }}</span>
+                        </li>
+                        <!-- The branch the parcel comes from: chosen by staff, or the
+                             branch a website order's stock came off. Admin only. -->
+                        <li class="text-xs" v-if="order.packed_at_name">
+                            {{ $t('manual_order.packed_at') }}:
+                            <span class="text-heading">{{ order.packed_at_name }}</span>
+                        </li>
+                        <li class="text-xs" v-if="order.is_manual && order.created_by_name">
+                            {{ $t('manual_order.entered_by') }}:
+                            <span class="text-heading">{{ order.created_by_name }}</span>
                         </li>
                     </ul>
                 </div>
@@ -113,6 +133,10 @@
                                             class="text-sm capitalize whitespace-nowrap overflow-hidden text-ellipsis">
                                             {{ product.product_name }}</h4>
                                         <p class="text-sm overflow-hidden">{{ product.variation_names }}</p>
+                                        <!-- Sold beyond stock: how many of this line went past the shelf. -->
+                                        <p v-if="product.beyond_stock > 0" class="text-xs font-medium text-red-600 mb-1">
+                                            {{ $t('message.order_sold_beyond_stock', { n: product.beyond_stock }) }}
+                                        </p>
                                         <div class="flex flex-wrap items-center justify-between gap-4">
                                             <div class="flex items-center gap-8">
                                                 <span class="text-sm font-semibold">{{
@@ -134,6 +158,16 @@
                     </div>
                     <div class="db-card-body">
                         <p>{{ order.reason }}</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12" v-if="order.is_manual && order.staff_note">
+                <div class="db-card">
+                    <div class="db-card-header">
+                        <h3 class="db-card-title">{{ $t('manual_order.staff_note') }}</h3>
+                    </div>
+                    <div class="db-card-body">
+                        <p class="text-sm whitespace-pre-line break-words">{{ order.staff_note }}</p>
                     </div>
                 </div>
             </div>

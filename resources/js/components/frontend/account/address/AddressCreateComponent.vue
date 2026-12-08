@@ -44,7 +44,7 @@
                             type="text"
                             v-model="props.form.full_name"
                             :class="errors.full_name ? 'invalid' : ''"
-                            class="w-full h-12 px-4 rounded-lg text-base border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
+                            class="w-full h-12 px-4 rounded-lg text-base border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
                         />
                         <small class="db-field-alert" v-if="errors.full_name">
                             {{ errors.full_name[0] }}
@@ -96,7 +96,7 @@
                             type="email"
                             v-model="props.form.email"
                             :class="errors.email ? 'invalid' : ''"
-                            class="w-full h-12 px-4 rounded-lg text-base border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
+                            class="w-full h-12 px-4 rounded-lg text-base border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
                         />
                         <small class="db-field-alert" v-if="errors.email">
                             {{ errors.email[0] }}
@@ -120,7 +120,7 @@
                             v-model="props.form.state"
                             autocomplete="address-level2"
                             :class="errors.state ? 'invalid' : ''"
-                            class="w-full h-12 px-4 rounded-lg text-base bg-white border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
+                            class="w-full h-12 px-4 rounded-lg text-base bg-white border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
                         >
                             <option :value="null" disabled>{{ $t("label.select_district") }}</option>
                             <option v-for="district in districts" :key="district.name" :value="district.name">
@@ -142,7 +142,7 @@
                             type="text"
                             :class="errors.address ? 'invalid' : ''"
                             v-model="props.form.address"
-                            class="w-full h-12 px-4 rounded-lg text-base border border-[#D9DBE9] hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
+                            class="w-full h-12 px-4 rounded-lg text-base border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
                         />
                         <small class="db-field-alert" v-if="errors.address">
                             {{ errors.address[0] }}
@@ -158,7 +158,7 @@
                             ><button
                                 @click="reset()"
                                 type="button"
-                                class="font-bold text-center h-12 leading-12 px-8 rounded-full whitespace-nowrap bg-[#F7F7FC] capitalize"
+                                class="font-bold text-center h-12 leading-12 px-8 rounded-full whitespace-nowrap bg-cream capitalize"
                             >
                                 {{ $t("button.cancel") }}
                             </button>

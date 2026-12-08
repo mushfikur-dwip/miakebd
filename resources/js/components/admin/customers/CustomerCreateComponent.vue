@@ -37,9 +37,12 @@
                         </div>
 
                         <div class="form-col-12 sm:form-col-6">
+                            <!-- An email or a phone, not both (CustomerRequest): the
+                                 star moves to whichever one is still needed. -->
                             <label
                                 for="email"
-                                class="db-field-title required"
+                                class="db-field-title"
+                                :class="{ required: !props.form.phone }"
                                 >{{ $t("label.email") }}</label
                             >
                             <input
@@ -55,7 +58,7 @@
                         </div>
 
                         <div class="form-col-12 sm:form-col-6">
-                            <label for="phone" class="db-field-title">{{
+                            <label for="phone" class="db-field-title" :class="{ required: !props.form.email }">{{
                                 $t("label.phone")
                             }}</label>
                             <div
@@ -286,7 +289,14 @@ export default {
                     })
                     .catch((err) => {
                         this.loading.isActive = false;
-                        this.errors = err.response.data.errors;
+                        // A refusal without field errors (the target is not a
+                        // plain customer, a lost connection) used to be swallowed:
+                        // the drawer just stayed open with nothing said.
+                        const data = err?.response?.data || {};
+                        this.errors = data.errors || {};
+                        if (!data.errors) {
+                            alertService.error(data.message || this.$t("message.something_wrong"));
+                        }
                     });
             } catch (err) {
                 this.loading.isActive = false;

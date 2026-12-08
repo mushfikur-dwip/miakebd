@@ -184,6 +184,28 @@ class CustomerDataTest extends TestCase
         $this->assertSame(1, ProductReview::sole()->getMedia('product-review')->count());
     }
 
+    public function test_a_png_that_carries_html_is_stored_under_an_image_name(): void
+    {
+        Storage::fake('public');
+        $owner = $this->customer('Rima');
+        $this->deliveredOrder($owner);
+        Sanctum::actingAs($owner);
+        $png = UploadedFile::fake()->image('real.png', 10, 10);
+        $bytes = UploadedFile::fake()->createWithContent('photo.html', file_get_contents($png->getRealPath()) . '<script>alert(1)</script>');
+        // A fake upload reports the MIME type of its name (text/html here); a
+        // real upload's is sniffed from its bytes, which is how this file gets
+        // past image|mimes. So it is sent the way PHP hands it over.
+        $polyglot = new UploadedFile($bytes->getRealPath(), 'photo.html', null, null, true);
+
+        $this->post('/api/frontend/product-review', [
+            'product_id' => $this->product->id, 'star' => 5, 'images' => [$polyglot],
+        ], ['Accept' => 'application/json'])->assertCreated();
+
+        $name = ProductReview::sole()->getFirstMedia('product-review')->file_name;
+        $this->assertStringEndsWith('.png', $name);
+        $this->assertStringNotContainsString('html', $name);
+    }
+
     public function test_a_customer_cannot_edit_another_customers_review(): void
     {
         $author = $this->customer('Author');
@@ -195,6 +217,97 @@ class CustomerDataTest extends TestCase
         ])->assertNotFound();
 
         $this->assertSame('Lovely', $review->fresh()->review);
+    }
+
+    public function test_a_review_needs_at_least_one_star(): void
+    {
+        $owner = $this->customer('Rima');
+        $this->deliveredOrder($owner);
+        Sanctum::actingAs($owner);
+
+        $this->postJson('/api/frontend/product-review', ['product_id' => $this->product->id, 'star' => 0, 'review' => 'Hmm'])
+            ->assertStatus(422)->assertJsonValidationErrors('star');
+    }
+
+    public function test_a_star_only_review_is_accepted(): void
+    {
+        $owner = $this->customer('Rima');
+        $this->deliveredOrder($owner);
+        Sanctum::actingAs($owner);
+
+        $this->postJson('/api/frontend/product-review', ['product_id' => $this->product->id, 'star' => 4])->assertCreated();
+
+        $this->assertSame('', ProductReview::sole()->review);
+        $this->assertSame(4, ProductReview::sole()->star);
+    }
+
+    public function test_the_pending_list_names_a_product_once_and_only_until_it_is_reviewed(): void
+    {
+        $owner = $this->customer('Rima');
+        $this->deliveredOrder($owner);
+        $latest = $this->deliveredOrder($owner);
+        $this->deliveredOrder($owner, OrderStatus::CONFIRMED);
+        Sanctum::actingAs($owner);
+
+        $this->getJson('/api/frontend/product-review/pending')->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.product_id', $this->product->id)
+            ->assertJsonPath('data.0.order_id', $latest->id)
+            ->assertJsonPath('data.0.product_slug', 'serum');
+
+        ProductReview::create(['user_id' => $owner->id, 'product_id' => $this->product->id, 'star' => 5, 'review' => '']);
+
+        $this->getJson('/api/frontend/product-review/pending')->assertOk()->assertJsonCount(0, 'data');
+    }
+
+    public function test_the_pending_list_is_the_callers_own(): void
+    {
+        $this->deliveredOrder($this->customer('Rima'));
+        Sanctum::actingAs($this->customer('Mallory'));
+
+        $this->getJson('/api/frontend/product-review/pending')->assertOk()->assertJsonCount(0, 'data');
+    }
+
+    public function test_the_pending_list_skips_a_product_that_was_deleted(): void
+    {
+        $owner = $this->customer('Rima');
+        $this->deliveredOrder($owner);
+        $this->product->delete();
+        Sanctum::actingAs($owner);
+
+        $this->getJson('/api/frontend/product-review/pending')->assertOk()->assertJsonCount(0, 'data');
+    }
+
+    public function test_the_product_page_tells_a_buyer_they_can_rate_and_shows_their_rating_afterwards(): void
+    {
+        $owner = $this->customer('Rima');
+        $this->deliveredOrder($owner);
+
+        $this->getJson('/api/frontend/product/show/serum')->assertOk()
+            ->assertJsonPath('data.can_review', false)->assertJsonPath('data.my_review', null);
+
+        $headers = ['Authorization' => 'Bearer ' . $owner->createToken('auth_token')->plainTextToken];
+        $this->withHeaders($headers)->getJson('/api/frontend/product/show/serum')->assertOk()->assertJsonPath('data.can_review', true);
+
+        $review = ProductReview::create(['user_id' => $owner->id, 'product_id' => $this->product->id, 'star' => 3, 'review' => 'Fine']);
+        $this->withHeaders($headers)->getJson('/api/frontend/product/show/serum')->assertOk()
+            ->assertJsonPath('data.can_review', false)
+            ->assertJsonPath('data.my_review.id', $review->id)
+            ->assertJsonPath('data.my_review.star', 3);
+    }
+
+    public function test_the_order_page_carries_the_customers_review_of_each_line(): void
+    {
+        $owner = $this->customer('Rima');
+        $order = $this->deliveredOrder($owner);
+        Sanctum::actingAs($owner);
+
+        $this->getJson("/api/frontend/order/show/{$order->id}")->assertOk()->assertJsonPath('data.order_products.0.my_review', null);
+
+        $review = ProductReview::create(['user_id' => $owner->id, 'product_id' => $this->product->id, 'star' => 5, 'review' => 'Lovely']);
+        $this->getJson("/api/frontend/order/show/{$order->id}")->assertOk()
+            ->assertJsonPath('data.order_products.0.my_review.id', $review->id)
+            ->assertJsonPath('data.order_products.0.my_review.review', 'Lovely');
     }
 
     // --- return requests --------------------------------------------------

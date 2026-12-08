@@ -10,8 +10,10 @@ import axios from "axios";
  * claim()   verifies the code, upgrades the guest to a real customer and merges
  *           every past guest order on that number.
  *
- * Nothing the customer types is stored or replayed — each form is filled in by
- * hand, including the phone number on the claim step.
+ * The claim's code goes to the number the guest session was started with
+ * (authInfo.phone), so "create my account" is one tap and the code. Whoever
+ * holds that phone is who gets the account; typing the number again added
+ * nothing to that.
  */
 export const frontendGuest = {
     namespaced: true,

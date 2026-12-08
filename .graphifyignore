@@ -1,0 +1,2 @@
+# Images: graphify's vision pass costs a model call per image, so skip them.
+public/images/

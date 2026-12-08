@@ -15,6 +15,7 @@ import ProductListComponent from "../components/ProductListComponent.vue";
 import VariationComponent from "../components/VariationComponent.vue";
 import appService from "../../../services/appService";
 import alertService from "../../../services/alertService";
+import { refusalText } from "../../../services/posStockRule";
 
 export default {
     name: "BarcodeProductComponent",
@@ -116,6 +117,7 @@ export default {
                             productId: res.data.data.id,
                             sku: res.data.data.sku,
                             stock: res.data.data.stock,
+                            stockLimited: Boolean(res.data.data.stock_limited),
                             taxes: res.data.data.taxes,
                             quantity: 1,
                             discount: 0,
@@ -132,6 +134,7 @@ export default {
                                 this.temp.variationId = variationRes.data.data.id;
                                 this.temp.sku = variationRes.data.data.sku;
                                 this.temp.stock = variationRes.data.data.stock;
+                                this.temp.stockLimited = Boolean(variationRes.data.data.stock_limited);
                                 this.temp.quantity = 1;
                                 this.temp.discount = 0;
                                 this.temp.price = variationRes.data.data.price;
@@ -168,6 +171,7 @@ export default {
                 variation_id: this.temp.variationId,
                 sku: this.temp.sku,
                 stock: this.temp.stock,
+                stock_limited: this.temp.stockLimited,
                 taxes: this.temp.taxes,
                 quantity: this.temp.quantity,
                 discount: this.temp.discount,
@@ -194,7 +198,8 @@ export default {
                         this.temp.oldPrice = this.initProduct.oldPrice;
                         this.temp.totalPrice = this.initProduct.price;
                     }).catch((err) => {
-                        alertService.error(this.$t('message.maximum_quantity'));
+                        alertService.error(err && err.message === 'stockOut'
+                            ? refusalText((key, values) => this.$t(key, values), err) : this.$t('message.maximum_quantity'));
                         this.barcode = null;
                         this.variationComponent = true;
                         this.selectedVariation = null;
@@ -219,7 +224,8 @@ export default {
                     this.temp.oldPrice = this.initProduct.oldPrice;
                     this.temp.totalPrice = this.initProduct.price;
                 }).catch((err) => {
-                    alertService.error(this.$t('message.maximum_quantity'));
+                    alertService.error(err && err.message === 'stockOut'
+                            ? refusalText((key, values) => this.$t(key, values), err) : this.$t('message.maximum_quantity'));
                     this.barcode = null;
                     this.selectedVariation = null;
                     this.temp.stock = this.initProduct.stock;

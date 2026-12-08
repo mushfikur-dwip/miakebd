@@ -8,7 +8,9 @@ use App\Http\Controllers\Controller;
 use App\Services\ProductReviewService;
 use App\Http\Requests\ChangeImageRequest;
 use App\Http\Requests\ProductReviewRequest;
+use App\Http\Resources\PendingReviewResource;
 use App\Http\Resources\ProductReviewResource;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class ProductReviewController extends Controller
 {
@@ -26,6 +28,13 @@ class ProductReviewController extends Controller
         } catch (Exception $exception) {
             return response(['status' => false, 'message' => $exception->getMessage()], 422);
         }
+    }
+
+    // Products from this customer's delivered orders still waiting on a
+    // review - what a "rate what you bought" list offers.
+    public function pending(): AnonymousResourceCollection
+    {
+        return PendingReviewResource::collection($this->productReviewService->pending((int) auth()->id()));
     }
 
     // Route model binding resolves any review by id. Without this, one
@@ -50,6 +59,8 @@ class ProductReviewController extends Controller
 
     public function show(ProductReview $productReview): \Illuminate\Foundation\Application|\Illuminate\Http\Response|ProductReviewResource|\Illuminate\Contracts\Foundation\Application|\Illuminate\Contracts\Routing\ResponseFactory
     {
+        $this->assertOwned($productReview);
+
         try {
             return new ProductReviewResource($this->productReviewService->show($productReview));
         } catch (Exception $exception) {

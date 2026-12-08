@@ -67,7 +67,7 @@
                     <span class="co-radio" aria-hidden="true"></span>
                     <span class="co-opt-text">
                         <b>{{ address.full_name }}</b>
-                        <span v-if="address.phone" dir="ltr">{{ address.country_code ?? "" }} {{ address.phone }}</span>
+                        <span v-if="address.phone" dir="ltr">{{ phoneText(address.phone, address.country_code) }}</span>
                         <span v-if="address.address">{{ address.address }}</span>
                         <span v-if="address.state" class="addr-district">{{ address.state }}</span>
                     </span>
@@ -81,6 +81,7 @@
 import alertService from "../../../../services/alertService";
 import deliveryFormService from "../../../../services/deliveryFormService";
 import DeliveryAddressFields from "./DeliveryAddressFields.vue";
+import phoneService from "../../../../services/phoneService";
 
 export default {
     name: "AddressComponent",
@@ -117,6 +118,9 @@ export default {
         },
     },
     methods: {
+        phoneText: function (phone, countryCode) {
+            return phoneService.display(phone, countryCode);
+        },
         startAdd: function () {
             this.editingId = null;
             this.form = deliveryFormService.empty(this.$store.getters.authInfo);
@@ -214,7 +218,7 @@ export default {
 
 .addr-district {
     font-weight: 600;
-    color: #1f1f39 !important;
+    color: rgb(var(--heading)) !important;
 }
 
 .addr-buttons {
@@ -256,8 +260,8 @@ export default {
 }
 
 .addr-cancel {
-    color: #1f1f39;
-    background: #f7f7fc;
+    color: rgb(var(--heading));
+    background: rgb(var(--cream));
 }
 
 .addr-cancel:hover {
@@ -289,7 +293,7 @@ export default {
     display: block;
     height: 86px;
     border-radius: 10px;
-    background: linear-gradient(90deg, #f3f4f7 0%, #fafafc 50%, #f3f4f7 100%);
+    background: linear-gradient(90deg, rgb(var(--cream-deep)) 0%, rgb(var(--cream)) 50%, rgb(var(--cream-deep)) 100%);
     background-size: 200% 100%;
     animation: addr-shimmer 1.2s ease-in-out infinite;
 }

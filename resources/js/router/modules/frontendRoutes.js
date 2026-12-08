@@ -1,4 +1,5 @@
 import  HomeComponent from "../../components/frontend/home/HomeComponent";
+import ProductBrandComponent from "../../components/frontend/home/ProductBrandComponent";
 const  WishlistComponent = () => import("../../components/frontend/wishlist/WishlistComponent");
 const  OrderHistoryComponent = () => import("../../components/frontend/account/orderHistory/OrderHistoryComponent");
 const  ReturnOrdersComponent = () => import("../../components/frontend/account/returnOrders/ReturnOrdersComponent");
@@ -27,10 +28,12 @@ const  CheckoutPaymentComponent = () => import("../../components/frontend/checko
 const  PaymentHeaderComponent = () => import("../../components/frontend/checkout/payment/HeaderComponent");
 const  ProductReviewComponent = () => import("../../components/frontend/account/review/ProductReviewComponent");
 const  MostPopularProductComponent = () => import("../../components/frontend/product/MostPopularProductComponent.vue");
+const  StoresComponent = () => import("../../components/frontend/stores/StoresComponent");
 const  BlogComponent = () => import("../../components/frontend/blog/BlogComponent");
 const  BlogDetailsComponent = () => import("../../components/frontend/blog/BlogDetailsComponent");
 const  BlogCategoryComponent = () => import("../../components/frontend/blog/BlogCategoryComponent");
 const  BlogTagPageComponent = () => import("../../components/frontend/blog/BlogTagPageComponent");
+const RateOrderComponent = () => import("../../components/frontend/rate/RateOrderComponent");
 
 export default [
     {
@@ -87,6 +90,16 @@ export default [
         },
     },
     {
+        path: "/brands",
+        component: ProductBrandComponent,
+        name: "frontend.brands",
+        props: { showAll: true },
+        meta: {
+            isFrontend: true,
+            auth: false,
+        },
+    },
+    {
         // A brand's own page, served with its own title and structured data
         // by RootController::brand(). The param is `brandSlug`, not `slug`:
         // ProductComponent reads route.params.slug as a category.
@@ -96,6 +109,53 @@ export default [
         meta: {
             isFrontend: true,
             auth: false,
+        },
+    },
+    {
+        // A product type's own page ("serum price in bangladesh"), served
+        // with its own title and structured data by RootController. The
+        // listing filters on the type the server derived from each name.
+        path: "/product-type/:typeSlug",
+        component: ProductComponent,
+        name: "frontend.productType",
+        meta: {
+            isFrontend: true,
+            auth: false,
+        },
+    },
+    {
+        // A skin or hair concern's own page ("acne products bangladesh").
+        path: "/concern/:concernSlug",
+        component: ProductComponent,
+        name: "frontend.concern",
+        meta: {
+            isFrontend: true,
+            auth: false,
+        },
+    },
+    {
+        // Origin landing pages ("korean skincare price in bangladesh", "korean
+        // cosmetics rangpur"): the listing filters on the country seo:generate
+        // derived from each product's name or brand; the server renders the
+        // page's own title, questions and structured data. The slugs are the
+        // ones App\Support\BrandOrigins publishes.
+        path: "/korean-skincare",
+        component: ProductComponent,
+        name: "frontend.origin.korean-skincare",
+        meta: {
+            isFrontend: true,
+            auth: false,
+            originSlug: "korean-skincare",
+        },
+    },
+    {
+        path: "/japanese-skincare",
+        component: ProductComponent,
+        name: "frontend.origin.japanese-skincare",
+        meta: {
+            isFrontend: true,
+            auth: false,
+            originSlug: "japanese-skincare",
         },
     },
     {
@@ -193,6 +253,18 @@ export default [
             auth: false,
         },
     },
+    {
+        // The Rangpur store page ("cosmetics shop in Rangpur"): both outlets,
+        // map links and the Korean brands in stock. The server renders the
+        // same page for crawlers (RootController::stores).
+        path: "/stores",
+        component: StoresComponent,
+        name: "frontend.stores",
+        meta: {
+            isFrontend: true,
+            auth: false,
+        },
+    },
 
     {
         path: "/flash-sale",
@@ -216,6 +288,21 @@ export default [
         path: "/page/:slug",
         component: PageComponent,
         name: "frontend.page",
+        meta: {
+            isFrontend: true,
+            auth: false,
+        },
+    },
+    {
+        // The public review-reminder link: no login, since a guest-checkout
+        // customer cannot sign in at all - the signed token in the URL is
+        // the only authority. Declared as its own top-level route, right
+        // before /account, so the StorefrontNotFoundTest path parser (which
+        // treats a relative child path as belonging to the previous absolute
+        // path) does not mistake /account's children for /rate's.
+        path: "/rate/:order/:token",
+        component: RateOrderComponent,
+        name: "frontend.rate",
         meta: {
             isFrontend: true,
             auth: false,

@@ -105,6 +105,23 @@ function newEventId() {
     return "e" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
 }
 
+/**
+ * The id the server reported the landing product's ViewContent under
+ * (window.__LANDING_EVENTS__, App\Support\LandingEvents) - once, and only for
+ * that product. Every later product view is the browser's own event.
+ */
+function landingViewContentId(product) {
+    const planned = typeof window !== "undefined" ? window.__LANDING_EVENTS__?.view_content : null;
+
+    if (!planned || planned.used || !planned.id || String(planned.product_id) !== String(product?.id)) {
+        return null;
+    }
+
+    planned.used = true;
+
+    return String(planned.id);
+}
+
 function money(value) {
     const amount = Number(value);
     return Number.isFinite(amount) ? Number(amount.toFixed(2)) : 0;
@@ -188,7 +205,11 @@ export default {
             return;
         }
 
-        const eventId = newEventId();
+        // The page this visit landed on was reported by the server when it was
+        // rendered; this copy takes that id so Meta and TikTok keep one, and
+        // is not mirrored again.
+        const landingId = landingViewContentId(product);
+        const eventId = landingId || newEventId();
 
         this.track("ViewContent", {
             content_ids: [id],
@@ -197,7 +218,9 @@ export default {
             currency: currency(),
         }, eventId);
 
-        mirrorToServer("ViewContent", eventId, { product_id: product.id });
+        if (!landingId) {
+            mirrorToServer("ViewContent", eventId, { product_id: product.id });
+        }
     },
 
     addToCart(product, quantity = 1) {

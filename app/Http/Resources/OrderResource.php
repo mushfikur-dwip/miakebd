@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 
+use App\Enums\Status;
 use App\Libraries\AppLibrary;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -32,6 +33,11 @@ class OrderResource extends JsonResource
             'order_items'          => optional($this->orderProducts)->count(),
             'order_datetime'       => AppLibrary::datetime($this->order_datetime),
             'user'                 => new UserResource($this->user),
+            // Sold beyond stock: units this order sold past recorded stock, for
+            // the admin's red badge. Customers' own order lists never get it.
+            // Only active lines: a cancelled or reversed sale handed its units
+            // back (its lines went inactive), so it no longer counts.
+            'beyond_stock' => $this->when($request->is('api/admin/*'), fn() => (int) $this->orderProducts->where('status', Status::ACTIVE)->sum('beyond_stock')),
         ];
     }
 }

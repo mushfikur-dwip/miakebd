@@ -7,6 +7,7 @@ use Carbon\Carbon;
 use App\Enums\Activity;
 use App\Libraries\AppLibrary;
 use Illuminate\Http\Resources\Json\JsonResource;
+use App\Support\StorefrontStock;
 
 class ProductAllVariationResource extends JsonResource
 {
@@ -31,7 +32,8 @@ class ProductAllVariationResource extends JsonResource
             'discount'                      => AppLibrary::isBetweenDate($this->product?->offer_start_date, $this->product?->offer_end_date) ? AppLibrary::convertAmountFormat(($this->price / 100) * $this->product->discount) : 0,
             'discount_percentage'           => AppLibrary::convertAmountFormat($this->product?->discount),
             'sku'                           => $this->sku,
-            'stock'                         => $this->product?->show_stock_out == Activity::DISABLE ? ($this->product?->can_purchasable == Ask::NO ? (int)env('NON_PURCHASE_QUANTITY') : (int)$this->stock_items_sum_quantity) : 0,
+            'stock'                         => StorefrontStock::reported((int) $this->stock_items_sum_quantity, (int) $this->product?->can_purchasable,
+                (int) $this->product?->show_stock_out, $request->is('api/admin/*')),
             'children'                      => ProductAllVariationResource::collection($this->children),
         ];
     }

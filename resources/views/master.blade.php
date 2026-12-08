@@ -1,5 +1,8 @@
 <!DOCTYPE html>
-<html dir="ltr" lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+{{-- admin-theme: the admin panel keeps its own colours (app.css); the shop
+     uses the palette taken from the Suglow logo. DefaultComponent keeps the
+     class in step when the app moves between the two. --}}
+<html dir="ltr" lang="{{ str_replace('_', '-', app()->getLocale()) }}"@if (request()->is('admin', 'admin/*')) class="admin-theme"@endif>
 
 <head>
     <!-- REQUIRED META TAGS -->
@@ -110,19 +113,23 @@
             $seoKeywords    = null;
         } elseif ($isHomepage) {
             // ---- HOMEPAGE ----
-            $seoTitle       = 'Suglow — Buy Authentic Cosmetics & Skincare Online in Bangladesh';
+            // "Korean" and "Rangpur" in the title and description: the two
+            // words the questions people ask an assistant are built from
+            // ("best Korean cosmetics in Rangpur"). The shop is still
+            // nationwide (geo.region below stays BD).
+            $seoTitle       = 'Suglow — Authentic Korean & Imported Cosmetics in Bangladesh';
             $seoSocialTitle = $seoTitle;
-            $seoDescription = "Bangladesh's largest authentic cosmetics store. Imported from Malaysia, Thailand & Indonesia. Cash on delivery nationwide. Call {$suglowPhoneText}. Open 24/7.";
+            $seoDescription = "Authentic Korean & Japanese cosmetics in Bangladesh, two outlets in Rangpur. Imported from South Korea, Japan, Malaysia, Thailand & Indonesia. Cash on delivery.";
             $seoImage       = $brandImage;
             $seoType        = 'website';
             $seoRobots      = 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
             $seoCanonical   = $currentUrl;
-            $seoKeywords    = 'cosmetics bangladesh, skincare bangladesh, buy cosmetics online bd, authentic cosmetics bangladesh, imported cosmetics bd, online cosmetics shop bangladesh, cosmetics home delivery bangladesh, cosmetics dhaka, cosmetics rangpur, original cosmetics bd, malaysia cosmetics bangladesh, thailand cosmetics bd, korean skincare bangladesh, suglow, skin care product bd, cash on delivery cosmetics';
+            $seoKeywords    = 'cosmetics bangladesh, skincare bangladesh, korean cosmetics bangladesh, korean skincare bangladesh, k-beauty bangladesh, korean beauty products bangladesh, korean makeup bangladesh, authentic korean cosmetics bangladesh, best korean skincare shop in bangladesh, best korean cosmetics shop in bangladesh, korean skincare online bangladesh, japanese cosmetics bangladesh, japanese skincare bangladesh, j-beauty bangladesh, korean cosmetics rangpur, korean skincare rangpur, best korean cosmetics shop in rangpur, cosmetics shop rangpur, best cosmetics shop in rangpur, authentic cosmetics rangpur, buy cosmetics online bd, authentic cosmetics bangladesh, imported cosmetics bd, online cosmetics shop bangladesh, cosmetics home delivery bangladesh, cosmetics dhaka, cosmetics rangpur, original cosmetics bd, malaysia cosmetics bangladesh, thailand cosmetics bd, suglow, skin care product bd, cash on delivery cosmetics';
         } else {
             // ---- EVERY OTHER PAGE ----
             $seoTitle       = $companyName . ' — Authentic Cosmetics & Skincare in Bangladesh';
             $seoSocialTitle = $seoTitle;
-            $seoDescription = "Shop authentic cosmetics & skincare at Suglow. Imported from Malaysia, Thailand & Indonesia. Cash on delivery across Bangladesh. Call {$suglowPhoneText}.";
+            $seoDescription = "Shop authentic cosmetics & skincare at Suglow. Imported from South Korea, Japan, Malaysia, Thailand & Indonesia. Cash on delivery across Bangladesh. Call {$suglowPhoneText}.";
             $seoImage       = $brandImage;
             $seoType        = 'website';
             $seoRobots      = 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
@@ -168,6 +175,19 @@
     <meta name="author" content="Suglow">
     @if ($seoCanonical)
         <link rel="canonical" href="{{ $seoCanonical }}">
+
+        {{-- The same page in the shop's other languages. The storefront serves
+             one URL per page and switches language client-side (the
+             x-localization header), so every alternate is this same address -
+             which is exactly what Google asks for in that case, and it stops
+             the en/bn/ar variants being read as competing duplicates.
+             x-default names the version shown to a visitor whose language we
+             do not serve. Only on pages with a canonical: a noindex screen
+             must not advertise alternates. --}}
+        <link rel="alternate" hreflang="en" href="{{ $seoCanonical }}">
+        <link rel="alternate" hreflang="bn" href="{{ $seoCanonical }}">
+        <link rel="alternate" hreflang="bn-BD" href="{{ $seoCanonical }}">
+        <link rel="alternate" hreflang="x-default" href="{{ $seoCanonical }}">
     @endif
 
     {{-- geo.region is BD (whole country), NOT BD-55 (Rangpur division).
@@ -282,6 +302,20 @@
         <link rel="preload" as="image" href="{{ $bootSetting['theme_logo'] }}" fetchpriority="high">
     @endif
 
+    {{-- The page's largest picture - the first hero slide, a product's first
+         photo. The app asks for it only after the bundle has run and its own
+         API request has answered (~3s in on a 4G phone); named here, it
+         downloads alongside the bundle instead. Same URLs the app renders, so
+         nothing is fetched twice. See RootController.
+
+         Default priority on purpose: measured on a throttled 4G phone,
+         fetchpriority="high" made the 60 KB product photo compete with the
+         bundle and delayed the first paint by 0.5s; at the default the
+         largest paint still came ~1s (product) to ~1.8s (home) sooner. --}}
+    @foreach ($preloadImages ?? [] as $preload)
+        <link rel="preload" as="image" href="{{ $preload['href'] }}"@if (!blank($preload['media'] ?? null)) media="{{ $preload['media'] }}"@endif>
+    @endforeach
+
     {{-- The shop's settings, handed to the SPA in the page itself. Without this
          the app boots, then waits for GET /api/frontend/setting before it can
          draw the header, logo, currency or menus - an extra round trip on the
@@ -289,6 +323,16 @@
          the endpoint if this is missing or empty. HEX flags for the same reason
          the structured data above uses them: this sits inside a <script>. --}}
     <script>window.__BOOT_SETTING__ = {!! json_encode($bootSetting ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!};</script>
+
+    {{-- API answers the page's first screen needs (the hero slides on the home
+         page, the product on a product page), keyed by the URL the app
+         requests them under, so the app draws them without another round
+         trip. Used once, by a guest in English only - see
+         resources/js/services/bootApi.js and RootController::bootAnswer().
+         Same HEX flags as above. --}}
+    @if (!empty($bootApi))
+        <script>window.__BOOT_API__ = {!! json_encode(['locale' => 'en', 'responses' => $bootApi], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!};</script>
+    @endif
 
     {{-- ==================== META PIXEL ====================
          Meta's base code, with one change: fbevents.js is fetched once the
@@ -312,8 +356,15 @@
          resources/js/services/pixelService.js. Nothing is printed when the id
          is unknown, and `render_base` is false when the snippet is already
          pasted in Admin -> Analytics, so the pixel is never initialised twice
-         (which would double every number). --}}
-    @if (!blank($metaPixel['id'] ?? null))
+         (which would double every number).
+
+         Nothing is printed on /rate/{order}/{token} either, and neither is the
+         TikTok pixel, __LANDING_EVENTS__ or anything pasted in
+         Admin -> Analytics (head, body and footer below): the token in that
+         URL lets anyone holding it rate the order, and a tracker sends the
+         page's URL to its platform. App\Support\LandingEvents reports nothing
+         there. --}}
+    @if (!blank($metaPixel['id'] ?? null) && !request()->is('rate/*'))
         <script>window.__BOOT_PIXEL__ = {!! json_encode([
             'id'         => $metaPixel['id'],
             'currency'   => $metaPixel['currency'] ?? 'BDT',
@@ -334,11 +385,24 @@
                 }(window, document,'script',
                 'https://connect.facebook.net/en_US/fbevents.js');
                 fbq('init', "{{ $metaPixel['id'] }}");
+                @if (!blank($landingEvents['page_view'] ?? null))
+                {{-- The server reports this PageView too, for visitors who leave
+                     before the script arrives; one id, so Meta keeps one. --}}
+                fbq('track', 'PageView', {}, {eventID: "{{ $landingEvents['page_view'] }}"});
+                @else
                 fbq('track', 'PageView');
+                @endif
             </script>
         @endif
     @endif
     {{-- ==================== END META PIXEL ==================== --}}
+
+    {{-- The landing product's ViewContent id: the server reports it for this
+         visit (App\Support\LandingEvents), and pixelService sends the
+         browser's copy under the same id instead of mirroring it again. --}}
+    @if (!empty($landingEvents['view_content']) && !request()->is('rate/*'))
+        <script>window.__LANDING_EVENTS__ = {!! json_encode(['view_content' => $landingEvents['view_content']], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!};</script>
+    @endif
 
     {{-- ==================== TIKTOK PIXEL ====================
          TikTok's base code with the same one change as Meta's above: events.js
@@ -350,9 +414,9 @@
          pixelService never sends it a page view - that would count every
          screen twice. The rest of the funnel is sent from pixelService,
          beside Meta's. Nothing is printed when no id is set (TIKTOK_PIXEL_ID),
-         or when the snippet is already pasted in Admin -> Analytics. See
-         App\Support\TikTokPixel. --}}
-    @if ($tiktokPixel['render_base'] ?? false)
+         or when the snippet is already pasted in Admin -> Analytics, or on
+         /rate/* (see the Meta pixel above). See App\Support\TikTokPixel. --}}
+    @if (($tiktokPixel['render_base'] ?? false) && !request()->is('rate/*'))
         <script>
             !function (w, d, t) {
               w.TiktokAnalyticsObject=t;var ttq=w[t]=w[t]||[];ttq.methods=["page","track","identify","instances","debug","on","off","once","ready","alias","group","enableCookie","disableCookie","holdConsent","revokeConsent","grantConsent"],ttq.setAndDefer=function(t,e){t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}};for(var i=0;i<ttq.methods.length;i++)ttq.setAndDefer(ttq,ttq.methods[i]);ttq.instance=function(t){for(
@@ -368,7 +432,14 @@
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 
-    @if (!blank($analytics))
+    {{-- The page's own chunk (the product page's), fetched with the bundle
+         rather than after it has run. After @vite so the bundle keeps its
+         place in the queue. See App\Support\ViteAssets::chunkPreloads(). --}}
+    @foreach ($modulePreloads ?? [] as $href)
+        <link rel="modulepreload" href="{{ $href }}">
+    @endforeach
+
+    @if (!blank($analytics) && !request()->is('rate/*'))
         @foreach ($analytics as $analytic)
             @if (!blank($analytic->analyticSections))
                 @foreach ($analytic->analyticSections as $section)
@@ -382,7 +453,58 @@
 </head>
 
 <body>
-    @if (!blank($analytics))
+    {{-- "Confirming your order..." - the second half of the screen the
+         payment step raises when Confirm Order is pressed (OrderPlacingComponent,
+         and the .ob styles in app.css; keep the three in step). Paying is a
+         server redirect, so the customer lands back on the order page with a
+         full page load; painting this before the app has loaded means they
+         never see a blank page between the tap and "Order placed!".
+
+         Built by script, and only on that landing: decided in the browser so a
+         cached copy of this page can never show it to anyone else, and kept
+         out of the markup so crawlers reading the raw HTML of every page do
+         not find the words in it. The app takes it down
+         (resources/js/services/orderBridge.js); the timer is the backstop for
+         when the app never gets that far. --}}
+    <script>
+        (function () {
+            if (!/^\/account\/order-details\/\d+\/?$/.test(location.pathname)
+                || !/[?&]status=success(&|$)/.test(location.search)) {
+                return;
+            }
+
+            var bn = false;
+            try {
+                var state = JSON.parse(localStorage.getItem('vuex') || '{}').globalState;
+                bn = !!(state && state.lists && state.lists.language_code === 'bn');
+            } catch (e) {}
+
+            var bridge = document.createElement('div');
+            bridge.id = 'order-bridge';
+            bridge.className = 'ob ob--static';
+            bridge.setAttribute('role', 'status');
+            bridge.setAttribute('aria-live', 'polite');
+            bridge.innerHTML = '<div class="ob-card">'
+                + '<span class="ob-badge" aria-hidden="true"><span class="ob-pulse"></span>'
+                + '<svg class="ob-spin" viewBox="0 0 76 76"><circle cx="38" cy="38" r="36"/></svg>'
+                + '<span class="ob-core"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'
+                + '<path d="M5.5 8h13l-1.1 12H6.6L5.5 8Z"/><path d="M9 8V7a3 3 0 0 1 6 0v1"/></svg></span></span>'
+                + '<b class="ob-title"></b><span class="ob-text"></span></div>';
+            bridge.querySelector('.ob-title').textContent = bn ? 'আপনার অর্ডার নিশ্চিত করা হচ্ছে…' : 'Confirming your order…';
+            bridge.querySelector('.ob-text').textContent = bn ? 'অনুগ্রহ করে পেজটি বন্ধ করবেন না' : "Please don't close this page";
+            document.body.appendChild(bridge);
+
+            setTimeout(function () {
+                if (bridge.parentNode && !bridge.dataset.leaving) {
+                    bridge.dataset.leaving = '1';
+                    bridge.classList.add('ob-leaving');
+                    setTimeout(function () { bridge.remove(); }, 260);
+                }
+            }, 10000);
+        })();
+    </script>
+
+    @if (!blank($analytics) && !request()->is('rate/*'))
         @foreach ($analytics as $analytic)
             @if (!blank($analytic->analyticSections))
                 @foreach ($analytic->analyticSections as $section)
@@ -394,13 +516,25 @@
         @endforeach
     @endif
 
-    {{-- Crawler-visible fallback content.
-         Shown only to visitors with JavaScript disabled — and to every AI
-         crawler that does not execute JS. Vue replaces #app the instant it
-         mounts, so real users never see this. This is legitimate <noscript>
-         content describing the actual business, not hidden keyword text. --}}
-    <noscript>
-        <div style="max-width:760px;margin:0 auto;padding:24px;font-family:system-ui,sans-serif;line-height:1.6">
+    {{-- Crawler-visible content, as real HTML inside the app container.
+         It used to sit in <noscript>, which Readability-style extractors (and
+         the answer engines built on them) drop, so a product page read by an
+         AI agent was a name and a price. Now every crawler reads it, and a
+         visitor sees the page's own text for the moment before the bundle
+         runs: Vue 3's mount() empties #app before it renders, so nothing
+         shows twice. The #app-end marker lets tests cut the block out. --}}
+    <style>
+        #prerender { max-width: 760px; margin: 0 auto; padding: 24px; line-height: 1.6; color: #2b2b2b; }
+        #prerender h1 { font-size: 1.5rem; font-weight: 700; margin: 1.25rem 0 .75rem; }
+        #prerender h2 { font-size: 1.2rem; font-weight: 700; margin: 1.5rem 0 .5rem; }
+        #prerender h3 { font-size: 1rem; font-weight: 600; margin: 1rem 0 .25rem; }
+        #prerender p { margin: 0 0 .75rem; }
+        #prerender ul { list-style: disc; padding-left: 1.5rem; margin: 0 0 .75rem; }
+        #prerender a { text-decoration: underline; }
+        #prerender img { max-width: 100%; height: auto; }
+    </style>
+    <div id="app">
+        <div id="prerender">
             @if ($product)
                 <h1>{{ $product['name'] }}</h1>
                 @if ($product['image'])
@@ -431,23 +565,30 @@
                         <del>৳{{ number_format($productPage['regular_price'], 0) }}</del>
                     @endif
                     — {{ $productPage['in_stock'] ? 'In stock' : 'Out of stock' }}</p>
+                {{-- The fact table, the about block and the questions: the same
+                     ProductSeoContent array the app renders and the markup states. --}}
                 <ul>
-                    @if ($productPage['brand'])
-                        <li>Brand: <a href="{{ $productPage['brand_url'] }}">{{ $productPage['brand'] }}</a></li>
-                    @endif
-                    @if ($productPage['category'])
-                        <li>Category: <a href="{{ $productPage['category_url'] }}">{{ $productPage['category'] }}</a></li>
-                    @endif
-                    @if ($productPage['gtin'])
-                        <li>Barcode (GTIN): {{ $productPage['gtin'] }}</li>
-                    @endif
-                    <li>100% authentic, sold by Suglow</li>
-                    <li>Cash on delivery across Bangladesh, delivered in 1-3 days</li>
+                    @foreach ($productPage['facts'] ?? [] as $fact)
+                        <li>{{ $fact['key'] }}:
+                            @if (!empty($fact['url']))
+                                <a href="{{ $fact['url'] }}">{{ $fact['value'] }}</a>
+                            @else
+                                {{ $fact['value'] }}
+                            @endif
+                        </li>
+                    @endforeach
                 </ul>
                 <h2>About {{ $productPage['name'] }}</h2>
                 @foreach ($productPage['paragraphs'] as $paragraph)
                     <p>{{ $paragraph }}</p>
                 @endforeach
+                @if (!empty($productPage['faqs']))
+                    <h2>Frequently asked questions</h2>
+                    @foreach ($productPage['faqs'] as $faq)
+                        <h3>{{ $faq['question'] }}</h3>
+                        <p>{{ $faq['answer'] }}</p>
+                    @endforeach
+                @endif
                 @if (!empty($productPage['related']))
                     <h2>More {{ $productPage['category'] ?: 'products' }} at Suglow</h2>
                     <ul>
@@ -475,6 +616,7 @@
                 @if (!empty($blogPost['image']))
                     <img src="{{ $blogPost['image'] }}" alt="{{ $blogPost['name'] }}" width="1200" height="630" style="max-width:100%;height:auto">
                 @endif
+                @include('partials.blog-videos', ['videos' => $blogPost['videos'] ?? []])
                 {!! $blogPost['body'] !!}
                 <p><a href="{{ $siteUrl }}/blog">More articles on the Suglow blog</a> ·
                    <a href="{{ $siteUrl }}/product">Shop authentic cosmetics</a></p>
@@ -504,23 +646,14 @@
                         @endforeach
                     </ul>
                 @endif
+                @include('partials.collection-seo', ['content' => $brandPage['content'] ?? null])
                 <p>100% authentic {{ $brandPage['name'] }}, sold by Suglow. Cash on delivery across Bangladesh.
                    Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
             @elseif (!empty($listingPage))
                 <h1>All Products — Authentic Cosmetics &amp; Skincare in Bangladesh</h1>
                 <p>{{ $controllerSeo['description'] ?? '' }}</p>
                 <h2>Shop by category</h2>
-                <ul>
-                    <li><a href="{{ $siteUrl }}/product-category/skin-care6">Skin Care</a></li>
-                    <li><a href="{{ $siteUrl }}/product-category/personal-care">Personal Care</a></li>
-                    <li><a href="{{ $siteUrl }}/product-category/fragrance">Fragrance</a></li>
-                    <li><a href="{{ $siteUrl }}/product-category/hair-care">Hair Care</a></li>
-                    <li><a href="{{ $siteUrl }}/product-category/sunscreen">Sunscreen</a></li>
-                    <li><a href="{{ $siteUrl }}/product-category/baby-care">Baby Care</a></li>
-                    <li><a href="{{ $siteUrl }}/product-category/moisturizer">Moisturizer</a></li>
-                    <li><a href="{{ $siteUrl }}/product-category/men-skin-care">Men's Skin Care</a></li>
-                    <li><a href="{{ $siteUrl }}/product-category/accessories">Accessories</a></li>
-                </ul>
+                @include('partials.category-links')
                 @if (!empty($listingPage['brands']))
                     <h2>Shop by brand</h2>
                     <ul>
@@ -530,10 +663,38 @@
                     </ul>
                 @endif
                 <p>Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
+            @elseif (!empty($collection['name']))
+                {{-- A product-type or concern page (CollectionMetaResolver):
+                     its products as plain links, then the same intro, brand
+                     links and questions the shop page shows. --}}
+                <p><a href="{{ $siteUrl }}/">Home</a> › <a href="{{ $siteUrl }}/product">All products</a>
+                    @foreach ($collection['parents'] ?? [] as $parentCategory)
+                        › <a href="{{ $parentCategory['url'] }}">{{ $parentCategory['name'] }}</a>
+                    @endforeach
+                    › {{ $collection['name'] }}</p>
+                <h1>{{ $collection['heading'] }}</h1>
+                <p>{{ $collection['description'] }}</p>
+                @if (!empty($collection['products']))
+                    <h2>{{ $collection['name'] }} products at Suglow</h2>
+                    <ul>
+                        @foreach ($collection['products'] as $collectionProduct)
+                            <li><a href="{{ $collectionProduct['url'] }}">{{ $collectionProduct['name'] }}</a>
+                                @if ($collectionProduct['price'] > 0) — ৳{{ number_format($collectionProduct['price'], 0) }} @endif</li>
+                        @endforeach
+                    </ul>
+                @endif
+                @include('partials.collection-seo', ['content' => $collection['content'] ?? null])
+                <p><a href="{{ $siteUrl }}/product">All products</a> ·
+                   Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
             @elseif (!empty($category['name']))
                 {{-- A category's products as plain links: the SPA draws its
                      listing with JavaScript, so without these a crawler that
                      does not run it could not reach the products at all. --}}
+                <p><a href="{{ $siteUrl }}/">Home</a>
+                    @foreach ($category['parents'] ?? [] as $parentCategory)
+                        › <a href="{{ $parentCategory['url'] }}">{{ $parentCategory['name'] }}</a>
+                    @endforeach
+                    › {{ $category['name'] }}</p>
                 <h1>{{ $category['name'] }} Price in Bangladesh</h1>
                 <p>{{ $category['description'] }}</p>
                 @if (!empty($category['products']))
@@ -544,7 +705,61 @@
                         @endforeach
                     </ul>
                 @endif
+                @include('partials.collection-seo', ['content' => $category['content'] ?? null])
                 <p><a href="{{ $siteUrl }}/product">All products</a> ·
+                   Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
+            @elseif (!empty($storesPage))
+                {{-- The Rangpur store page (App\Support\StoresPage): both
+                     outlets, the Korean brands in stock and the questions, as
+                     real HTML for crawlers and assistants. --}}
+                <p><a href="{{ $siteUrl }}/">Home</a> › Stores in Rangpur</p>
+                <h1>{{ $storesPage['heading'] }}</h1>
+                @foreach ($storesPage['intro'] as $storesParagraph)
+                    <p>{{ $storesParagraph }}</p>
+                @endforeach
+                @foreach ($storesPage['stores'] as $storeItem)
+                    <h2 id="{{ $storeItem['id'] }}">{{ $storeItem['name'] }}</h2>
+                    <p>{{ $storeItem['street'] }}, {{ $storeItem['locality'] }} {{ $storeItem['postal_code'] }}, Bangladesh<br>
+                       {{ $storeItem['landmark'] }}<br>
+                       Phone: <a href="tel:{{ $storeItem['phone'] }}">{{ $storeItem['phone_text'] }}</a> ·
+                       <a href="{{ $storeItem['maps_url'] }}">Open in Google Maps</a></p>
+                @endforeach
+                @if (!empty($storesPage['brands']))
+                    <h2>{{ $storesPage['brands_heading'] }}</h2>
+                    <ul>
+                        @foreach ($storesPage['brands'] as $storeBrand)
+                            <li><a href="{{ $storeBrand['url'] }}">{{ $storeBrand['name'] }}</a> ({{ $storeBrand['count'] }})</li>
+                        @endforeach
+                    </ul>
+                @endif
+                @if (!empty($storesPage['korean_url']))
+                    <p><a href="{{ $storesPage['korean_url'] }}">Every Korean skincare and cosmetics product at Suglow, with current prices</a></p>
+                @endif
+                @if (!empty($storesPage['japanese_brands']))
+                    <h2>{{ $storesPage['japanese_heading'] }}</h2>
+                    <ul>
+                        @foreach ($storesPage['japanese_brands'] as $storeJapaneseBrand)
+                            <li><a href="{{ $storeJapaneseBrand['url'] }}">{{ $storeJapaneseBrand['name'] }}</a> ({{ $storeJapaneseBrand['count'] }})</li>
+                        @endforeach
+                    </ul>
+                @endif
+                @if (!empty($storesPage['japanese_url']))
+                    <p><a href="{{ $storesPage['japanese_url'] }}">Every Japanese skincare and cosmetics product at Suglow, with current prices</a></p>
+                @endif
+                @if (!empty($storesPage['categories']))
+                    <h2>What you will find in store</h2>
+                    <ul>
+                        @foreach ($storesPage['categories'] as $storeCategory)
+                            <li><a href="{{ $storeCategory['url'] }}">{{ $storeCategory['name'] }}</a></li>
+                        @endforeach
+                    </ul>
+                @endif
+                <h2>Frequently asked questions</h2>
+                @foreach ($storesPage['faqs'] as $storeFaq)
+                    <h3>{{ $storeFaq['question'] }}</h3>
+                    <p>{{ $storeFaq['answer'] }}</p>
+                @endforeach
+                <p><a href="{{ $siteUrl }}/product">Shop online</a> ·
                    Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
             @elseif (!empty($cmsPage))
                 {{-- About / Support / Legal as written in the page editor. Raw
@@ -573,60 +788,74 @@
                 <p>Available at Suglow with cash on delivery across Bangladesh.
                    Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
             @else
-                <h1>Suglow — Authentic Cosmetics &amp; Skincare in Bangladesh</h1>
+                <h1>Suglow — Authentic Korean &amp; Imported Cosmetics in Bangladesh</h1>
                 <p>
                     Suglow is one of Bangladesh's largest authentic cosmetics and skincare retailers.
-                    We import our products directly from Malaysia, Thailand and Indonesia, and operate
-                    our own warehouse in Kuala Lumpur. Orders are delivered nationwide across Bangladesh
-                    with cash on delivery available.
+                    We import our products directly from South Korea, Japan, Malaysia, Thailand and
+                    Indonesia, and operate our own warehouse in Kuala Lumpur. Orders are delivered
+                    nationwide across Bangladesh with cash on delivery available, and shoppers in
+                    Rangpur can buy in person at <a href="{{ $siteUrl }}/stores">our two Rangpur outlets</a>.
                 </p>
 
                 <h2>Product categories</h2>
-                <ul>
-                    <li><a href="{{ $siteUrl }}/product-category/skin-care6">Skin Care</a></li>
-                    <li><a href="{{ $siteUrl }}/product-category/personal-care">Personal Care</a></li>
-                    <li><a href="{{ $siteUrl }}/product-category/fragrance">Fragrance</a></li>
-                    <li><a href="{{ $siteUrl }}/product-category/hair-care">Hair Care</a></li>
-                    <li><a href="{{ $siteUrl }}/product-category/sunscreen">Sunscreen</a></li>
-                    <li><a href="{{ $siteUrl }}/product-category/baby-care">Baby Care</a></li>
-                    <li><a href="{{ $siteUrl }}/product-category/moisturizer">Moisturizer</a></li>
-                    <li><a href="{{ $siteUrl }}/product-category/men-skin-care">Men's Skin Care</a></li>
-                    <li><a href="{{ $siteUrl }}/product-category/accessories">Accessories</a></li>
-                </ul>
+                @include('partials.category-links')
 
+                {{-- The Korean and Japanese ranges: each page (once published)
+                     and its brand pages, so "Korean cosmetics", "K-beauty",
+                     "Japanese skincare" and "Rangpur" meet on the homepage a
+                     crawler reads. See App\Support\BrandOrigins. --}}
+                @foreach (\App\Support\BrandOrigins::pages() as $homeOriginSlug => $homeOrigin)
+                    @php($homeOriginBrands = \App\Support\Stores::originBrands($homeOrigin['code'], 12))
+                    @php($homeOriginPublished = \App\Support\CollectionMetaResolver::isPublished(\App\Support\CollectionMetaResolver::ORIGIN, $homeOriginSlug))
+                    @if ($homeOriginPublished || !empty($homeOriginBrands))
+                        <h2>{{ $homeOrigin['adjective'] }} skincare and cosmetics ({{ $homeOrigin['short'] }}) at Suglow</h2>
+                        @if ($homeOriginPublished)
+                            <p><a href="{{ $siteUrl }}/{{ $homeOriginSlug }}">Every {{ $homeOrigin['adjective'] }} skincare and cosmetics product at Suglow, with current prices</a>
+                               — imported directly from {{ $homeOrigin['country'] }}, in stock at our Rangpur outlets and delivered anywhere in Bangladesh.</p>
+                        @else
+                            <p>{{ $homeOrigin['adjective'] }} skincare and cosmetics imported directly from {{ $homeOrigin['country'] }}, in stock at our Rangpur outlets and delivered anywhere in Bangladesh.</p>
+                        @endif
+                        @if (!empty($homeOriginBrands))
+                            <ul>
+                                @foreach ($homeOriginBrands as $homeOriginBrand)
+                                    <li><a href="{{ $homeOriginBrand['url'] }}">{{ $homeOriginBrand['name'] }}</a> ({{ $homeOriginBrand['count'] }})</li>
+                                @endforeach
+                            </ul>
+                        @endif
+                    @endif
+                @endforeach
+
+                @php($fallbackBrands = \App\Support\BrandMetaResolver::all())
+                @if (!empty($fallbackBrands))
+                    <h2>Brands at Suglow</h2>
+                    <ul>
+                        @foreach ($fallbackBrands as $fallbackBrand)
+                            <li><a href="{{ $fallbackBrand['url'] }}">{{ $fallbackBrand['name'] }}</a></li>
+                        @endforeach
+                    </ul>
+                @endif
+
+                {{-- The same questions and answers the FAQPage markup carries,
+                     from the one list in SiteSchema, word for word. --}}
                 <h2>Frequently asked questions</h2>
-                <h3>Where does Suglow import its cosmetics from?</h3>
-                <p>Suglow imports cosmetics and skincare products directly from Malaysia, Thailand and
-                   Indonesia, operating its own warehouse in Kuala Lumpur.</p>
-
-                <h3>Does Suglow deliver across all of Bangladesh?</h3>
-                <p>Yes. Suglow delivers nationwide across Bangladesh, including Dhaka, Chittagong,
-                   Rangpur, Sylhet, Khulna, Rajshahi and Barisal.</p>
-
-                <h3>Does Suglow have physical stores?</h3>
-                <p>Yes, two outlets in Rangpur City: Shop No. 52, Level 1, RAMC Shopping Complex, and
-                   one at Prime Medical College Gate on Badarganj Road.</p>
-
-                <h3>Is cash on delivery available at Suglow?</h3>
-                <p>Yes. Suglow accepts cash on delivery on orders across Bangladesh. Online payment is
-                   also accepted.</p>
-
-                <h3>How do I contact Suglow?</h3>
-                <p>Customer service is available 24/7 on
-                   <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a>, in Bengali and English.</p>
+                @foreach (\App\Support\SiteSchema::homepageFaqs() as $homeFaq)
+                    <h3>{{ $homeFaq['question'] }}</h3>
+                    <p>{{ $homeFaq['answer'] }}</p>
+                @endforeach
 
                 <h2>Our outlets in Rangpur</h2>
-                <p>Shop No. 52, Level 1, RAMC Shopping Complex, Rangpur City</p>
-                <p>Prime Medical College Gate, Badarganj Road, Rangpur City</p>
+                @foreach (\App\Support\Stores::all() as $homeStore)
+                    <p><strong>{{ $homeStore['short'] }}:</strong> {{ $homeStore['street'] }}, {{ $homeStore['locality'] }} {{ $homeStore['postal_code'] }}
+                       — <a href="{{ $homeStore['maps_url'] }}">map</a></p>
+                @endforeach
+                <p><a href="{{ $siteUrl }}/stores">Our Rangpur stores: addresses, directions and the Korean brands in stock</a></p>
             @endif
 
-            <p><em>This page works best with JavaScript enabled. Please enable JavaScript to browse and order products.</em></p>
         </div>
-    </noscript>
+    </div>
+    <div id="app-end"></div>
 
-    <div id="app"></div>
-
-    @if (!blank($analytics))
+    @if (!blank($analytics) && !request()->is('rate/*'))
         @foreach ($analytics as $analytic)
             @if (!blank($analytic->analyticSections))
                 @foreach ($analytic->analyticSections as $section)

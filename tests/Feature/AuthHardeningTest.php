@@ -4,10 +4,13 @@ namespace Tests\Feature;
 
 use App\Enums\Ask;
 use App\Enums\OtpType;
+use App\Enums\OrderStatus;
+use App\Enums\OrderType;
 use App\Enums\Role as EnumRole;
 use App\Enums\Status;
 use App\Http\Requests\VerifyPhoneRequest;
 use App\Models\User;
+use App\Models\Order;
 use App\Services\OtpManagerService;
 use Dipokhalder\Settings\Facades\Settings;
 use Exception;
@@ -108,6 +111,30 @@ class AuthHardeningTest extends TestCase
         $this->postJson('/api/refresh-token', ['token' => $old])->assertStatus(422);
     }
 
+    public function test_refreshing_a_token_preserves_its_abilities_and_expiry(): void
+    {
+        $expiresAt = now()->addMinutes(15)->startOfSecond();
+        $old = $this->user->createToken('read_only', ['orders:read'], $expiresAt)->plainTextToken;
+
+        $new = $this->postJson('/api/refresh-token', ['token' => $old])->assertCreated()->json('token');
+        $token = PersonalAccessToken::findToken($new);
+
+        $this->assertSame('read_only', $token->name);
+        $this->assertSame(['orders:read'], $token->abilities);
+        $this->assertTrue($expiresAt->equalTo($token->expires_at));
+        $this->assertNull(PersonalAccessToken::findToken($old));
+    }
+
+    public function test_a_retired_token_cannot_be_rotated_again(): void
+    {
+        $old = $this->user->createToken('auth_token')->plainTextToken;
+
+        $this->postJson('/api/refresh-token', ['token' => $old])->assertCreated();
+        $this->postJson('/api/refresh-token', ['token' => $old])->assertStatus(422);
+
+        $this->assertSame(1, $this->user->tokens()->count());
+    }
+
     public function test_changing_the_password_signs_out_every_other_session(): void
     {
         $current = $this->user->createToken('auth_token')->plainTextToken;
@@ -137,5 +164,34 @@ class AuthHardeningTest extends TestCase
 
         $this->getJson('/api/frontend/address?order_column=password')->assertStatus(422);
         $this->getJson('/api/frontend/address?order_column=id')->assertOk();
+    }
+
+    public function test_a_customer_can_delete_their_account_and_revoke_every_token(): void
+    {
+        $current = $this->user->createToken('auth_token')->plainTextToken;
+        $other = $this->user->createToken('auth_token')->plainTextToken;
+
+        $this->withHeaders(['Authorization' => 'Bearer ' . $current, 'x-api-key' => 'test-key'])
+            ->postJson('/api/auth/deactivate')->assertOk()->assertJson(['status' => true]);
+
+        $this->assertSoftDeleted('users', ['id' => $this->user->id]);
+        $this->assertNull(PersonalAccessToken::findToken($current));
+        $this->assertNull(PersonalAccessToken::findToken($other));
+    }
+
+    public function test_a_customer_with_an_open_order_cannot_delete_their_account(): void
+    {
+        Order::create([
+            'user_id' => $this->user->id, 'subtotal' => 500, 'total' => 500,
+            'order_type' => OrderType::DELIVERY, 'status' => OrderStatus::PENDING,
+            'order_datetime' => now(), 'source' => 5,
+        ]);
+        $current = $this->user->createToken('auth_token')->plainTextToken;
+
+        $this->withHeaders(['Authorization' => 'Bearer ' . $current, 'x-api-key' => 'test-key'])
+            ->postJson('/api/auth/deactivate')->assertStatus(422)->assertJson(['status' => false]);
+
+        $this->assertNotSoftDeleted('users', ['id' => $this->user->id]);
+        $this->assertNotNull(PersonalAccessToken::findToken($current));
     }
 }

@@ -175,7 +175,11 @@
                             <td class="db-table-body-td">{{ salesReport.shipping_amount_price }}</td>
                             <td class="db-table-body-td">{{ salesReport.order_type ==
                                 enums.orderTypeEnum.POS ?
-                                salesReport.pos_payment_method_name : salesReport.payment_method_name }}</td>
+                                salesReport.pos_payment_method_name : salesReport.payment_method_name }}
+                                <!-- A split till sale: how it was paid, part by part. -->
+                                <small v-if="salesReport.pos_payment_method === enums.posPaymentMethodEnum.SPLIT && salesReport.pos_payment_note"
+                                    class="block text-[11px] leading-4 text-gray-500">{{ salesReport.pos_payment_note }}</small>
+                            </td>
                             <td class="db-table-body-td">
                                 <span :class="statusClass(salesReport.payment_status)">
                                     {{ enums.paymentStatusEnumArray[salesReport.payment_status] }}
@@ -264,6 +268,7 @@ export default {
                 orderStatusEnum: orderStatusEnum,
                 sourceEnum: sourceEnum,
                 orderTypeEnum: orderTypeEnum,
+                posPaymentMethodEnum: posPaymentMethodEnum,
                 paymentStatusEnumArray: {
                     [paymentStatusEnum.PAID]: this.$t("label.paid"),
                     [paymentStatusEnum.UNPAID]: this.$t("label.unpaid")
@@ -289,6 +294,13 @@ export default {
                         name: this.$t("label.pos"),
                         value: sourceEnum.POS,
                     },
+                    // Orders staff typed in (Online Orders -> Add Order).
+                    { name: this.$t("manual_order.facebook"), value: sourceEnum.FACEBOOK },
+                    { name: this.$t("manual_order.messenger"), value: sourceEnum.MESSENGER },
+                    { name: this.$t("manual_order.whatsapp"), value: sourceEnum.WHATSAPP },
+                    { name: this.$t("manual_order.instagram"), value: sourceEnum.INSTAGRAM },
+                    { name: this.$t("manual_order.phone_call"), value: sourceEnum.PHONE },
+                    { name: this.$t("manual_order.other"), value: sourceEnum.OTHER },
                 ],
             },
             printLoading: true,

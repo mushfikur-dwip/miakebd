@@ -8,6 +8,7 @@ use App\Enums\SwitchBox;
 use App\Models\NotificationAlert;
 use App\Models\Order;
 use App\Models\User;
+use App\Support\OrderMessage;
 use Exception;
 use Illuminate\Support\Facades\Log;
 
@@ -16,6 +17,7 @@ class OrderSmsNotificationBuilder
     public int $orderId;
     public mixed $status;
     public object $order;
+    private ?User $user = null;
 
     public function __construct($orderId, $status)
     {
@@ -27,13 +29,13 @@ class OrderSmsNotificationBuilder
     public function send(): void
     {
         if (!blank($this->order)) {
-            $user = User::find($this->order->user_id);
-            if (!blank($user)) {
-                if ($user->phone) {
+            $this->user = User::find($this->order->user_id);
+            if (!blank($this->user)) {
+                if ($this->user->phone) {
                     $this->message(
-                        $user->name,
-                        $user->country_code,
-                        $user->phone,
+                        $this->user->name,
+                        $this->user->country_code,
+                        $this->user->phone,
                         $this->status,
                         $this->order->order_serial_no
                     );
@@ -62,6 +64,7 @@ class OrderSmsNotificationBuilder
     private function sms($name, $code, $phone, $orderId, $message): void
     {
         try {
+            $message           = OrderMessage::fill($message, $this->order, $this->user);
             $smsManagerService = new SmsManagerService();
             $smsService        = new SmsService();
             if ($smsService->gateway() && $smsManagerService->gateway($smsService->gateway())->status()) {

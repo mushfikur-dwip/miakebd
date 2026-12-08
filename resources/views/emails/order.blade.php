@@ -1,11 +1,12 @@
 @component('mail::message')
-    # Order Notification
+# Order Notification
 
-    Hello {{ $name }},
+Hello {{ $name }},
 
-    Order ID : {{$orderId}}
-    {{$message}}
+Order ID : {{$orderId}}
 
-    Thanks,
-    {{ config('app.name') }}
+{{$message}}
+
+Thanks,<br>
+{{ config('app.name') }}
 @endcomponent

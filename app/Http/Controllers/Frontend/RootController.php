@@ -6,23 +6,35 @@ use App\Enums\Ask;
 use App\Enums\Status;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\SettingResource;
+use App\Http\Requests\PaginateRequest;
+use App\Http\Resources\SimpleProductDetailsResource;
+use App\Http\Resources\SliderResource;
 use App\Models\Analytic;
 use App\Models\Campaign;
 use App\Models\Product;
 use App\Models\ProductSection;
 use App\Models\Promotion;
+use App\Enums\SliderPosition;
+use App\Models\Slider;
 use App\Models\SlugRedirect;
 use App\Models\ThemeSetting;
 use App\Support\BlogMetaResolver;
 use App\Support\BrandMetaResolver;
 use App\Support\CategoryMetaResolver;
+use App\Support\CollectionMetaResolver;
+use App\Support\LandingEvents;
 use App\Support\MediaUrl;
 use App\Support\MetaPixel;
 use App\Support\PageMetaResolver;
+use App\Support\ProductSeoContent;
 use App\Support\TikTokPixel;
 use App\Support\SeoSchema;
 use App\Support\StorefrontPaths;
+use App\Support\StoresPage;
+use App\Support\ViteAssets;
+use App\Services\ProductService;
 use App\Services\SettingService;
+use App\Services\SliderService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -31,7 +43,80 @@ class RootController extends Controller
 {
     public function index(): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application
     {
-        return $this->shell();
+        return $this->shell([
+            'preloadImages' => $this->heroPreloads(),
+            // The hero slides, so the banner is in the first paint instead of
+            // waiting for GET /api/frontend/slider after the bundle. Measured
+            // on a throttled 4G phone with Swiper started after that paint
+            // (SliderComponent::initHero): largest paint 2.60s -> 2.42s, first
+            // paint +0.04s. With Swiper starting inside the render it was a
+            // wash, which is why it was not done before.
+            'bootApi' => $this->heroBootApi(),
+        ]);
+    }
+
+    /**
+     * GET /api/frontend/slider's answer for the hero, keyed by the exact URL
+     * SliderComponent asks for. Same service and resource as the API.
+     *
+     * @return array<string, array>
+     */
+    private function heroBootApi(): array
+    {
+        $query = [
+            'paginate'     => 0,
+            'order_column' => 'id',
+            'order_type'   => 'desc',
+            'status'       => Status::ACTIVE,
+            'position'     => SliderPosition::HERO,
+        ];
+        $key = 'frontend/slider?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
+
+        return $this->bootAnswer($key, 'the hero slides', function () use ($key, $query) {
+            $request = PaginateRequest::create('/api/' . $key, 'GET', $query);
+
+            return SliderResource::collection(app(SliderService::class)->list($request))->response($request)->getData(true);
+        });
+    }
+
+    /**
+     * The first hero slide - the home page's largest paint. The app only asks
+     * for the slides once its bundle has run, so on a 4G phone the banner
+     * started downloading ~3s in and finished at ~4.8s. Named here, it
+     * downloads alongside the bundle. Same query and same URLs as the
+     * SliderComponent's request, or the browser would fetch two images.
+     *
+     * @return array<int, array{href: string, media: ?string}>
+     */
+    private function heroPreloads(): array
+    {
+        try {
+            $slides = Slider::with('media')
+                ->where('status', Status::ACTIVE)
+                ->where('position', SliderPosition::HERO)
+                ->orderByDesc('id')
+                ->get();
+
+            $slide = $slides->first();
+
+            if (!$slide) {
+                return [];
+            }
+
+            // Phone images replace the banners below 640px (the <source> in
+            // SliderComponent) only when EVERY hero slide has one - the slides
+            // share one shape - so each width preloads only what it shows.
+            if ($slides->every(fn (Slider $each) => (bool) $each->mobile_image)) {
+                return [
+                    ['href' => $slide->mobile_image, 'media' => '(max-width: 639px)'],
+                    ['href' => $slide->image, 'media' => '(min-width: 640px)'],
+                ];
+            }
+
+            return [['href' => $slide->image, 'media' => null]];
+        } catch (\Throwable $e) {
+            return [];
+        }
     }
 
     /**
@@ -50,7 +135,7 @@ class RootController extends Controller
             case StorefrontPaths::NOINDEX:
                 return $this->shell(['seo' => [
                     'title'       => 'Suglow — Authentic Cosmetics & Skincare in Bangladesh',
-                    'description' => 'Shop authentic cosmetics & skincare at Suglow. Imported from Malaysia, Thailand & Indonesia. Cash on delivery across Bangladesh.',
+                    'description' => 'Shop authentic cosmetics & skincare at Suglow. Imported from South Korea, Japan, Malaysia, Thailand & Indonesia. Cash on delivery across Bangladesh.',
                     'keywords'    => null,
                     // A checkout or account screen has nothing to rank for and
                     // no canonical address worth declaring.
@@ -167,7 +252,95 @@ class RootController extends Controller
             // og/product:* tags still cannot drift from the offers block.
             'structuredData' => SeoSchema::productPage($product),
             'productPage' => $this->productFacts($product, $structuredData),
+            // The server's ViewContent for this visit - see LandingEvents.
+            'landingProduct' => $product,
+            // The page's largest paint is the first gallery photo, which the
+            // app only asks for after its bundle and the product request. The
+            // same URL ProductDetailsComponent shows at each width: below
+            // 640px its phone copy (`phone_images`, a <source> in the
+            // gallery), above it the preview (`images`).
+            'preloadImages' => $productMedia ? $this->galleryPreloads($product) : [],
+            // After the bundle, the gallery still waited for two more trips:
+            // the page's own chunk, then GET /api/frontend/product/show. Both
+            // now come with the HTML (see resources/js/services/bootApi.js).
+            // Measured on a throttled 4G phone, together with the storefront
+            // shell drawing before the router (DefaultComponent): largest
+            // paint 3.24s -> 3.02s, first paint 2.82s -> 2.50s. Either one
+            // alone made one of the two later.
+            'bootApi' => $this->productBootApi($product),
+            'modulePreloads' => ViteAssets::chunkPreloads('resources/js/components/frontend/product/ProductDetailsComponent.vue'),
         ]);
+    }
+
+    /**
+     * One preload per width the gallery can show the first photo at, so a
+     * phone fetches only its phone copy and a desktop only the preview. A
+     * photo without a phone copy yet has one URL for both, as before.
+     *
+     * @return array<int, array{href: string, media: ?string}>
+     */
+    private function galleryPreloads(Product $product): array
+    {
+        $preview = $product->preview;
+        $phone   = $product->phonePreviews[0] ?? $preview;
+
+        if ($phone === $preview) {
+            return [['href' => $preview, 'media' => null]];
+        }
+
+        return [
+            ['href' => $phone, 'media' => '(max-width: 639px)'],
+            ['href' => $preview, 'media' => '(min-width: 640px)'],
+        ];
+    }
+
+    /**
+     * The answer GET /api/frontend/product/show/{slug} gives the product page,
+     * keyed by the exact URL ProductDetailsComponent asks for
+     * (frontendProduct/show with slug + review_limit 3), so the app can draw
+     * the gallery without that round trip.
+     *
+     * @return array<string, array>
+     */
+    private function productBootApi(Product $product): array
+    {
+        $slug = (string) $product->slug;
+        $key  = 'frontend/product/show/' . $slug . '?slug=' . rawurlencode($slug) . '&review_limit=3';
+
+        return $this->bootAnswer($key, 'the product', function () use ($product, $key, $slug) {
+            $request = Request::create('/api/' . $key, 'GET', ['slug' => $slug, 'review_limit' => 3]);
+            $found   = app(ProductService::class)->showWithRelation($product, $request);
+
+            return $found ? (new SimpleProductDetailsResource($found))->response($request)->getData(true) : null;
+        });
+    }
+
+    /**
+     * One API answer for window.__BOOT_API__ (resources/js/services/bootApi.js).
+     *
+     * Built as a guest in English: the API's answer for a visitor with no
+     * login and no language chosen, which is what an ad click is. The app uses
+     * it only for such a visitor, and only once. Any failure here just leaves
+     * it out and the app asks the API, as before.
+     *
+     * @return array<string, array>
+     */
+    private function bootAnswer(string $key, string $what, callable $build): array
+    {
+        $locale = app()->getLocale();
+
+        try {
+            app()->setLocale('en');
+            $answer = $build();
+
+            return is_array($answer) ? [$key => $answer] : [];
+        } catch (\Throwable $e) {
+            Log::warning('Could not inline ' . $what . ' in the page: ' . $e->getMessage());
+
+            return [];
+        } finally {
+            app()->setLocale($locale);
+        }
     }
 
     /**
@@ -186,9 +359,9 @@ class RootController extends Controller
         $pricing  = SeoSchema::pricing($product);
         $category = $product->category;
 
-        $paragraphs = SeoSchema::hasRealDescription($product)
-            ? SeoSchema::paragraphs($product->description ?: $product->seo?->description)
-            : [SeoSchema::fallbackDescription($product)];
+        // About, questions and facts for every product, from live data; the
+        // same array the product API and the FAQPage markup are built from.
+        $content = ProductSeoContent::build($product);
 
         // Products from the same category: the links a crawler follows to the
         // rest of the catalogue, since the app's own "related products" row is
@@ -231,7 +404,10 @@ class RootController extends Controller
             'sku'           => $product->sku,
             'gtin'          => ($gtin = SeoSchema::gtinFor($product)) ? (string) reset($gtin) : null,
             'image'         => $schema['image'][0] ?? null,
-            'paragraphs'    => array_slice($paragraphs, 0, 60),
+            'paragraphs'    => $content['about'],
+            'about'         => $content['about'],
+            'faqs'          => $content['faqs'],
+            'facts'         => $content['facts'],
             'related'       => $related,
         ];
     }
@@ -267,10 +443,26 @@ class RootController extends Controller
                 'canonical' => $meta['url'],
                 'image' => $meta['image'],
                 'type' => 'website',
-                'robots' => 'index, follow, max-image-preview:large',
+                'robots' => $meta['robots'] ?? 'index, follow, max-image-preview:large',
             ],
             'structuredData' => CategoryMetaResolver::structuredData($meta),
             'category' => $meta,
+        ]);
+    }
+
+    /** The complete brand directory, also reachable on a direct visit or refresh. */
+    public function brands(): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application
+    {
+        return $this->shell([
+            'seo' => [
+                'title'       => 'Shop by Brand | Suglow',
+                'description' => 'Browse all skincare, makeup and beauty brands at Suglow. Choose a brand to shop its authentic products in Bangladesh.',
+                'keywords'    => null,
+                'canonical'   => rtrim((string) config('app.url'), '/') . '/brands',
+                'image'       => null,
+                'type'        => 'website',
+                'robots'      => 'index, follow, max-image-preview:large',
+            ],
         ]);
     }
 
@@ -280,9 +472,15 @@ class RootController extends Controller
      * Vue renders the listing on the same path; this makes the raw HTML right
      * for crawlers. An unknown, inactive or placeholder brand 404s.
      */
-    public function brand(string $slug): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application
+    public function brand(string $slug): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application|\Illuminate\Http\RedirectResponse
     {
         $meta = BrandMetaResolver::forSlug($slug);
+
+        // A renamed brand ("HIMALOYA" corrected to "Himalaya"): the old
+        // address passes its ranking on with a 301 instead of a dead end.
+        if ($meta === null && ($target = SlugRedirect::target(SlugRedirect::PRODUCT_BRAND, $slug))) {
+            return redirect()->to(BrandMetaResolver::url($target), 301);
+        }
 
         abort_if($meta === null, 404);
 
@@ -298,6 +496,50 @@ class RootController extends Controller
             ],
             'structuredData' => BrandMetaResolver::structuredData($meta),
             'brandPage'      => $meta,
+        ]);
+    }
+
+    /** /product-type/{slug} — a product type's own page ("serum price in bangladesh"). */
+    public function collectionType(string $slug): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application
+    {
+        return $this->collection(CollectionMetaResolver::TYPE, $slug);
+    }
+
+    /** /concern/{slug} — a skin or hair concern's own page ("acne products bangladesh"). */
+    public function collectionConcern(string $slug): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application
+    {
+        return $this->collection(CollectionMetaResolver::CONCERN, $slug);
+    }
+
+    /** /korean-skincare, /japanese-skincare — every product from one country ("korean skincare price in bangladesh"). */
+    public function collectionOrigin(string $originPage): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application
+    {
+        return $this->collection(CollectionMetaResolver::ORIGIN, $originPage);
+    }
+
+    /**
+     * Vue renders the listing on the same path; this makes the raw HTML right
+     * for crawlers. A page with too few products, or a type whose topic is a
+     * category, is a 404 (see CollectionMetaResolver).
+     */
+    private function collection(string $kind, string $slug): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application
+    {
+        $meta = CollectionMetaResolver::forSlug($kind, $slug);
+
+        abort_if($meta === null, 404);
+
+        return $this->shell([
+            'seo' => [
+                'title'       => $meta['title'],
+                'description' => $meta['description'],
+                'keywords'    => $meta['keywords'],
+                'canonical'   => $meta['url'],
+                'image'       => $meta['image'],
+                'type'        => 'website',
+                'robots'      => $meta['robots'],
+            ],
+            'structuredData' => CollectionMetaResolver::structuredData($meta),
+            'collection'     => $meta,
         ]);
     }
 
@@ -358,6 +600,30 @@ class RootController extends Controller
                 'type'        => 'website',
                 'robots'      => 'index, follow, max-image-preview:large',
             ],
+        ]);
+    }
+
+    /**
+     * /stores — the Rangpur store page: both outlets, map links, the Korean
+     * brands in stock and the questions people ask an assistant, as real
+     * HTML and as WebPage + Store + FAQPage markup. See App\Support\StoresPage.
+     */
+    public function stores(): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application
+    {
+        $page = StoresPage::build();
+
+        return $this->shell([
+            'seo' => [
+                'title'       => $page['title'],
+                'description' => $page['description'],
+                'keywords'    => 'cosmetics shop rangpur, korean cosmetics rangpur, best cosmetics shop in rangpur, korean skincare rangpur, authentic cosmetics rangpur, suglow rangpur, ramc shopping complex cosmetics, prime medical college rangpur',
+                'canonical'   => $page['url'],
+                'image'       => null,
+                'type'        => 'website',
+                'robots'      => 'index, follow, max-image-preview:large',
+            ],
+            'structuredData' => StoresPage::structuredData($page),
+            'storesPage'     => $page,
         ]);
     }
 
@@ -552,6 +818,9 @@ class RootController extends Controller
             // into Analytics). See App\Support\MetaPixel.
             'metaPixel' => MetaPixel::resolve($analytics),
             'tiktokPixel' => TikTokPixel::resolve($analytics),
+            // Event ids the server will report this page under, for the
+            // browser pixels to reuse so each platform keeps one copy.
+            'landingEvents' => LandingEvents::plan(request(), $data['landingProduct'] ?? null),
         ]);
     }
 

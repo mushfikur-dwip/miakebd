@@ -17,6 +17,8 @@ import { creditBalanceReport } from "./modules/creditBalanceReport";
 import { currency } from "./modules/currency";
 import { customer } from "./modules/customer";
 import { customerAddress } from "./modules/customerAddress";
+import { customerFollowUp } from "./modules/customerFollowUp";
+import { searchLog } from "./modules/searchLog";
 import { customerWallet } from "./modules/customerWallet";
 import { damage } from "./modules/damage";
 import { dashboard } from "./modules/dashboard";
@@ -108,6 +110,8 @@ export const adminModules = {
     currency,
     customer,
     customerAddress,
+    customerFollowUp,
+    searchLog,
     customerWallet,
     damage,
     dashboard,

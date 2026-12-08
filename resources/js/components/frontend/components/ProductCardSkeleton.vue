@@ -10,8 +10,10 @@
             <div class="pcs h-3 w-20 rounded mb-3"></div>
             <div class="pcs h-6 w-24 rounded"></div>
         </div>
-        <div class="px-1 sm:px-0 pb-2">
-            <div class="pcs h-11 w-full rounded-full"></div>
+        <!-- Same size as the card's Add to Cart and Buy Now pair. -->
+        <div class="pb-2 grid gap-1.5">
+            <div class="pcs h-10 w-full rounded-full"></div>
+            <div class="pcs h-10 w-full rounded-full"></div>
         </div>
     </div>
 </template>
@@ -27,7 +29,7 @@ export default {
 
 <style scoped>
 .pcs {
-    background: linear-gradient(100deg, #f1f2f6 30%, #f8f8fb 50%, #f1f2f6 70%);
+    background: linear-gradient(100deg, rgb(var(--cream-deep)) 30%, rgb(var(--cream)) 50%, rgb(var(--cream-deep)) 70%);
     background-size: 220% 100%;
     animation: pcs-shimmer 1.3s ease-in-out infinite;
 }

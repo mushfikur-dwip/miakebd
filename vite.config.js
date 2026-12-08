@@ -11,7 +11,17 @@ export default defineConfig(({ command }) => ({
         vue(),
     ],
     resolve: {
-        extensions: ['.js', '.vue', '.json']
+        extensions: ['.js', '.vue', '.json'],
+        alias: [
+            // vue-star-rating and vue-inner-image-zoom ship CommonJS builds
+            // that require('vue'). That resolves to Vue's CJS entry, the full
+            // build with the template compiler (@vue/compiler-core and
+            // compiler-dom, ~45 kB gzip), which then sat in the vendor chunk
+            // every storefront visitor downloads before anything is drawn.
+            // Every component here is a compiled SFC, so the runtime-only
+            // build the ESM imports already use is all either needs.
+            { find: /^vue$/, replacement: 'vue/dist/vue.runtime.esm-bundler.js' },
+        ],
     },
     optimizeDeps: {
         include: ["quill"],
@@ -59,11 +69,16 @@ export default defineConfig(({ command }) => ({
                     // it first — 'charts' — which made a 704 kB admin-only chunk
                     // a static import of every component and put it on the
                     // storefront's critical path.
+                    //
+                    // '@vue/' with the slash: a bare startsWith('@vue') also
+                    // matched '@vuepic/vue-datepicker' - an admin-only date
+                    // picker - and dragged it, date-fns and its CSS into the
+                    // vendor chunk on every storefront page.
                     if (
                         pkg === 'vue' ||
                         pkg === 'vue-router' ||
                         pkg === 'vuex' ||
-                        pkg.startsWith('@vue')
+                        pkg.startsWith('@vue/')
                     ) {
                         return 'vendor';
                     }
@@ -84,8 +99,11 @@ export default defineConfig(({ command }) => ({
                     }
 
                     // Homepage slider and product gallery — part of the LCP
-                    // element, so deliberately left eager.
-                    if (pkg === 'swiper' || pkg === 'vue-inner-image-zoom') {
+                    // element, so deliberately left eager. The gallery's hover
+                    // zoom (vue-inner-image-zoom, ~18 kB gzip) is not: only
+                    // the product page uses it, so it now travels with that
+                    // page's own chunk instead of with every first visit.
+                    if (pkg === 'swiper') {
                         return 'product-media';
                     }
 

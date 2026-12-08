@@ -10,7 +10,7 @@ class SmsCampaign extends Model
 {
     protected $table = "sms_campaigns";
 
-    protected $fillable = ['title', 'message', 'status', 'total_count', 'sent_count', 'failed_count'];
+    protected $fillable = ['title', 'message', 'status', 'total_count', 'sent_count', 'failed_count', 'audience'];
 
     protected $casts = [
         'id'           => 'integer',
@@ -20,6 +20,7 @@ class SmsCampaign extends Model
         'total_count'  => 'integer',
         'sent_count'   => 'integer',
         'failed_count' => 'integer',
+        'audience'     => 'string',
     ];
 
     public function recipients(): HasMany

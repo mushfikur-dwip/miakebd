@@ -39,6 +39,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -48,9 +49,11 @@ use Tests\TestCase;
 /**
  * The private receipt page a till sale's SMS links to (App\Support\PosReceipt).
  *
- * The address is the only key: whoever holds the exact link sees that one
- * sale, and nobody can work out anyone else's. It opens for three days, then
- * destroys itself - the sale and the record that a link was sent stay.
+ * Nobody can work out anyone else's address, and the address alone opens
+ * nothing: it leads to a lock that asks for the last four digits of the
+ * number the SMS went to, and five wrong answers close the link for good.
+ * It opens for three days, then destroys itself - the sale and the record
+ * that a link was sent stay.
  */
 class PosReceiptLinkTest extends TestCase
 {
@@ -166,6 +169,15 @@ class PosReceiptLinkTest extends TestCase
         return substr($path, strlen('/r/'));
     }
 
+    /**
+     * What the customer does: opens the link, then types the last four
+     * digits of the number its SMS came to (+880 1712 34 5678).
+     */
+    private function unlock(string $path, string $digits = '5678'): TestResponse
+    {
+        return $this->post($path, ['digits' => $digits]);
+    }
+
     // ---- the link ---------------------------------------------------------
 
     public function test_a_link_ends_in_sixteen_random_characters_and_no_two_are_alike(): void
@@ -221,7 +233,7 @@ class PosReceiptLinkTest extends TestCase
         $this->travelTo('2026-11-13 19:47:00');
         $order = $this->sale();
 
-        $this->get($this->path($order))
+        $this->unlock($this->path($order))
             ->assertOk()
             ->assertSee('Suglow')
             ->assertSee('#' . $order->order_serial_no)
@@ -246,7 +258,7 @@ class PosReceiptLinkTest extends TestCase
             'zip_code' => '5400',
         ]);
 
-        $this->get($this->path($this->sale()))
+        $this->unlock($this->path($this->sale()))
             ->assertOk()
             ->assertDontSee('1712345678')
             ->assertDontSee($this->customer->email)
@@ -258,7 +270,7 @@ class PosReceiptLinkTest extends TestCase
         $hers = $this->sale([[$this->essence, 2]]);
         $his  = $this->sale([[$this->sunscreen, 1]], $this->person('Karim', ['phone' => '1811111111', 'country_code' => '+880']));
 
-        $this->get($this->path($hers))
+        $this->unlock($this->path($hers))
             ->assertOk()
             ->assertSee('COSRX Advanced Snail 96 Mucin Power Essence')
             ->assertSee('#' . $hers->order_serial_no)
@@ -279,7 +291,9 @@ class PosReceiptLinkTest extends TestCase
             $this->get($guess)
                 ->assertNotFound()
                 ->assertSee(self::CLOSED)
+                ->assertDontSee('name="digits"', false)
                 ->assertDontSee('COSRX');
+            $this->unlock($guess)->assertNotFound()->assertSee(self::CLOSED)->assertDontSee('COSRX');
         }
     }
 
@@ -290,7 +304,7 @@ class PosReceiptLinkTest extends TestCase
 
         $this->travelTo('2026-11-16 19:46:59');
 
-        $this->get($path)->assertOk()->assertSee('COSRX Advanced Snail 96 Mucin Power Essence');
+        $this->unlock($path)->assertOk()->assertSee('COSRX Advanced Snail 96 Mucin Power Essence');
     }
 
     public function test_after_three_days_the_link_destroys_itself_and_the_sale_stays_on_record(): void
@@ -302,6 +316,7 @@ class PosReceiptLinkTest extends TestCase
         $this->travelTo('2026-11-16 19:47:00');
 
         $this->get($path)->assertNotFound()->assertSee(self::CLOSED)->assertDontSee('COSRX');
+        $this->unlock($path)->assertNotFound()->assertSee(self::CLOSED)->assertDontSee('COSRX');
 
         $link = PosReceiptLink::where('order_id', $order->id)->firstOrFail();
         $this->assertNull($link->token_hash, 'the fingerprint is erased: this link can never open again');
@@ -334,7 +349,7 @@ class PosReceiptLinkTest extends TestCase
         $this->get($oldPath)->assertNotFound();
 
         $this->assertNull(PosReceiptLink::where('order_id', $fresh->id)->firstOrFail()->destroyed_at);
-        $this->get($freshPath)->assertOk();
+        $this->unlock($freshPath)->assertOk()->assertSee('COSRX Advanced Snail 96 Mucin Power Essence');
 
         // Nobody opened the old one, and the sweep did not need them to.
         $this->assertSame(2, PosReceiptLink::count(), 'destroyed links stay as history');
@@ -361,9 +376,13 @@ class PosReceiptLinkTest extends TestCase
         $this->assertNull($link->first_opened_at);
 
         $this->travelTo('2026-11-13 20:00:00');
+        // Reaching the lock is not opening the receipt ...
         $this->get($path)->assertOk();
+        $this->assertSame(0, (int) $link->fresh()->open_count);
+        // ... the right digits are.
+        $this->unlock($path)->assertOk();
         $this->travelTo('2026-11-14 09:15:00');
-        $this->get($path)->assertOk();
+        $this->unlock($path)->assertOk();
 
         $link->refresh();
         $this->assertSame(2, (int) $link->open_count);
@@ -379,7 +398,7 @@ class PosReceiptLinkTest extends TestCase
         $order->status = OrderStatus::CANCELED;
         $order->save();
 
-        $this->get($path)
+        $this->unlock($path)
             ->assertOk()
             ->assertSee('This sale was cancelled')
             ->assertSee('COSRX Advanced Snail 96 Mucin Power Essence');
@@ -389,8 +408,9 @@ class PosReceiptLinkTest extends TestCase
     {
         $path = $this->path($this->sale());
 
-        $this->get($path . '.')->assertOk()->assertSee('COSRX Advanced Snail 96 Mucin Power Essence');
-        $this->get($path . ',')->assertOk();
+        $this->get($path . '.')->assertOk()->assertSee('name="digits"', false);
+        $this->unlock($path . '.')->assertOk()->assertSee('COSRX Advanced Snail 96 Mucin Power Essence');
+        $this->unlock($path . ',')->assertOk();
     }
 
     public function test_nothing_under_the_receipt_address_falls_through_to_the_shops_own_pages(): void
@@ -408,10 +428,13 @@ class PosReceiptLinkTest extends TestCase
 
     public function test_the_page_is_private_uncached_and_tells_nobody_its_address(): void
     {
-        $open   = $this->get($this->path($this->sale()))->assertOk();
+        $path   = $this->path($this->sale());
+        $lock   = $this->get($path)->assertOk();
+        $open   = $this->unlock($path)->assertOk();
+        $wrong  = $this->unlock($path, '0000')->assertStatus(422);
         $closed = $this->get('/r/BCDFGHJKMNPQRSTV')->assertNotFound();
 
-        foreach ([$open, $closed] as $response) {
+        foreach ([$lock, $open, $wrong, $closed] as $response) {
             $cache = (string) $response->headers->get('Cache-Control');
             $this->assertStringContainsString('no-store', $cache);
             $this->assertStringContainsString('private', $cache);
@@ -449,6 +472,17 @@ class PosReceiptLinkTest extends TestCase
             StartSession::class, EncryptCookies::class] as $never) {
             $this->assertNotContains($never, $running, $never . ' runs on the receipt page');
         }
+
+        // The lock's form posts to the same address, and stays just as bare.
+        $lock    = Route::getRoutes()->match(Request::create('/r/BCDFGHJKMNPQRSTV', 'POST'));
+        $running = app('router')->gatherRouteMiddleware($lock);
+
+        $this->assertSame('pos.receipt.unlock', $lock->getName());
+
+        foreach ([QueueLandingEvents::class, CaptureMetaClickIds::class, CaptureTikTokClickId::class,
+            StartSession::class, EncryptCookies::class] as $never) {
+            $this->assertNotContains($never, $running, $never . ' runs on the receipt lock');
+        }
     }
 
     public function test_the_page_stays_outside_the_shop_when_the_routes_are_cached_as_on_the_live_site(): void
@@ -472,7 +506,14 @@ class PosReceiptLinkTest extends TestCase
         }
         $this->assertContains(\Illuminate\Routing\Middleware\ThrottleRequests::class . ':receipt-page', $running);
 
-        $response = $this->get($path)->assertOk()->assertSee('COSRX Advanced Snail 96 Mucin Power Essence');
+        $posted = app('router')->gatherRouteMiddleware(Route::getRoutes()->match(Request::create($path, 'POST')));
+        foreach ([StartSession::class, EncryptCookies::class, \App\Http\Middleware\VerifyCsrfToken::class] as $never) {
+            $this->assertNotContains($never, $posted, $never . ' runs on the receipt lock once routes are cached');
+        }
+        $this->assertContains(\Illuminate\Routing\Middleware\ThrottleRequests::class . ':receipt-unlock', $posted);
+
+        $this->get($path)->assertOk()->assertSee('name="digits"', false)->assertDontSee('COSRX');
+        $response = $this->unlock($path)->assertOk()->assertSee('COSRX Advanced Snail 96 Mucin Power Essence');
         $this->assertSame([], $response->headers->getCookies());
         $this->assertSame('no-referrer', $response->headers->get('Referrer-Policy'));
 
@@ -513,7 +554,7 @@ class PosReceiptLinkTest extends TestCase
         // The page leaves it out (owner, 2026-11-14).
         Settings::group('site')->set(['site_receipt_footer' => "Exchange within 3 days with this receipt.\nNo cash refund."]);
 
-        $this->get($this->path($this->sale()))
+        $this->unlock($this->path($this->sale()))
             ->assertOk()
             ->assertSee('COSRX Advanced Snail 96 Mucin Power Essence')
             ->assertDontSee('Exchange within 3 days')
@@ -548,13 +589,19 @@ class PosReceiptLinkTest extends TestCase
         // What fetches a link by itself when an SMS is forwarded into a chat.
         foreach (['facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)', 'WhatsApp/2.23.20.0 A',
             'TelegramBot (like TwitterBot)', 'curl/8.4.0', ''] as $robot) {
-            $this->withHeader('User-Agent', $robot)->get($path)->assertOk();
+            // It reaches the lock and nothing of the sale - there is no
+            // receipt in it to preview.
+            $this->withHeader('User-Agent', $robot)->get($path)->assertOk()->assertDontSee('COSRX');
         }
 
         $this->assertSame(0, (int) $link()->open_count);
         $this->assertNull($link()->first_opened_at);
 
         $this->withHeader('User-Agent', self::PHONE)->get($path)->assertOk();
+        $this->assertSame(0, (int) $link()->open_count, 'the lock alone is not an opening');
+
+        // Whoever answers the lock has both keys: that is the opening.
+        $this->withHeader('User-Agent', self::PHONE)->post($path, ['digits' => '5678'])->assertOk();
 
         $this->assertSame(1, (int) $link()->open_count);
     }
@@ -620,7 +667,7 @@ class PosReceiptLinkTest extends TestCase
         $this->databaseFailsOnReceiptLinks();
 
         try {
-            PosReceipt::open($token);
+            PosReceipt::find($token);
             $this->fail('The database failure did not reach the caller.');
         } catch (\RuntimeException $exception) {
             $trace = $exception->getTraceAsString();
@@ -630,6 +677,179 @@ class PosReceiptLinkTest extends TestCase
                 $this->assertStringNotContainsString(substr($token, $i, 8), $trace, 'part of the secret is in the stack trace');
             }
         }
+    }
+
+    // ---- the lock: the link alone opens nothing ----------------------------
+
+    /** The page without its style block, whose random nonce could spell anything. */
+    private function words(TestResponse $response): string
+    {
+        return (string) preg_replace('#<style.*?</style>#s', '', $response->getContent());
+    }
+
+    public function test_the_link_alone_shows_a_lock_and_nothing_of_the_sale(): void
+    {
+        $order = $this->sale();
+
+        $response = $this->get($this->path($order))->assertOk()
+            // The owner's wording (2026-12-05): "apner mobile number er last 4 digit din".
+            ->assertSee('Enter the last 4 digits of your mobile number.')
+            ->assertSee('আপনার মোবাইল নম্বরের শেষ ৪ ডিজিট দিন।')
+            ->assertDontSee('this SMS was sent to')
+            ->assertSee('name="digits"', false)
+            ->assertSee('method="post"', false);
+
+        $words = $this->words($response);
+        foreach (['COSRX', 'Beauty of Joseon', $order->order_serial_no, 'Fatema', '4050', '2600',
+            // Not a digit of the number it is waiting for.
+            '5678', '1712'] as $private) {
+            $this->assertStringNotContainsString($private, $words, "the lock gives away \"{$private}\"");
+        }
+
+        $link = PosReceiptLink::where('order_id', $order->id)->firstOrFail();
+        $this->assertSame(0, (int) $link->open_count, 'looking at the lock is not opening the receipt');
+        $this->assertNull($link->first_opened_at);
+    }
+
+    public function test_the_last_four_digits_of_the_customers_number_open_the_receipt(): void
+    {
+        $order = $this->sale();
+
+        $this->unlock($this->path($order), '5678')
+            ->assertOk()
+            ->assertSee('#' . $order->order_serial_no)
+            ->assertSee('COSRX Advanced Snail 96 Mucin Power Essence');
+    }
+
+    public function test_wrong_digits_show_nothing_and_say_how_many_tries_are_left(): void
+    {
+        $order = $this->sale();
+        $path  = $this->path($order);
+
+        $this->unlock($path, '1234')
+            ->assertStatus(422)
+            ->assertSee('does not match')
+            ->assertSee('4 tries left')
+            ->assertSee('name="digits"', false)
+            ->assertDontSee('COSRX')
+            ->assertDontSee($order->order_serial_no);
+
+        $link = PosReceiptLink::where('order_id', $order->id)->firstOrFail();
+        $this->assertSame(1, (int) $link->wrong_tries);
+        $this->assertSame(0, (int) $link->open_count);
+
+        // A slip is forgiven: the right digits still open it.
+        $this->unlock($path)->assertOk()->assertSee('COSRX Advanced Snail 96 Mucin Power Essence');
+    }
+
+    public function test_five_wrong_tries_lock_the_link_for_good(): void
+    {
+        $this->travelTo('2026-11-13 20:00:00');
+        $order = $this->sale();
+        $path  = $this->path($order);
+
+        foreach (['0000', '1111', '2222', '3333'] as $guess) {
+            $this->unlock($path, $guess)->assertStatus(422);
+        }
+        $this->unlock($path, '4444')
+            ->assertNotFound()
+            ->assertSee('This receipt link is locked')
+            ->assertDontSee('COSRX');
+
+        // Not even the right digits open it now.
+        $this->unlock($path)->assertNotFound()->assertSee(self::CLOSED)->assertDontSee('COSRX');
+        $this->get($path)->assertNotFound()->assertSee(self::CLOSED);
+
+        $link = PosReceiptLink::where('order_id', $order->id)->firstOrFail();
+        $this->assertNull($link->token_hash, 'the fingerprint is erased: this link can never open again');
+        $this->assertSame(5, (int) $link->wrong_tries);
+        $this->assertSame('2026-11-13 20:00:00', $link->locked_at->format('Y-m-d H:i:s'));
+        $this->assertSame(PosReceiptLink::LOCKED, $link->state());
+        $this->assertNotNull(Order::find($order->id), 'the sale stays on record');
+    }
+
+    public function test_digits_typed_on_a_bangla_keyboard_open_it_too(): void
+    {
+        $this->unlock($this->path($this->sale()), '৫৬৭৮')
+            ->assertOk()
+            ->assertSee('COSRX Advanced Snail 96 Mucin Power Essence');
+    }
+
+    public function test_anything_that_is_not_four_digits_is_asked_again_without_using_up_a_try(): void
+    {
+        $order = $this->sale();
+        $path  = $this->path($order);
+
+        foreach (['', '567', '56789', 'abcd', '56 78x'] as $typed) {
+            $this->unlock($path, $typed)->assertStatus(422)->assertSee('exactly 4 digits')->assertDontSee('COSRX');
+        }
+        // A list where the digits belong is not a guess either.
+        $this->post($path, ['digits' => ['5678']])->assertStatus(422)->assertDontSee('COSRX');
+
+        $this->assertSame(0, (int) PosReceiptLink::where('order_id', $order->id)->firstOrFail()->wrong_tries);
+    }
+
+    public function test_a_link_with_no_number_on_record_can_never_be_opened(): void
+    {
+        [, $url] = PosReceipt::issue($this->sale());
+        $path    = (string) parse_url($url, PHP_URL_PATH);
+
+        $this->get($path)->assertNotFound()->assertSee(self::CLOSED);
+        $this->unlock($path, '0000')->assertNotFound()->assertDontSee('COSRX');
+    }
+
+    public function test_one_machine_cannot_keep_guessing_digits(): void
+    {
+        for ($i = 0; $i < 20; $i++) {
+            $this->unlock('/r/BCDFGHJKMNPQRSTV', '0000')->assertNotFound();
+        }
+
+        $this->unlock('/r/BCDFGHJKMNPQRSTV', '0000')->assertStatus(429);
+    }
+
+    public function test_the_lock_sends_its_digits_only_to_its_own_address_and_leaves_nothing_on_the_phone(): void
+    {
+        $path = $this->path($this->sale());
+
+        $lock = $this->get($path)->assertOk();
+        $this->assertStringContainsString("form-action 'self'", (string) $lock->headers->get('Content-Security-Policy'));
+        // The form names no address: it posts back to the one it is on.
+        $this->assertDoesNotMatchRegularExpression('/<form[^>]*\saction\s*=/i', $lock->getContent());
+        $this->assertSame([], $lock->headers->getCookies());
+
+        $receipt = $this->unlock($path)->assertOk();
+        $this->assertStringContainsString("form-action 'none'", (string) $receipt->headers->get('Content-Security-Policy'));
+        $this->assertStringNotContainsString('<form', $receipt->getContent());
+        $this->assertSame([], $receipt->headers->getCookies(), 'opening it leaves nothing on the phone');
+        $this->assertStringContainsString('no-store', (string) $receipt->headers->get('Cache-Control'));
+    }
+
+    public function test_the_sale_page_says_how_many_wrong_numbers_were_typed_and_when_they_locked_the_link(): void
+    {
+        $owner = $this->owner();
+
+        $this->travelTo('2026-11-13 20:00:00');
+        $order = $this->sale();
+        $path  = $this->path($order);
+        PosReceiptLink::where('order_id', $order->id)->firstOrFail()->forceFill(['sent_at' => now()])->save();
+
+        $this->unlock($path, '0000')->assertStatus(422);
+
+        Sanctum::actingAs($owner);
+        $one = $this->getJson('/api/admin/pos-order/show/' . $order->id)->assertOk();
+        $one->assertJsonPath('data.receipt_links.0.state', 'open');
+        $one->assertJsonPath('data.receipt_links.0.wrong_tries', 1);
+        $one->assertJsonPath('data.receipt_links.0.locked_at', null);
+
+        foreach (['1111', '2222', '3333', '4444'] as $guess) {
+            $this->unlock($path, $guess);
+        }
+
+        $after = $this->getJson('/api/admin/pos-order/show/' . $order->id)->assertOk();
+        $after->assertJsonPath('data.receipt_links.0.state', 'locked');
+        $after->assertJsonPath('data.receipt_links.0.wrong_tries', 5);
+        $after->assertJsonPath('data.receipt_links.0.locked_at', AppLibrary::datetime('2026-11-13 20:00:00'));
+        $after->assertJsonPath('data.receipt_links.0.open_count', 0);
     }
 
     // ---- the history the shop keeps ---------------------------------------
@@ -662,7 +882,7 @@ class PosReceiptLinkTest extends TestCase
         $hash = $link->token_hash;
 
         $this->travelTo('2026-11-13 20:00:00');
-        $this->get($path)->assertOk();
+        $this->unlock($path)->assertOk();
 
         Sanctum::actingAs($owner);
         $response = $this->getJson('/api/admin/pos-order/show/' . $order->id)->assertOk();

@@ -251,8 +251,8 @@
   </button>
 
 
-  <ReceiptComponent :order="order" />
-  <PaymentComponent ref="payment" v-on:orderSubmit="orderSubmit" :amount="payable.total"
+  <ReceiptComponent :order="order" :e-receipt="eReceipt" />
+  <PaymentComponent ref="payment" v-on:orderSubmit="orderSubmit" :amount="payable.total" :recipient="eReceiptRecipient"
     :total="currencyFormat(payable.total, setting.site_digit_after_decimal_point, setting.site_default_currency_symbol, setting.site_currency_position)" />
 </template>
 <script>
@@ -277,6 +277,7 @@ import PaymentComponent from "./PaymentComponent";
 import PoscustomerComponent from './PosCustomerComponent';
 import posPaymentMethodEnum from "../../../enums/modules/posPaymentMethodEnum";
 import BarcodeProductComponent from "./BarcodeProductComponent.vue";
+import { recipient, follow } from "./posEReceipt";
 import axios from "axios";
 
 // "Sale By" is remembered per device: a salesperson picks themselves once at
@@ -300,6 +301,9 @@ export default {
         isActive: false,
       },
       order: {},
+      // What became of the e-receipt of the sale on screen - { state, phone,
+      // reason } - or null for a sale that did not ask for one.
+      eReceipt: null,
       employees: [],
       discount: null,
       checkoutProps: {
@@ -368,6 +372,14 @@ export default {
       // The picker searches the label and nothing else (see appService).
       return appService.customerOptions(this.$store.getters['user/lists']);
     },
+    // Who an e-receipt of this sale would go to, or null when the chosen
+    // customer cannot be reached (the Walking Customer, or no number). Read
+    // from the list as the API sent it: `customers` above relabels the name
+    // to "name - phone".
+    eReceiptRecipient: function () {
+      const chosen = (this.$store.getters['user/lists'] || []).find((customer) => customer.id === this.checkoutProps.form.customer_id);
+      return recipient(chosen);
+    },
     outlets: function () {
       return this.$store.getters['outlet/lists'];
     },
@@ -421,6 +433,15 @@ export default {
     this.outletList();
     this.customerList();
     this.employeeList();
+  },
+  created() {
+    // Stops asking a sale how its e-receipt went (followEReceipt). Not data:
+    // nothing on screen depends on it.
+    this.stopEReceipt = null;
+  },
+  beforeUnmount() {
+    // Leaving the till: nobody is left to be told how the SMS went.
+    this.followEReceipt(null, null);
   },
   methods: {
     hideTarget: function (id, cClass) {
@@ -699,6 +720,9 @@ export default {
       }
       this.submitting = true;
       this.loading.isActive = true;
+      // E-receipt chosen in the payment box: who it goes to, as the cashier
+      // saw it there. The server checks the customer again before the sale.
+      const sendTo = data.e_receipt ? this.eReceiptRecipient : null;
       this.form = {
         customer_id: this.checkoutProps.form.customer_id,
         outlet_id: this.checkoutProps.form.outlet_id,
@@ -715,10 +739,13 @@ export default {
         pos_received_amount: data.pos_received_amount,
         // The parts of a split payment; null for a single method.
         pos_payments: data.pos_payments || null,
+        // The bill goes to the customer by SMS instead of on paper.
+        e_receipt: !!sendTo,
         products: JSON.stringify(this.posCartProducts)
       }
       this.$store.dispatch('posOrder/save', this.form).then(orderResponse => {
         this.submitting = false;
+        this.followEReceipt(orderResponse.data.data.id, sendTo);
         this.$store.dispatch('posCart/resetCart').then(res => {
           this.checkoutProps.form.pos_payment_method = posPaymentMethodEnum.CASH;
           this.checkoutProps.form.pos_payment_note = "";
@@ -753,6 +780,28 @@ export default {
           // went away and the till looked frozen. Say what happened.
           alertService.error(body.message || this.$t('message.something_wrong'));
         }
+      });
+    },
+    // The e-receipt's SMS leaves after the till has its answer - the sale
+    // never waits for the SMS company - so the sale is asked for its receipt
+    // link until that has one: sent, or not sent and why. The receipt on
+    // screen says which. A new sale, or leaving the till, stops the asking
+    // for the one before, so its answer never lands on the wrong receipt.
+    followEReceipt: function (orderId, sendTo) {
+      if (this.stopEReceipt) {
+        this.stopEReceipt();
+        this.stopEReceipt = null;
+      }
+      if (!sendTo) {
+        this.eReceipt = null;
+        return;
+      }
+      this.eReceipt = { state: 'sending', phone: sendTo.phone, reason: '' };
+      this.stopEReceipt = follow({
+        load: () => axios.get(`admin/pos-order/show/${orderId}`).then((res) => res.data.data.receipt_links),
+        tell: (status) => {
+          this.eReceipt = { ...status, phone: sendTo.phone };
+        },
       });
     },
     orderPayment: function () {

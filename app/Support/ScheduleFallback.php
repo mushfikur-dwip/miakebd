@@ -64,6 +64,9 @@ class ScheduleFallback
             'meta-events' => [60, fn () => self::sendMetaEvents()],
             'tiktok-events' => [60, fn () => self::sendTikTokEvents()],
             'placed-order-notifications' => [60, fn () => \App\Services\PlacedOrderNotifications::deliver()],
+            // The text to a shopper who left checkout unfinished five minutes
+            // ago. Up here with the per-minute jobs: it is worth nothing late.
+            'checkout-lead-sms' => [60, fn () => Artisan::call('checkout-leads:sms')],
             // Steadfast parcel statuses for the Online Orders list (and the
             // order turning Delivered when Steadfast delivered it).
             'steadfast-status' => [600, fn () => Artisan::call('steadfast:sync-status', ['--limit' => 40])],
@@ -84,6 +87,8 @@ class ScheduleFallback
             'checkout-lead-alerts' => [300, fn () => Artisan::call('checkout-leads:notify')],
             // Clears out checkout_leads rows not seen in 90 days.
             'checkout-lead-prune' => [86400, fn () => Artisan::call('checkout-leads:prune')],
+            // The AI adviser's chats older than 60 days (never what she was taught).
+            'adviser-prune' => [86400, fn () => Artisan::call('adviser:prune')],
             // Last on purpose: the MySQL cache table growing for ever matters,
             // but never before an ad event, the feed or a review reminder.
             'cache-prune' => [86400, fn () => CachePrune::expired()],

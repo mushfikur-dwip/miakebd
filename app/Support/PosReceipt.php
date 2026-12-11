@@ -20,6 +20,11 @@ use Illuminate\Support\Carbon;
  * of the table - a backup, an export - holds nothing that opens a receipt.
  * The secret itself exists in the SMS and nowhere else.
  *
+ * The address alone opens nothing (since 2026-12-04). It leads to a lock
+ * that asks for the last four digits of the number the SMS went to, and five
+ * wrong answers close the link for good - see unlock(). A link somebody was
+ * forwarded, or read off a screen, is therefore not the receipt.
+ *
  * A link opens for VALID_DAYS from the moment it is made. The check is made
  * when the link is used, so it stops on the minute whether or not anything
  * else runs; destroying it (the hourly `receipts:destroy-expired`, or the
@@ -32,6 +37,12 @@ final class PosReceipt
     public const VALID_DAYS = 3;
 
     public const TOKEN_LENGTH = 16;
+
+    /** How many digits of the customer's number the link asks for. */
+    public const KEY_LENGTH = 4;
+
+    /** The wrong answer that locks a link for good. */
+    public const MAX_WRONG_TRIES = 5;
 
     /** The width of pos_receipt_links.failure. */
     public const FAILURE_LENGTH = 190;
@@ -65,20 +76,20 @@ final class PosReceipt
     }
 
     /**
-     * The link an address opens, counted as opened - or null for anything
-     * that should show nothing: a made-up or altered secret, a link past its
-     * three days (destroyed here and now), one already destroyed, or one
-     * whose sale is gone.
+     * The link an address belongs to - or null for anything that should show
+     * nothing: a made-up or altered secret, a link past its three days
+     * (destroyed here and now), one already destroyed or locked, one whose
+     * sale is gone, or one with no number on record to check its holder
+     * against.
      *
-     * $counted is false for a visit that is not the customer's - a chat
-     * app's link preview fetching the page - which still gets the receipt
-     * but leaves the history's "opened" figures alone.
+     * Finding it opens nothing and counts nothing: the receipt is shown only
+     * once unlock() has been given the right digits.
      *
      * The address is marked sensitive, here and wherever else it is passed:
      * a stack trace prints the first fifteen characters of every text
      * argument, the secret is sixteen, and traces are written to the log.
      */
-    public static function open(#[\SensitiveParameter] string $address, ?Carbon $now = null, bool $counted = true): ?PosReceiptLink
+    public static function find(#[\SensitiveParameter] string $address, ?Carbon $now = null): ?PosReceiptLink
     {
         $token = self::tokenIn($address);
         if ($token === null) {
@@ -102,14 +113,83 @@ final class PosReceipt
             return null;
         }
 
-        if ($counted) {
+        return self::keyOf($link) === null ? null : $link;
+    }
+
+    /**
+     * The second key. The address used to be the only one, so whoever was
+     * forwarded the SMS, or read the link off a screen or out of a browser's
+     * history, had the receipt. Now the link asks for the last four digits
+     * of the number its SMS went to - which the address does not say and the
+     * page never shows.
+     *
+     * True when $typed (four Latin digits, see typedKey()) is right: the
+     * receipt may be shown, and the opening is counted for the history. A
+     * chat app's link preview used to be told apart from the customer here;
+     * it no longer needs to be, because a preview fetches the address and
+     * gets the lock - it never answers it.
+     *
+     * False when it is wrong. Each wrong answer is counted on the link, in
+     * the database, and the fifth locks it: the fingerprint is erased, so
+     * not even the right digits open it afterwards. Four digits are ten
+     * thousand possibilities; five tries are all anyone gets at them.
+     */
+    public static function unlock(PosReceiptLink $link, #[\SensitiveParameter] string $typed, ?Carbon $now = null): bool
+    {
+        $now = $now ?: now();
+        $key = self::keyOf($link);
+
+        if ($key !== null && hash_equals($key, $typed)) {
             // Both are single statements the database settles, so two phones
             // opening it together are both counted and the first time is kept.
             PosReceiptLink::whereKey($link->id)->whereNull('first_opened_at')->update(['first_opened_at' => $now]);
             PosReceiptLink::whereKey($link->id)->increment('open_count', 1, ['last_opened_at' => $now]);
+
+            return true;
         }
 
-        return $link;
+        // One statement, so two wrong answers sent together are both counted.
+        PosReceiptLink::whereKey($link->id)->increment('wrong_tries');
+        $link->refresh();
+
+        if ($link->triesLeft() === 0) {
+            self::destroy($link, $now);
+            $link->forceFill(['locked_at' => $now])->save();
+        }
+
+        return false;
+    }
+
+    /**
+     * The digits that open a link: the last four of the number its SMS went
+     * to, as recorded when it was sent. Null when there is no such number -
+     * a link like that can never be opened.
+     */
+    public static function keyOf(PosReceiptLink $link): ?string
+    {
+        $digits = (string) preg_replace('/[^0-9]/', '', (string) $link->phone);
+
+        return strlen($digits) >= self::KEY_LENGTH ? substr($digits, -self::KEY_LENGTH) : null;
+    }
+
+    /**
+     * What was typed at the lock, as four Latin digits - or null when it is
+     * not four digits, which is a slip to ask again about and not a guess.
+     * Bengali digits from a Bangla keyboard count as the digits they are.
+     */
+    public static function typedKey(#[\SensitiveParameter] mixed $typed): ?string
+    {
+        if (!is_string($typed) && !is_int($typed)) {
+            return null;
+        }
+
+        $typed = strtr((string) $typed, [
+            '০' => '0', '১' => '1', '২' => '2', '৩' => '3', '৪' => '4',
+            '৫' => '5', '৬' => '6', '৭' => '7', '৮' => '8', '৯' => '9',
+        ]);
+        $typed = (string) preg_replace('/\s+/u', '', $typed);
+
+        return preg_match('/^[0-9]{' . self::KEY_LENGTH . '}$/', $typed) ? $typed : null;
     }
 
     /**

@@ -19,6 +19,7 @@ import { customer } from "./modules/customer";
 import { customerAddress } from "./modules/customerAddress";
 import { customerFollowUp } from "./modules/customerFollowUp";
 import { searchLog } from "./modules/searchLog";
+import { adviser } from "./modules/adviser";
 import { priceSheet } from "./modules/priceSheet";
 import { wishlistBox } from "./modules/wishlistBox";
 import { customerWallet } from "./modules/customerWallet";
@@ -115,6 +116,7 @@ export const adminModules = {
     customerAddress,
     customerFollowUp,
     searchLog,
+    adviser,
     priceSheet,
     wishlistBox,
     customerWallet,

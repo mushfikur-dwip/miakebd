@@ -14,6 +14,8 @@ use App\Http\Controllers\Admin\CampaignProductController;
 use App\Http\Controllers\Admin\CityController;
 use App\Http\Controllers\Admin\CompanyController;
 use App\Http\Controllers\Admin\CookiesController;
+use App\Http\Controllers\Admin\AdviserAiController;
+use App\Http\Controllers\Admin\AdviserController;
 use App\Http\Controllers\Admin\CountryCodeController;
 use App\Http\Controllers\Admin\CountryController;
 use App\Http\Controllers\Admin\CouponController;
@@ -105,6 +107,8 @@ use App\Http\Controllers\Frontend\BlogController as FrontendBlogController;
 use App\Http\Controllers\Frontend\CampaignController as FrontendCampaignController;
 use App\Http\Controllers\Frontend\CheckoutLeadController;
 use App\Http\Controllers\Frontend\CookiesController as FrontendCookiesController;
+use App\Http\Controllers\Frontend\AdviserController as FrontendAdviserController;
+use App\Http\Controllers\Frontend\AdviserChatController as FrontendAdviserChatController;
 use App\Http\Controllers\Frontend\CountryCodeController as FrontendCountryCodeController;
 use App\Http\Controllers\Frontend\CountryStateCityController as FrontendCountryStateCityController;
 use App\Http\Controllers\Frontend\CouponController as FrontendCouponController;
@@ -717,6 +721,39 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'branch',
         Route::patch('/{lead}', [IncompleteOrderController::class, 'update']);
     });
 
+    // Admin -> AI Helper: the storefront mascot's switch, name, greeting and
+    // daily counters (`settings` permission, set in the controller). The
+    // probe holds a request open to measure the host's ceiling; it stays
+    // until the owner has run it once on the live host.
+    Route::prefix('adviser')->group(function () {
+        Route::get('/', [AdviserController::class, 'index']);
+        Route::match(['put', 'patch'], '/', [AdviserController::class, 'update']);
+        Route::get('/probe', [AdviserController::class, 'probe'])->middleware('throttle:6,1,adviser-probe');
+
+        // Her AI (2026-12-06): the Claude API key the owner pastes, the
+        // model, the daily cap and the notes that teach her. The key has its
+        // own two addresses, so saving the settings can never change it.
+        Route::prefix('ai')->group(function () {
+            Route::get('/', [AdviserAiController::class, 'index']);
+            Route::match(['put', 'patch'], '/', [AdviserAiController::class, 'update']);
+            Route::put('/key', [AdviserAiController::class, 'key']);
+            Route::delete('/key', [AdviserAiController::class, 'forget']);
+            // Asks the API which models the key can use. Spends nothing.
+            Route::post('/check', [AdviserAiController::class, 'check'])->middleware('throttle:6,1,adviser-check');
+            // Improve her brain: the lessons.
+            Route::post('/lessons', [AdviserAiController::class, 'teach']);
+            Route::match(['put', 'patch'], '/lessons/{lesson}', [AdviserAiController::class, 'reteach']);
+            Route::delete('/lessons/{lesson}', [AdviserAiController::class, 'unteach']);
+            // "Ask her": the owner's try-box. Each question costs a little
+            // on the owner's key, so it has its own, tighter, limit.
+            Route::post('/ask', [AdviserAiController::class, 'ask'])->middleware('throttle:20,1,adviser-ask-staff');
+            Route::post('/ask/more', [AdviserAiController::class, 'askMore'])->middleware('throttle:60,1,adviser-ask-staff-more');
+            // The chat log.
+            Route::get('/chats', [AdviserAiController::class, 'chats']);
+            Route::get('/chats/{token}', [AdviserAiController::class, 'chat']);
+        });
+    });
+
     Route::prefix('search-log')->group(function () {
         Route::get('/', [SearchLogController::class, 'index']);
         Route::delete('/{searchLog}', [SearchLogController::class, 'destroy']);
@@ -1145,6 +1182,33 @@ Route::group(['prefix' => 'frontend'], function () {
         Route::get('/show-with-trashed/{product:slug}', [FrontendProductController::class, 'showWithTrashed'])->withTrashed();
     });
 
+    // The storefront adviser (the mascot's chat panel, 2026-12-05). Its
+    // answers hold products, so they are cached per anonymous visitor class
+    // like every listing above and never `,shared`; nothing in them is about
+    // the visitor. No route here may answer 401.
+    //
+    // The two questions share one limit, and it sits in front of the cache:
+    // an answer is worked out from whole product types, and the question's
+    // words are the cache key, so without a limit anyone could make the
+    // server work one out again and again by changing a letter. Sixty a
+    // minute is far above a shopper (one question per quiz), also where a
+    // mobile carrier puts many shoppers behind one address.
+    Route::prefix('adviser')->group(function () {
+        Route::get('/routine', [FrontendAdviserController::class, 'routine'])->middleware(['throttle:60,1,adviser-ask', 'cache.public:120']);
+        Route::get('/find', [FrontendAdviserController::class, 'find'])->middleware(['throttle:60,1,adviser-ask', 'cache.public:120']);
+        // Counters only: reads the event's name and always answers 204.
+        Route::post('/event', [FrontendAdviserController::class, 'event'])->middleware('throttle:60,1,adviser-event');
+        // The frequent questions: the same list for everybody, so cached.
+        Route::get('/faq', [FrontendAdviserController::class, 'faq'])->middleware(['throttle:60,1,adviser-faq', 'cache.public:300']);
+
+        // The AI chat (2026-12-06). An answer belongs to one customer, so
+        // these are never cached. Both always answer 200 with a `state`
+        // (AdviserChatController). A new message may cost money, so it has
+        // the tighter limit; `more` only carries an open message on.
+        Route::post('/chat', [FrontendAdviserChatController::class, 'say'])->middleware('throttle:20,1,adviser-chat');
+        Route::post('/chat/more', [FrontendAdviserChatController::class, 'more'])->middleware('throttle:60,1,adviser-chat-more');
+    });
+
     Route::prefix('page')->middleware('cache.public:300,shared')->group(function () {
         Route::get('/', [FrontendPageController::class, 'index']);
         Route::get('/show/{page:slug}', [FrontendPageController::class, 'show']);
@@ -1296,6 +1360,11 @@ Route::group(['prefix' => 'frontend'], function () {
     // The checkout form's autosave - saves the shopper's details and basket
     // as they type, so staff can call about it if they never finish (App\Services\CheckoutLeadCapture).
     Route::post('/checkout-lead', [CheckoutLeadController::class, 'store'])->middleware('throttle:120,1,checkout-lead');
+    // The link in the "your order is waiting" text: the shopper's products as
+    // they can be bought now, for the /c/{code} page to put back in the basket
+    // (App\Services\CheckoutLeadBasket). Never cache.public: the same address
+    // answers "expired" once the shopper has ordered.
+    Route::get('/checkout-lead/basket/{code}', [CheckoutLeadController::class, 'basket'])->middleware('throttle:30,1,checkout-lead-basket');
 
     Route::prefix('country-state-city')->group(function () {
         Route::get('/countries', [FrontendCountryStateCityController::class, 'countries']);

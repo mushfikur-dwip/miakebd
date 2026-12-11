@@ -32,7 +32,7 @@ class BlogPublishSetTest extends TestCase
     {
         [$taxonomy, $posts] = PublishBlogSet::load(PublishBlogSet::directory());
 
-        $this->assertCount(70, $posts);
+        $this->assertCount(75, $posts);
         $this->assertCount(1, array_filter($posts, fn ($post) => $post['featured']));
         $slugs = array_column($posts, 'slug');
         $catalogue = ['https://suglow.com/product/', 'https://suglow.com/product-category/', 'https://suglow.com/brand/',
@@ -80,7 +80,7 @@ class BlogPublishSetTest extends TestCase
 
         $this->artisan('blog:publish-set')->assertSuccessful();
 
-        $this->assertSame(70, BlogPost::published()->count());
+        $this->assertSame(75, BlogPost::published()->count());
         $this->assertSame(Status::INACTIVE, BlogCategory::where('slug', 'test')->value('status'));
         $this->assertSame(9, BlogCategory::where('status', Status::ACTIVE)->count());
         $this->assertSame(17, BlogTag::count());
@@ -97,7 +97,7 @@ class BlogPublishSetTest extends TestCase
         // A staff edit survives a second run, and nothing is duplicated.
         $post->update(['title' => 'Edited by staff']);
         $this->artisan('blog:publish-set')->assertSuccessful();
-        $this->assertSame(70, BlogPost::count());
+        $this->assertSame(75, BlogPost::count());
         $this->assertSame('Edited by staff', $post->fresh()->title);
         $this->assertCount(1, $post->fresh()->getMedia('blog-post-cover'));
     }

@@ -20,7 +20,8 @@ class PosReceiptLinkResource extends JsonResource
     {
         return [
             'id'              => (int) $this->id,
-            // open | destroyed | failed (its SMS never left) - PosReceiptLink::state().
+            // open | destroyed | failed (its SMS never left) | locked (wrong
+            // digits closed it) - PosReceiptLink::state().
             'state'           => $this->resource->state(),
             'phone'           => (string) $this->phone,
             'sent_at'         => $this->moment($this->sent_at),
@@ -29,6 +30,10 @@ class PosReceiptLinkResource extends JsonResource
             'failure'         => filled($this->failure) ? (string) $this->failure : null,
             'expires_at'      => $this->moment($this->expires_at),
             'open_count'      => (int) $this->open_count,
+            // Wrong digits typed at the link's lock, and when the fifth one
+            // closed it for good (state "locked").
+            'wrong_tries'     => (int) $this->wrong_tries,
+            'locked_at'       => $this->moment($this->locked_at),
             'first_opened_at' => $this->moment($this->first_opened_at),
             'last_opened_at'  => $this->moment($this->last_opened_at),
             'destroyed_at'    => $this->moment($this->destroyed_at),

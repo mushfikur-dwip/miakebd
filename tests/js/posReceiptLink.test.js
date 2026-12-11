@@ -80,6 +80,39 @@ test('an SMS the SMS company refused also shows what it answered', () => {
     assert.deepEqual(shown.lines, ['receipt_not_sent', 'receipt_refused answer=1007: Balance Insufficient']);
 });
 
+// 2026-12-04: the link opens only with the last 4 digits of the number its
+// SMS went to, and five wrong numbers lock it for good.
+test('a link locked by wrong numbers says when, after how many, and what happened before', () => {
+    const shown = describe(link({ state: 'locked', wrong_tries: 5, locked_at: '08:10 PM, 13-11-2026', destroyed_at: '08:10 PM, 13-11-2026' }), tr);
+
+    assert.equal(shown.title, 'receipt_state_locked');
+    assert.match(shown.tone, /red/);
+    assert.deepEqual(shown.lines, [
+        'receipt_sent at=07:47 PM, 13-11-2026 phone=+8801712345678',
+        'receipt_locked at=08:10 PM, 13-11-2026 n=5',
+        'receipt_never_opened',
+    ]);
+
+    // Opened by the customer first, locked by somebody else later.
+    const opened = describe(link({ state: 'locked', wrong_tries: 5, locked_at: '08:10 PM, 14-11-2026', open_count: 1, last_opened_at: '08:00 PM, 13-11-2026' }), tr);
+    assert.equal(opened.lines[2], 'receipt_opened n=1 at=08:00 PM, 13-11-2026');
+});
+
+test('wrong numbers typed into a link that is not locked are part of its history', () => {
+    const open = describe(link({ wrong_tries: 2 }), tr);
+    assert.deepEqual(open.lines, [
+        'receipt_sent at=07:47 PM, 13-11-2026 phone=+8801712345678',
+        'receipt_opens_until at=07:47 PM, 16-11-2026',
+        'receipt_not_opened_yet',
+        'receipt_wrong_tries n=2',
+    ]);
+
+    const gone = describe(link({ state: 'destroyed', destroyed_at: '08:00 PM, 16-11-2026', wrong_tries: 1 }), tr);
+    assert.equal(gone.lines[3], 'receipt_wrong_tries n=1');
+
+    assert.equal(describe(link({ wrong_tries: 0 }), tr).lines.length, 3, 'nothing to say when nobody typed a wrong number');
+});
+
 test('the sale page lists its receipt links and still compiles', async () => {
     const file = 'resources/js/components/admin/posOrders/PosOrderShowComponent.vue';
     const source = await read(file);
@@ -98,16 +131,25 @@ test('the wording exists in English and Bangla and names the same number of days
 
     for (const key of ['receipt_title', 'receipt_state_open', 'receipt_state_destroyed', 'receipt_state_failed', 'receipt_sent',
         'receipt_not_sent', 'receipt_refused', 'receipt_opens_until', 'receipt_closed', 'receipt_opened', 'receipt_not_opened_yet',
-        'receipt_never_opened', 'receipt_note', 'receipt_link_hint']) {
+        'receipt_never_opened', 'receipt_note', 'receipt_link_hint', 'receipt_state_locked', 'receipt_locked', 'receipt_wrong_tries']) {
         assert.equal((text.match(new RegExp('\\b' + key + ':', 'g')) || []).length, 2, key + ' is not in both languages');
     }
 
-    const days = Number((await read('app/Support/PosReceipt.php')).match(/const VALID_DAYS = (\d+);/)[1]);
+    const server = await read('app/Support/PosReceipt.php');
+    const days = Number(server.match(/const VALID_DAYS = (\d+);/)[1]);
     assert.equal(days, 3);
     assert.match(text, /receipt_note: "[^"]*\b3 days\b/);
     assert.match(text, /receipt_link_hint: "[^"]*\b3 days\b/);
     assert.match(text, /receipt_note: "[^"]*৩ দিন/);
     assert.match(text, /receipt_link_hint: "[^"]*৩ দিন/);
+
+    // The phone check: how many digits it asks for and how many wrong tries lock it.
+    assert.equal(Number(server.match(/const KEY_LENGTH = (\d+);/)[1]), 4);
+    assert.equal(Number(server.match(/const MAX_WRONG_TRIES = (\d+);/)[1]), 5);
+    assert.match(text, /receipt_note: "[^"]*\blast 4 digits\b[^"]*\b5 wrong\b/);
+    assert.match(text, /receipt_link_hint: "[^"]*\blast 4 digits\b/);
+    assert.match(text, /receipt_note: "[^"]*শেষ ৪ সংখ্যা[^"]*৫ বার ভুল/);
+    assert.match(text, /receipt_link_hint: "[^"]*শেষ ৪ সংখ্যা/);
 });
 
 test('settings tell the shop every word the till message may use, the receipt link among them', async () => {

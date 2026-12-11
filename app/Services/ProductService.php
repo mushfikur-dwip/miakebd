@@ -13,6 +13,7 @@ use App\Enums\BarcodeType;
 use App\Models\ProductTag;
 use App\Models\ProductTax;
 use App\Models\SlugRedirect;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use Illuminate\Http\Request;
 use App\Libraries\AppLibrary;
@@ -213,7 +214,9 @@ class ProductService
                     $slug = $baseSlug . '-' . $counter;
                     $counter++;
                 }
-                $this->product = Product::create($request->validated() + ['slug' => $slug, 'variation_price' => $request->selling_price]);
+                // "variations" is the list of variants ticked on the form: it
+                // is not a column, it is written further down.
+                $this->product = Product::create(Arr::except($request->validated(), ['variations']) + ['slug' => $slug, 'variation_price' => $request->selling_price]);
                 if ($request->tags) {
                     $tagItems = json_decode($request->tags, true);
                     foreach ($tagItems as $tagItem) {
@@ -246,6 +249,10 @@ class ProductService
                     file_put_contents($tempFilePath, $barcode);
                     $this->product->addMedia($tempFilePath)->toMediaCollection('product-barcode');
                 }
+
+                // The variants ticked on the Add Product form, in this same
+                // transaction: a product is never saved without them.
+                app(ProductVariationService::class)->storeMany($this->product, $request->validated()['variations'] ?? []);
             });
             return $this->product;
         } catch (Exception $exception) {

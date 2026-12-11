@@ -100,4 +100,39 @@ class BrandArtTest extends TestCase
             $this->assertFileExists(public_path('images/payment/' . $file), "images/payment/$file does not ship");
         }
     }
+
+    /**
+     * The adviser mascot (2026-12-05): eight short clips and eight stills in
+     * the chat panel's portrait, one small face on the launcher. The clips
+     * are fetched on a phone connection while a shopper is typing, so their
+     * size is part of the feature: 60 KB each at most, under 300 KB for all.
+     */
+    public function test_every_mascot_pose_ships_and_stays_small(): void
+    {
+        $js    = file_get_contents(resource_path('js/services/adviser/adviserArt.js'));
+        $total = 0;
+
+        foreach (['idle', 'hello', 'noting', 'thinking', 'found', 'celebrate', 'handover', 'caring'] as $pose) {
+            $this->assertStringContainsString('"' . $pose . '"', $js, "adviserArt.js does not know the $pose clip");
+
+            $file = public_path("images/art/mascot-$pose.mp4");
+            $this->assertFileExists($file, "the $pose clip does not ship");
+            $this->assertLessThanOrEqual(60 * 1024, filesize($file), "the $pose clip is over 60 KB");
+            $total += filesize($file);
+        }
+
+        $this->assertLessThan(300 * 1024, $total, 'the eight clips together are over 300 KB');
+
+        foreach (['idle', 'noting', 'thinking', 'found', 'celebrate', 'handover', 'caring', 'oops'] as $pose) {
+            $this->assertStringContainsString('"' . $pose . '"', $js, "adviserArt.js does not know the $pose still");
+
+            $file = public_path("images/art/mascot-$pose.webp");
+            $this->assertFileExists($file, "the $pose still does not ship");
+            $this->assertLessThanOrEqual(40 * 1024, filesize($file), "the $pose still is over 40 KB");
+        }
+
+        $this->assertStringContainsString('"mascot-launcher.webp"', $js);
+        $this->assertFileExists(public_path('images/art/mascot-launcher.webp'));
+        $this->assertLessThanOrEqual(12 * 1024, filesize(public_path('images/art/mascot-launcher.webp')), 'the launcher face is over 12 KB');
+    }
 }

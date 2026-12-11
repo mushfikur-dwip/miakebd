@@ -17,6 +17,12 @@
                 </button>
             </div>
 
+            <!-- What the automatic reminder texts of the last weeks brought
+                 back. Nothing until the first one has gone out. -->
+            <p class="incomplete-orders-sms-summary px-4 sm:px-5 pt-4 text-sm text-gray-600" v-if="smsSummaryText">
+                {{ smsSummaryText }}
+            </p>
+
             <form class="p-4 sm:p-5 flex flex-wrap items-end gap-3" @submit.prevent="runSearch">
                 <div class="col-12 sm:col-6 md:col-4 xl:col-3">
                     <label for="incompleteOrdersSearch" class="db-field-title after:hidden">{{ $t("label.search") }}</label>
@@ -41,6 +47,16 @@
                             <span class="text-xs text-gray-500" v-if="agoText(lead.last_seen_at)">{{ agoText(lead.last_seen_at) }}</span>
                         </div>
                         <span class="incomplete-orders-step db-table-badge bg-amber-100 text-amber-700">{{ $t(stepLabel(lead.step)) }}</span>
+                    </div>
+
+                    <!-- The automatic reminder text: sent and when, link
+                         opened, or not sent and why. -->
+                    <div class="mt-2 flex flex-wrap items-center gap-2" v-if="lead.sms">
+                        <span v-for="tag in smsTags(lead.sms)" :key="tag.key"
+                            class="incomplete-orders-sms db-table-badge inline-flex items-center gap-1" :class="tag.tone">
+                            <i :class="tag.icon" aria-hidden="true"></i>
+                            <span>{{ tag.text }}</span>
+                        </span>
                     </div>
 
                     <div class="mt-3 flex items-center gap-2" dir="ltr">
@@ -105,6 +121,7 @@ import PaginationBox from "../components/pagination/PaginationBox";
 import PaginationSMBox from "../components/pagination/PaginationSMBox";
 import alertService from "../../../services/alertService";
 import { timeAgo } from "../../../services/steadfastCourier";
+import { smsBadges, clockText } from "../../../services/leadSms";
 
 // The Incomplete Orders worklist (Task 5 of 2026-11-23-incomplete-orders).
 // Reads the Task 4 API directly through axios - no Vuex module - so this
@@ -136,6 +153,7 @@ export default {
                 ordered: 0,
                 closed: 0,
                 all: 0,
+                sms: { days: 30, sent: 0, opened: 0, ordered: 0 },
             },
             tabs: [
                 { id: "open", label: "label.lead_tab_open" },
@@ -154,7 +172,39 @@ export default {
         this.loadSummary();
         this.load();
     },
+    computed: {
+        // "Reminder SMS, last 30 days: 34 sent · 12 opened the link · 5 ordered
+        // afterwards" - blank until one has gone out, so a shop with the
+        // reminder switched off sees no line of zeros.
+        smsSummaryText() {
+            const sms = this.summary ? this.summary.sms : null;
+            if (!sms || !(Number(sms.sent) > 0)) {
+                return "";
+            }
+            return this.$t("label.lead_sms_summary", {
+                days: sms.days,
+                sent: sms.sent,
+                opened: sms.opened,
+                ordered: sms.ordered,
+            });
+        },
+    },
     methods: {
+        // The reminder text's tags for one card (services/leadSms.js decides
+        // which; this adds the words, the colour and the icon).
+        smsTags(sms) {
+            const looks = {
+                info: { tone: "bg-blue-100 text-blue-700", icon: "fa-solid fa-circle-check" },
+                good: { tone: "bg-green-100 text-green-700", icon: "fa-solid fa-user-check" },
+                bad: { tone: "bg-red-100 text-red-700", icon: "fa-solid fa-triangle-exclamation" },
+            };
+            return smsBadges(sms).map((badge) => ({
+                key: badge.key,
+                text: this.$t(badge.key, { time: clockText(badge.at), reason: badge.detail || "" }),
+                tone: looks[badge.tone].tone,
+                icon: looks[badge.tone].icon,
+            }));
+        },
         stepLabel(step) {
             return "label.lead_step_" + step;
         },

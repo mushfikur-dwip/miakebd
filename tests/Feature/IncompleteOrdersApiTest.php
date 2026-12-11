@@ -190,7 +190,98 @@ class IncompleteOrdersApiTest extends TestCase
 
         $response = $this->getJson('/api/admin/incomplete-orders/summary')->assertOk();
 
-        $this->assertSame(['open' => 2, 'ordered' => 1, 'closed' => 1, 'all' => 4], $response->json('data'));
+        $this->assertSame([
+            'open' => 2, 'ordered' => 1, 'closed' => 1, 'all' => 4,
+            'sms'  => ['days' => 30, 'sent' => 0, 'opened' => 0, 'ordered' => 0],
+        ], $response->json('data'));
+    }
+
+    // -------------------------------------------------------- reminder SMS
+
+    /** The row a staff member sees for one lead (the open tab is the default). */
+    private function row(CheckoutLead $lead): array
+    {
+        $rows = $this->getJson('/api/admin/incomplete-orders?tab=all')->assertOk()->json('data');
+
+        return collect($rows)->firstWhere('id', $lead->id);
+    }
+
+    public function test_a_lead_never_texted_says_nothing_about_an_sms(): void
+    {
+        $row = $this->row($this->lead());
+
+        $this->assertArrayHasKey('sms', $row);
+        $this->assertNull($row['sms']);
+    }
+
+    public function test_a_texted_lead_says_when_and_whether_the_link_was_opened(): void
+    {
+        $sentAt = Carbon::parse('2026-12-12 15:05:00');
+        $lead   = $this->lead(['sms_code' => 'Bcdf2345', 'sms_sent_at' => $sentAt]);
+
+        $row = $this->row($lead);
+
+        $this->assertSame('sent', $row['sms']['state']);
+        $this->assertSame($sentAt->toIso8601String(), $row['sms']['at']);
+        $this->assertNull($row['sms']['failure']);
+        $this->assertNull($row['sms']['opened_at']);
+
+        $openedAt = Carbon::parse('2026-12-12 15:09:00');
+        $lead->forceFill(['sms_clicked_at' => $openedAt])->save();
+
+        $row = $this->row($lead);
+
+        $this->assertSame('sent', $row['sms']['state']);
+        $this->assertSame($openedAt->toIso8601String(), $row['sms']['opened_at']);
+        // The code opens the shopper's basket: it is not staff reading matter.
+        $this->assertStringNotContainsString('Bcdf2345', json_encode($row));
+    }
+
+    public function test_a_refused_sms_carries_the_reason(): void
+    {
+        $lead = $this->lead([
+            'sms_code'    => 'Bcdf2346',
+            'sms_sent_at' => Carbon::parse('2026-12-12 15:05:00'),
+            'sms_failure' => '1007: Balance Insufficient',
+        ]);
+
+        $row = $this->row($lead);
+
+        $this->assertSame('failed', $row['sms']['state']);
+        $this->assertSame('1007: Balance Insufficient', $row['sms']['failure']);
+        $this->assertNull($row['sms']['opened_at']);
+    }
+
+    /** One line on the page: of the reminders of the last 30 days, how many were opened and how many ordered afterwards. */
+    public function test_summary_counts_reminders_sent_opened_and_ordered_afterwards(): void
+    {
+        $text = function (string $phone, Carbon $seen, array $more = []): CheckoutLead {
+            return $this->lead($more + [
+                'phone'       => $phone,
+                'sms_code'    => 'C' . substr($phone, -7),
+                'sms_sent_at' => $seen->copy()->addMinutes(6),
+            ], $seen);
+        };
+
+        // Texted, link never opened.
+        $text('1700000001', now()->subDays(2));
+        // Texted, opened, no order.
+        $text('1700000002', now()->subDays(3), ['sms_clicked_at' => now()->subDays(3)->addMinutes(9)]);
+        // Texted, opened, ordered a day later - the endpoint finds the order itself.
+        $text('1700000003', now()->subDays(4), ['sms_clicked_at' => now()->subDays(4)->addMinutes(9)]);
+        $this->order($this->customer('1700000003'), now()->subDays(3));
+        // An order stamped from BEFORE the text is not "ordered afterwards".
+        $early      = $text('1700000004', now()->subDays(5));
+        $earlyOrder = $this->order($this->customer('1900000004'), now()->subDays(6));
+        $early->forceFill(['ordered_order_id' => $earlyOrder->id, 'ordered_at' => now()->subDays(5)->addMinute()])->save();
+        // A refused SMS reached nobody.
+        $text('1700000005', now()->subDay(), ['sms_failure' => '1007: Balance Insufficient']);
+        // Older than the 30 days the line speaks of.
+        $text('1700000006', now()->subDays(31), ['sms_clicked_at' => now()->subDays(31)->addMinutes(9)]);
+
+        $sms = $this->getJson('/api/admin/incomplete-orders/summary')->assertOk()->json('data.sms');
+
+        $this->assertSame(['days' => 30, 'sent' => 4, 'opened' => 2, 'ordered' => 1], $sms);
     }
 
     public function test_search_matches_name_and_phone_in_either_form(): void

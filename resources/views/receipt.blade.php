@@ -1,7 +1,10 @@
 {{--
-    A till sale's receipt, opened from the link in its SMS ($state "receipt");
-    the one answer every link that opens nothing gets ("closed"); or a request
-    to try again when the receipt could not be read just now ("unavailable").
+    A till sale's receipt, reached from the link in its SMS. The link opens
+    the lock ($state "ask"), which asks for the last four digits of the
+    customer's number; the right digits get the receipt ("receipt"), the
+    fifth wrong answer the notice that the link is now shut ("locked"). Every
+    link that opens nothing gets one answer ("closed"), and a receipt that
+    could not be read just now a request to try again ("unavailable").
     See
     PosReceiptController for why this page stands alone: the address is the
     key, so NOTHING may be added here that is fetched from anywhere or that
@@ -19,7 +22,7 @@
     {{-- Stops a phone turning the invoice number into a number to call. --}}
     <meta name="format-detection" content="telephone=no">
     <meta name="theme-color" content="#FAF6F2">
-    <title>{{ $state === 'closed' ? 'Receipt link closed' : 'Receipt' }} · {{ $shop['name'] }}</title>
+    <title>{{ in_array($state, ['closed', 'locked'], true) ? 'Receipt link closed' : 'Receipt' }} · {{ $shop['name'] }}</title>
     <style nonce="{{ $nonce }}">
         :root {
             --ink: #312820;
@@ -271,7 +274,71 @@
             text-decoration: none;
         }
 
-        a:focus-visible { outline: 2px solid var(--rose-dark); outline-offset: 3px; }
+        /* The lock: the last four digits of the customer's number. */
+        .lock form { margin-top: 20px; }
+
+        .lock label {
+            display: block;
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: .18em;
+            text-transform: uppercase;
+            color: var(--text);
+        }
+
+        .lock input {
+            display: block;
+            width: 100%;
+            max-width: 220px;
+            margin: 8px auto 0;
+            /* The letter-spacing trails the last digit; the left padding evens it out. */
+            padding: 12px 10px 12px calc(10px + .4em);
+            border: 1px solid var(--ink);
+            border-radius: 12px;
+            background: #fff;
+            color: var(--ink);
+            font: inherit;
+            font-size: 28px;
+            line-height: 1.2;
+            font-weight: 800;
+            letter-spacing: .4em;
+            text-align: center;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .lock input::placeholder { color: var(--line); }
+
+        .lock button {
+            display: inline-block;
+            margin-top: 16px;
+            padding: 12px 26px;
+            border: 0;
+            border-radius: 999px;
+            background: var(--rose);
+            color: #fff;
+            font: inherit;
+            font-size: 15px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .lock .wrong {
+            margin-top: 16px;
+            padding: 10px 12px;
+            border: 1px solid #E7B4AE;
+            border-radius: 10px;
+            background: #FDF1EF;
+            color: #8F2D22;
+            font-size: 13px;
+        }
+
+        .lock .wrong span { display: block; }
+
+        .lock .note { margin-top: 18px; font-size: 12px; }
+
+        a:focus-visible,
+        input:focus-visible,
+        button:focus-visible { outline: 2px solid var(--rose-dark); outline-offset: 3px; }
 
         @media print {
             body { background: #fff; padding: 0; }
@@ -403,11 +470,45 @@
                 <h1>This receipt cannot be shown right now</h1>
                 <p>Nothing is wrong with your link. Please open it again in a minute.</p>
             </section>
+        @elseif ($state === 'ask')
+            {{-- The lock. Nothing of the sale is on this page, and not a
+                 digit of the number it waits for. The form names no address:
+                 it posts back to the one it is on. --}}
+            <section class="closed lock">
+                <p class="tag">Private receipt</p>
+                <h1>Confirm this is your receipt</h1>
+                <p>Enter the last 4 digits of your mobile number.</p>
+                <p lang="bn">আপনার মোবাইল নম্বরের শেষ ৪ ডিজিট দিন।</p>
+                @if ($error === 'wrong')
+                    <p class="wrong" role="alert">
+                        <strong>That number does not match.</strong> {{ $tries }} {{ $tries === 1 ? 'try' : 'tries' }} left.
+                        <span lang="bn">নম্বরটি মেলেনি। আবার চেষ্টা করুন।</span>
+                    </p>
+                @elseif ($error === 'format')
+                    <p class="wrong" role="alert">
+                        Please enter exactly 4 digits.
+                        <span lang="bn">ঠিক ৪টি সংখ্যা লিখুন।</span>
+                    </p>
+                @endif
+                <form method="post" autocomplete="off">
+                    <label for="digits">Last 4 digits</label>
+                    <input id="digits" name="digits" type="text" inputmode="numeric" pattern="[0-9০-৯]{4}" maxlength="4"
+                        autocomplete="off" required autofocus placeholder="••••">
+                    <button type="submit">Show my receipt</button>
+                </form>
+                <p class="note">After {{ $most }} wrong tries this link closes for good, so that nobody else can open your receipt.</p>
+            </section>
         @else
             <section class="closed">
-                <p class="tag">Link closed</p>
-                <h1>This receipt link is closed</h1>
-                <p>Receipt links open for {{ $days }} days after a purchase, then close on their own so that your purchase stays private.</p>
+                @if ($state === 'locked')
+                    <p class="tag">Link locked</p>
+                    <h1>This receipt link is locked</h1>
+                    <p>The wrong number was entered {{ $most }} times, so this link has closed for good to keep the purchase private.</p>
+                @else
+                    <p class="tag">Link closed</p>
+                    <h1>This receipt link is closed</h1>
+                    <p>Receipt links open for {{ $days }} days after a purchase, then close on their own so that your purchase stays private.</p>
+                @endif
                 <p>
                     Your purchase is still on record at the shop.
                     @if ($shop['phone'] !== '')

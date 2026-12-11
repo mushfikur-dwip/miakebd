@@ -1,3 +1,4 @@
+# DO NOT DEPLOY: already live (its 47 photos were on the site when checked 2026-12-04). Zip moved to old-releases-do-not-deploy.
 # DEPLOY: product-photos-2026-12-02.zip (photos only, no code)
 
 47 web photos with the Suglow watermark for products added since 20 Nov (ids 3791-3854).

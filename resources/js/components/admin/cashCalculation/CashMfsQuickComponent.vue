@@ -23,6 +23,7 @@
 </template>
 
 <script>
+import alertService from "../../../services/alertService";
 import { tr, KINDS, THEME } from "./cashCalculationText";
 import { save, failure } from "./cashHttp";
 
@@ -74,7 +75,16 @@ export default {
                 kind: kind,
                 amount: row.amount,
                 party: row.party || null,
-            }, this.resend[kind]).then(() => {
+            }, this.resend[kind]).then((res) => {
+                if (res.replayed) {
+                    // The first try had reached the server and this one saved
+                    // nothing: no tick, so an entry for the next customer is
+                    // not taken as added.
+                    this.rows[kind] = blank();
+                    alertService.info(tr("already_saved"));
+                    this.$emit("saved");
+                    return;
+                }
                 const amount = Number(row.amount);
                 this.rows[kind] = { ...blank(), done: true };
                 setTimeout(() => {

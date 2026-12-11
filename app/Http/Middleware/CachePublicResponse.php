@@ -71,12 +71,16 @@ class CachePublicResponse
         'status'       => 100,
         'position'     => 1000,
         'parent_id'    => 1000000,
+        // The adviser quiz's budget in taka (AdviserQuiz::BUDGETS).
+        'budget'       => 5000,
     ];
 
     /** Slugs, sort columns and the collection kinds - a short identifier each. */
     private const TOKENS = [
         'order_column', 'order_type', 'order_by', 'sort_by', 'type', 'tag',
         'category', 'slug', 'brand_slug', 'concern', 'origin', 'kind',
+        // The adviser quiz's skin type (AdviserQuiz::SKIN_WEIGHTS).
+        'skin',
     ];
 
     /** The price slider. */

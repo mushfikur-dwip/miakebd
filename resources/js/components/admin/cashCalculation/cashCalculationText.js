@@ -221,6 +221,7 @@ const text = {
         figures_from: "Showing the figures from {t}.",
         try_again: "Try again",
         network_retry: "No answer from the server. Nothing is lost - tap again; it will not be saved twice.",
+        already_saved: "Already saved by the first try - it was not saved twice. If this is another new entry, save it once more.",
         // The figures stay locked until the branch PIN is typed.
         locked_title: "Figures locked",
         locked_help: "Sales, profit, card and MFS, bKash / Nagad / Recharge balances, totals, counts and the day's history are locked. The branch PIN opens them on this screen for {n} minutes.",
@@ -444,6 +445,7 @@ const text = {
         figures_from: "{t} এর হিসাব দেখানো হচ্ছে।",
         try_again: "আবার চেষ্টা করুন",
         network_retry: "সার্ভার থেকে উত্তর আসেনি। কিছু হারায়নি - আবার চাপুন; দুইবার সেভ হবে না।",
+        already_saved: "প্রথমবারেই সেভ হয়ে গিয়েছিল - দুইবার সেভ হয়নি। এটি আলাদা নতুন এন্ট্রি হলে আরেকবার সেভ করুন।",
         locked_title: "হিসাব লক করা",
         locked_help: "বিক্রি, লাভ, কার্ড ও MFS, বিকাশ / নগদ / রিচার্জ ব্যালেন্স, মোট হিসাব, গণনা ও দিনের লেনদেন লক করা আছে। শাখার পিন দিলে এই স্ক্রিনে {n} মিনিট দেখা যাবে।",
         unlock_figures: "শাখার পিন দিয়ে খুলুন",

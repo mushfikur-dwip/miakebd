@@ -213,11 +213,23 @@ Route::prefix('payment')->name('payment.')->middleware(['installed'])->group(fun
 // would note or report the address. Everything under /r/ is taken here, so a
 // link with a stray character, a wrong one or an expired one gets this page's
 // own answer and never falls through to the shop's pages and their pixels.
+//
+// The link opens a lock, not the receipt: GET shows the lock, and the lock's
+// form posts the last four digits of the customer's number back to the same
+// address. With the `web` group left out there is no session and so no CSRF
+// token to check - and nothing for one to protect: the request rides on no
+// cookie, only on the secret in its own address.
 Route::get('/r/{token}', [PosReceiptController::class, 'show'])
     ->where('token', '.*')
     ->withoutMiddleware('web')
     ->middleware(['installed', 'throttle:receipt-page'])
     ->name('pos.receipt');
+
+Route::post('/r/{token}', [PosReceiptController::class, 'unlock'])
+    ->where('token', '.*')
+    ->withoutMiddleware('web')
+    ->middleware(['installed', 'throttle:receipt-unlock'])
+    ->name('pos.receipt.unlock');
 
 // /storage normally resolves through the public/storage symlink and never
 // reaches PHP. On this host it does not work: LiteSpeed does not follow the

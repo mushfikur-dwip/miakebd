@@ -102,7 +102,7 @@ class OnlineOrderController extends AdminController implements HasMiddleware
         return response(['data' => $this->manualOrderService->customer($request->get('phone'))]);
     }
 
-    /** Catalogue prices, tax and the suggested delivery charge for the form. */
+    /** Catalogue and campaign prices, tax, the suggested delivery charge and the coupons for the form. */
     public function quote(Request $request): \Illuminate\Http\Response | \Illuminate\Contracts\Foundation\Application | \Illuminate\Contracts\Routing\ResponseFactory
     {
         $input = $request->validate([
@@ -111,6 +111,10 @@ class OnlineOrderController extends AdminController implements HasMiddleware
             'state'                => ['nullable', 'string', 'max:100'],
             // Rangpur city and the rest of the district are charged differently.
             'thana'                => ['nullable', 'string', 'max:100'],
+            // The customer's number: a coupon's per-customer limit is counted on it.
+            'phone'                => ['nullable', 'string', 'max:30'],
+            // Missing or null = the best coupon, 0 = none, else that coupon.
+            'coupon_id'            => ['nullable', 'integer', 'min:0'],
             'lines'                => ['present', 'array', 'max:100'],
             'lines.*.product_id'   => ['required', 'integer', 'min:1'],
             'lines.*.variation_id' => ['nullable', 'integer', 'min:0'],

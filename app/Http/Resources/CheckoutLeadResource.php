@@ -46,6 +46,16 @@ class CheckoutLeadResource extends JsonResource
                 'serial' => $order->order_serial_no,
                 'type'   => $order->isTillOrder() ? 'pos' : 'online',
             ],
+            // The automatic reminder text (CheckoutLeadReminder): null while
+            // none was tried. "sent" means the SMS company took it - no
+            // gateway here reports delivery to the handset. Never the link's
+            // code: that opens the shopper's basket.
+            'sms'             => $this->sms_sent_at === null ? null : [
+                'state'     => $this->sms_failure === null ? 'sent' : 'failed',
+                'at'        => $this->sms_sent_at->toIso8601String(),
+                'failure'   => $this->sms_failure,
+                'opened_at' => $this->sms_clicked_at?->toIso8601String(),
+            ],
         ];
     }
 }

@@ -15,7 +15,7 @@ use Illuminate\Validation\Rule;
  *
  * Only what staff choose is taken from the form - the channel, the branch
  * that packs it, the customer and where it goes, the items and how many, the
- * order discount, the delivery charge and whether it was paid. Every price
+ * order discount, the coupon, the delivery charge and whether it was paid. Every price
  * and the tax are worked out by ManualOrderService from the catalogue; the
  * total sent is only compared with the server's figure.
  */
@@ -67,6 +67,8 @@ class ManualOrderRequest extends FormRequest
             'lines.*.variation_id' => ['nullable', 'integer', 'min:0'],
             'lines.*.quantity'     => ['required', 'integer', 'min:1', 'max:10000'],
             'discount'             => ['nullable', 'numeric', 'min:0', 'max:999999999'],
+            // The coupon the form showed; 0 or missing (a page from before coupons) = none.
+            'coupon_id'            => ['nullable', 'integer', 'min:0'],
             'shipping_charge'      => ['nullable', 'numeric', 'min:0', 'max:999999'],
             'paid'                 => ['nullable', 'boolean'],
             'note'                 => ['nullable', 'string', 'max:1000'],

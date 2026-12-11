@@ -52,6 +52,10 @@
                     <p class="text-xs text-gray-500 truncate">
                         <span v-if="item.variation_names">{{ item.variation_names }} · </span>{{ item.sku }}
                     </p>
+                    <!-- The price is a running campaign's special price. -->
+                    <p v-if="item.campaign" class="text-xs font-medium text-primary truncate">
+                        <i class="fa-solid fa-tag mr-0.5" aria-hidden="true"></i>{{ $t('manual_order.campaign_price', { name: item.campaign }) }}
+                    </p>
                 </div>
                 <div class="text-right flex-shrink-0">
                     <p class="text-sm font-semibold text-heading">

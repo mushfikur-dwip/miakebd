@@ -26,7 +26,10 @@ class ProductAttributeController extends AdminController implements HasMiddlewar
     {
         return [
             new Middleware('permission:settings|products', only: ['index']),
-            new Middleware('permission:settings', only: ['show', 'store', 'update', 'destroy']),
+            // "+ New variant type" on the Add Product form saves one here,
+            // like the brand quick-add: whoever may add products may add one.
+            new Middleware('permission:settings|products_create', only: ['store']),
+            new Middleware('permission:settings', only: ['show', 'update', 'destroy']),
         ];
     }
 

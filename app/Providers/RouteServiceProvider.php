@@ -76,6 +76,15 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by('receipt-page:ip:' . $request->ip());
         });
 
+        // The digits typed at a receipt link's lock. What stops guessing is
+        // the link itself - five wrong answers and it is gone for good
+        // (PosReceipt::unlock) - so this only keeps one machine from working
+        // through many links at speed. Twenty a minute, not fewer: a mobile
+        // carrier puts many customers behind one address.
+        RateLimiter::for('receipt-unlock', function (Request $request) {
+            return Limit::perMinute(20)->by('receipt-unlock:ip:' . $request->ip());
+        });
+
         $this->routes(function () {
             Route::middleware('api')
                 ->prefix('api')

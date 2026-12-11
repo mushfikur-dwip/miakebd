@@ -6,6 +6,7 @@ import { transform } from 'esbuild';
 import { parse } from '@vue/compiler-sfc';
 import * as Vue from 'vue';
 import { loadStoreModule, storeContext } from './helpers/loadStoreModule.js';
+import * as cardCartLineModule from '../../resources/js/services/cardCartLine.js';
 
 // What a card puts in the cart. It used to substitute stock 100 and purchase
 // limit 999 for anything the listing had not loaded, and the cart then enforced
@@ -17,7 +18,9 @@ const script = { exports: {} };
 vm.runInNewContext((await transform(descriptor.script.content, { format: 'cjs' })).code, {
     module: script, exports: script.exports,
     setTimeout: () => 0,
-    require: (name) => name === 'vue' ? Vue : {},
+    // The line itself lives in services/cardCartLine.js (shared with the
+    // mascot's cards); the card must still hand it over unchanged.
+    require: (name) => name === 'vue' ? Vue : (name.endsWith('/cardCartLine') ? cardCartLineModule : {}),
 });
 const card = { ...script.exports.default.methods };
 const { frontendCart } = await loadStoreModule(new URL('../../resources/js/store/modules/frontend/frontendCart.js', import.meta.url));
@@ -59,4 +62,16 @@ test('a product the shop has run out of is refused by the cart', async () => {
         context.dispatch('lists', card.cartLine(product({ stock: 0, maximum_purchase_quantity: 3 }))),
         { message: 'stockOut' },
     );
+});
+
+test('the cart holds a line already only when product, variation and price source all match', () => {
+    const { lineInCart } = cardCartLineModule;
+    const line = { product_id: 7, variation_id: 0, price_source: 'catalogue' };
+
+    assert.equal(lineInCart([{ product_id: 7, variation_id: 0, price_source: 'catalogue' }], line), true);
+    assert.equal(lineInCart([{ product_id: 7 }], line), true, 'an old cart line without the two fields is the plain product');
+    assert.equal(lineInCart([{ product_id: 7, variation_id: 3, price_source: 'catalogue' }], line), false, 'a chosen size is another line');
+    assert.equal(lineInCart([{ product_id: 7, variation_id: 0, price_source: 'campaign' }], line), false, 'a campaign price is another line');
+    assert.equal(lineInCart([{ product_id: 8, variation_id: 0, price_source: 'catalogue' }], line), false);
+    assert.equal(lineInCart(undefined, line), false);
 });

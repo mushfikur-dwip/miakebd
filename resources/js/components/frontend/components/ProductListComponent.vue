@@ -148,6 +148,7 @@ import { defineAsyncComponent } from "vue";
 import router from "../../../router";
 import alertService from "../../../services/alertService";
 import pixelService from "../../../services/pixelService";
+import { cardCartLine, cartErrorKey } from "../../../services/cardCartLine";
 import ProductImage from "./ProductImage";
 export default {
     name: "ProductListComponent",
@@ -218,52 +219,14 @@ export default {
                 }
             });
         },
-        // The cart line a card adds: one unit at the card's price.
+        // The cart line a card adds: one unit at the card's price. The rule
+        // itself is in services/cardCartLine.js, shared with the mascot's
+        // cards so both add the very same line.
         cartLine: function (product) {
-            // Determine the correct price based on whether it's an offer
-            const finalPrice = product.is_offer ? (product.flat_discounted_price || 0) : (product.flat_price || 0);
-            const oldPrice = product.flat_price || 0;
-
-            return {
-                name: product.name,
-                // Lets the cart row link back to the product and lets the cart
-                // re-read this line's price later (frontendCart/sync).
-                slug: product.slug || null,
-                product_id: product.id,
-                image: product.cover,
-                variation_names: '',
-                variation_id: 0,
-                sku: product.sku || '',
-                // A listing that did not load stock sends null, which the cart
-                // treats as untracked - it must not be invented as 100, or an
-                // out-of-stock product is accepted everywhere and refused only
-                // by the server at Confirm Order. Same for the purchase limit:
-                // 0 or missing means "no limit", never 999.
-                stock: product.stock === null || product.stock === undefined ? null : Number(product.stock),
-                taxes: product.taxes || [],
-                shipping: product.shipping || {},
-                quantity: 1,
-                discount: product.discount || 0,
-                price: finalPrice,
-                old_price: oldPrice,
-                total_price: finalPrice,
-                maximum_purchase_quantity: product.maximum_purchase_quantity || 0,
-                // Only campaign resources emit price_source; every other
-                // listing that renders this card falls through to "catalogue".
-                // It is what keeps a campaign-priced line and a normally
-                // priced line for the same product apart in the cart.
-                price_source: product.price_source || 'catalogue',
-                campaign_id: product.campaign_id || null
-            };
+            return cardCartLine(product);
         },
         cartErrorMessage: function (err) {
-            if (err && err.message === 'maximum_quantity') {
-                return this.$t('message.maximum_quantity');
-            }
-            if (err && err.message === 'stockOut') {
-                return this.$t('message.stock_out');
-            }
-            return this.$t('message.something_went_wrong');
+            return this.$t(cartErrorKey(err));
         },
         addToCart: function (product) {
             if (this.buying !== null) {

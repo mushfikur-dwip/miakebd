@@ -54,6 +54,8 @@ export function addItem(lines, item) {
             image: item.image || "",
             price: round2(item.price),
             old_price: round2(item.old_price),
+            // A running campaign's name when the price is its special price.
+            campaign: item.campaign || null,
             stock: Number(item.stock) || 0,
             counted: Boolean(item.counted),
             stock_limited: Boolean(item.stock_limited),
@@ -94,6 +96,8 @@ export function applyQuote(lines, quoted) {
             ? {
                 ...line,
                 price: round2(fresh.price),
+                old_price: fresh.old_price === undefined ? line.old_price : round2(fresh.old_price),
+                campaign: fresh.campaign || null,
                 stock: Number(fresh.stock) || 0,
                 counted: Boolean(fresh.counted),
                 stock_limited: Boolean(fresh.stock_limited),
@@ -106,9 +110,19 @@ export function subtotalOf(lines) {
     return round2(lines.reduce((sum, line) => sum + round2(line.price) * toQuantity(line.quantity), 0));
 }
 
-/** subtotal - discount + tax + delivery charge: the server's formula. */
-export function orderTotal({ subtotal = 0, tax = 0, discount = 0, shipping = 0 }) {
-    return round2(round2(subtotal) - round2(discount) + round2(tax) + round2(shipping));
+/**
+ * Staff's own discount in taka: a % is a share of the items subtotal, as at
+ * the till (2026-12-11); the order always stores the taka figure.
+ */
+export function staffDiscount(subtotal, type, value) {
+    const typed = Math.max(0, Number(value) || 0);
+
+    return type === "percent" ? round2((round2(subtotal) * typed) / 100) : round2(typed);
+}
+
+/** subtotal - discount - coupon + tax + delivery charge: the server's formula. */
+export function orderTotal({ subtotal = 0, tax = 0, discount = 0, coupon = 0, shipping = 0 }) {
+    return round2(round2(subtotal) - round2(discount) - round2(coupon) + round2(tax) + round2(shipping));
 }
 
 /** The lines as the quote and the order endpoints take them: what and how many, never a price. */
@@ -120,8 +134,11 @@ export function requestLines(lines) {
     }));
 }
 
-/** The body of POST admin/online-order. */
-export function payload(form, lines, total) {
+/**
+ * The body of POST admin/online-order. `discount` is staff's discount in taka
+ * (a % already turned into taka), `couponId` the coupon the quote applied.
+ */
+export function payload(form, lines, total, { discount = round2(form.discount), couponId = 0 } = {}) {
     return {
         source: form.source,
         outlet_id: form.outlet_id,
@@ -132,7 +149,8 @@ export function payload(form, lines, total) {
         thana: form.thana || null,
         address: String(form.address || "").trim(),
         lines: requestLines(lines),
-        discount: round2(form.discount),
+        discount: round2(discount),
+        coupon_id: Number(couponId) || 0,
         shipping_charge: round2(form.shipping_charge),
         paid: Boolean(form.paid),
         note: String(form.note || "").trim(),

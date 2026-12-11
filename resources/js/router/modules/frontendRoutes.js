@@ -35,6 +35,7 @@ const  BlogDetailsComponent = () => import("../../components/frontend/blog/BlogD
 const  BlogCategoryComponent = () => import("../../components/frontend/blog/BlogCategoryComponent");
 const  BlogTagPageComponent = () => import("../../components/frontend/blog/BlogTagPageComponent");
 const RateOrderComponent = () => import("../../components/frontend/rate/RateOrderComponent");
+const CheckoutRestoreComponent = () => import("../../components/frontend/checkout/restore/CheckoutRestoreComponent");
 
 export default [
     {
@@ -339,6 +340,19 @@ export default [
         path: "/rate/:order/:token",
         component: RateOrderComponent,
         name: "frontend.rate",
+        meta: {
+            isFrontend: true,
+            auth: false,
+        },
+    },
+    {
+        // The link in the "your order is waiting" text: puts the shopper's
+        // products back in the basket and opens checkout. Short on purpose -
+        // every character of it is paid for in the SMS. Its own top-level
+        // route, before /account, for the same reason as /rate above.
+        path: "/c/:code",
+        component: CheckoutRestoreComponent,
+        name: "frontend.checkout.restore",
         meta: {
             isFrontend: true,
             auth: false,

@@ -33,7 +33,8 @@ class StorefrontPaths
         'forgot-password/verify', 'forgot-password/reset-password', 'exception'];
 
     /** Everything below these is a private screen. */
-    private const PRIVATE_TREES = ['account', 'checkout', 'admin', 'rate'];
+    // 'c' is /c/{code}, the link in the incomplete-order text (CheckoutLeadReminder).
+    private const PRIVATE_TREES = ['account', 'checkout', 'admin', 'rate', 'c'];
 
     public static function classify(string $path): string
     {

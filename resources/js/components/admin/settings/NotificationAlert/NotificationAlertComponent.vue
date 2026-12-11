@@ -26,8 +26,8 @@
             <div class="db-card-body" v-if="notificationAlert.slug === 'mail'">
                 <form class="row" @submit.prevent="save(notificationAlert.slug, index)"
                     :id="'formElem_' + notificationAlert.slug + index">
-                    <!-- The POS order and customer messages are SMS only, so they are left off this tab. -->
-                    <div class="col-12 xl:col-6" v-for="notification in notificationAlerts.filter(alert => alert.language !== 'pos_order_message' && alert.language !== 'pos_customer_message')" :key="notification">
+                    <!-- The till's two messages and the incomplete-order reminder are SMS only, so they are left off this tab. -->
+                    <div class="col-12 xl:col-6" v-for="notification in notificationAlerts.filter(alert => !smsOnly(alert.language))" :key="notification">
                         <div class="flex items-center justify-between mb-3">
                             <label class="capitalize text-sm text-heading">{{ notification.name }}</label>
                             <div class="custom-switch">
@@ -73,6 +73,8 @@
                             class="w-full h-14 rounded-lg py-2 px-3 resize-none border transition border-[#EFF0F6] focus-within:border-primary/20">{{ notification.sms_message }}</textarea>
                         <!-- The till's message has its own words; its {link} is the sale's private receipt page. -->
                         <p v-if="placeholders(notification.language) === 'receipt'" class="text-xs text-text mt-1">{{ $t('label.you_can_use') }} {name}, {order}, {total}, {shop}, {time}, {date}, {link} — {link}: {{ saleTr('receipt_link_hint') }}</p>
+                        <!-- The incomplete-order reminder: its {link} reopens the shopper's own checkout. -->
+                        <p v-else-if="placeholders(notification.language) === 'basket'" class="text-xs text-text mt-1">{{ $t('label.you_can_use') }} {link}, {name}, {total} — {link}: {{ $t('label.lead_sms_link_hint') }}</p>
                         <p v-else-if="placeholders(notification.language)" class="text-xs text-text mt-1">{{ $t('label.you_can_use') }} {name}, {order}<template v-if="placeholders(notification.language) === 'link'">, {link} — {link}: {{ $t('label.review_link_hint') }}</template></p>
                     </div>
                     <input type="hidden" name="type" :value="notificationAlert.slug">
@@ -87,8 +89,8 @@
             <div class="db-card-body" v-if="notificationAlert.slug === 'push_notification'">
                 <form class="row" @submit.prevent="save(notificationAlert.slug, index)"
                     :id="'formElem_' + notificationAlert.slug + index">
-                    <!-- The POS order and customer messages are SMS only, so they are left off this tab. -->
-                    <div class="col-12 xl:col-6" v-for="notification in notificationAlerts.filter(alert => alert.language !== 'pos_order_message' && alert.language !== 'pos_customer_message')" :key="notification">
+                    <!-- The till's two messages and the incomplete-order reminder are SMS only, so they are left off this tab. -->
+                    <div class="col-12 xl:col-6" v-for="notification in notificationAlerts.filter(alert => !smsOnly(alert.language))" :key="notification">
                         <div class="flex items-center justify-between mb-3">
                             <label class="capitalize text-sm text-heading">{{ notification.name }}</label>
                             <div class="custom-switch">
@@ -179,11 +181,16 @@ export default {
         // Which placeholders a message's hint lists: 'link' adds {link}, the
         // review link, which only opens once the order is delivered; 'basic'
         // is {name} and {order}; 'receipt' is the till's own list, whose
-        // {link} is the sale's private receipt page (SMS only); false shows
-        // no hint.
+        // {link} is the sale's private receipt page (SMS only); 'basket' is
+        // the incomplete-order reminder's (SMS only); false shows no hint.
         placeholders: function (language) {
             if (language === 'pos_order_message') {
                 return 'receipt';
+            }
+            // The reminder texted to a shopper who left checkout unfinished:
+            // {link} reopens their checkout, {name} and {total} are theirs.
+            if (language === 'incomplete_order_reminder_message') {
+                return 'basket';
             }
             if (['order_delivered_message', 'review_reminder_message'].includes(language)) {
                 return 'link';
@@ -193,6 +200,11 @@ export default {
                 return 'basic';
             }
             return false;
+        },
+        // Messages that only ever go out as a text: listed on the SMS tab
+        // alone, so no one writes an e-mail or push wording nothing will send.
+        smsOnly: function (language) {
+            return ['pos_order_message', 'pos_customer_message', 'incomplete_order_reminder_message'].includes(language);
         },
         selectActive: function (index) {
             this.selectIndex = index;

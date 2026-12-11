@@ -127,6 +127,40 @@ class SearchQualityTest extends TestCase
         DeliveryCharges::forget();
     }
 
+    // ---- What Google can render ---------------------------------------------
+
+    /**
+     * The shop is a JavaScript app: a rendered page asks /api/frontend/ for
+     * its article or its product list. Google's renderer obeys robots.txt
+     * for those requests too. With all of /api/ disallowed, the live site's
+     * articles rendered as the app's "404 Page Not Found!" (130 words where
+     * a browser shows 2,133) and its category and brand pages as "0 Products
+     * Found" - measured on 2026-12-03 by loading the pages with the
+     * disallowed requests refused.
+     */
+    public function test_every_crawler_may_fetch_the_storefront_api_the_pages_are_built_from(): void
+    {
+        $robots = str_replace("\r", '', (string) file_get_contents(public_path('robots.txt')));
+        $groups = preg_split('/^(?=User-agent:)/m', $robots);
+        array_shift($groups);
+
+        $this->assertGreaterThanOrEqual(16, count($groups));
+
+        foreach ($groups as $group) {
+            $name = strtok($group, "\n");
+            $this->assertMatchesRegularExpression('/^Disallow: \/api\/$/m', $group, "{$name}: the rest of the API stays closed");
+            $this->assertMatchesRegularExpression('/^Allow: \/api\/frontend\/$/m', $group, "{$name}: cannot render a page without the storefront API");
+        }
+    }
+
+    public function test_an_api_answer_is_data_for_a_page_and_never_a_search_result(): void
+    {
+        $this->getJson('/api/frontend/blog/categories')->assertOk()->assertHeader('X-Robots-Tag', 'noindex');
+
+        // Pages themselves carry no such header.
+        $this->get('/blog')->assertOk()->assertHeaderMissing('X-Robots-Tag');
+    }
+
     // ---- Keyword lists in descriptions ------------------------------------
 
     /** The live row of /product/lotus-herbals-oil-control-facewash-100g, shortened: its blank lines were lost on import. */

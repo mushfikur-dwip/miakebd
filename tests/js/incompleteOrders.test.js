@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import vm from 'node:vm';
 import { transform } from 'esbuild';
 import { parse } from '@vue/compiler-sfc';
+import * as leadSmsModule from '../../resources/js/services/leadSms.js';
 
 // Task 5 of the Incomplete Orders feature: the admin worklist for abandoned
 // checkouts. The API (Task 4) is already live at admin/incomplete-orders; this
@@ -44,6 +45,10 @@ const REQUIRED_KEYS = [
     'label.lead_status_4',
     'label.note',
     'label.lead_saved',
+    'label.lead_sms_sent',
+    'label.lead_sms_opened',
+    'label.lead_sms_failed',
+    'label.lead_sms_summary',
     'message.no_data_found',
     'courier.ago_now',
     'courier.ago_minutes',
@@ -78,6 +83,8 @@ async function loadScript(file, axios) {
                     },
                 };
             }
+            // The real tag rules (tests/js/leadSms.test.js covers them alone).
+            if (name === 'leadSms') return leadSmsModule;
             return { __esModule: true, default: { render: () => null } };
         },
     });
@@ -320,6 +327,60 @@ test('a basket line reads name, optional variation, and quantity', async () => {
     const ctx = instance(Component);
     assert.equal(ctx.basketLine({ name: 'Soap', variation: null, quantity: 2 }), 'Soap × 2');
     assert.equal(ctx.basketLine({ name: 'Soap', variation: '100ml', quantity: 1 }), 'Soap (100ml) × 1');
+});
+
+// The automatic reminder text (2026-12-12): each card says what happened to
+// it, and one line under the tabs says what the texts brought back.
+test('a card says what happened to the reminder text', async () => {
+    const Component = await loadScript(COMPONENT, fakeAxios());
+    const ctx = instance(Component);
+
+    assert.deepEqual(plain(ctx.smsTags(null)), []);
+    assert.deepEqual(plain(ctx.smsTags(undefined)), []);
+
+    const sent = plain(ctx.smsTags({ state: 'sent', at: '2026-12-12T15:05:00+06:00', failure: null, opened_at: null }));
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].text, /^label\.lead_sms_sent\{"time":"[^"]+","reason":""\}$/);
+    assert.match(sent[0].tone, /bg-/);
+    assert.match(sent[0].icon, /^fa-solid fa-/);
+
+    const opened = plain(ctx.smsTags({ state: 'sent', at: '2026-12-12T15:05:00+06:00', failure: null, opened_at: '2026-12-12T15:09:00+06:00' }));
+    assert.equal(opened.length, 2);
+    assert.match(opened[1].text, /^label\.lead_sms_opened/);
+    assert.notEqual(opened[1].tone, opened[0].tone, 'an opened link stands out from a sent text');
+
+    const failed = plain(ctx.smsTags({ state: 'failed', at: '2026-12-12T15:05:00+06:00', failure: '1007: Balance Insufficient', opened_at: null }));
+    assert.equal(failed.length, 1);
+    assert.match(failed[0].text, /^label\.lead_sms_failed/);
+    assert.match(failed[0].text, /1007: Balance Insufficient/);
+    assert.match(failed[0].tone, /red/);
+});
+
+test('the line about reminder texts appears only once one has gone out', async () => {
+    const Component = await loadScript(COMPONENT, fakeAxios());
+    const ctx = instance(Component);
+
+    assert.equal(ctx.smsSummaryText, '', 'nothing before the summary loads');
+
+    ctx.summary = { open: 3, ordered: 1, closed: 0, all: 4, sms: { days: 30, sent: 0, opened: 0, ordered: 0 } };
+    assert.equal(ctx.smsSummaryText, '');
+
+    // An answer from a server that predates the feature carries no sms block.
+    ctx.summary = { open: 3, ordered: 1, closed: 0, all: 4 };
+    assert.equal(ctx.smsSummaryText, '');
+
+    ctx.summary = { open: 3, ordered: 1, closed: 0, all: 4, sms: { days: 30, sent: 4, opened: 2, ordered: 1 } };
+    assert.equal(ctx.smsSummaryText, 'label.lead_sms_summary{"days":30,"sent":4,"opened":2,"ordered":1}');
+});
+
+test('the template prints the tags on each card and the line under the tabs', async () => {
+    const source = await read(COMPONENT);
+
+    assert.match(source, /v-for="tag in smsTags\(lead\.sms\)"/);
+    assert.match(source, /class="incomplete-orders-sms db-table-badge[^"]*"\s+:class="tag\.tone"/);
+    assert.match(source, /<i :class="tag\.icon" aria-hidden="true"><\/i>/);
+    assert.match(source, /\{\{ tag\.text \}\}/);
+    assert.match(source, /v-if="smsSummaryText"[^>]*>\s*\{\{ smsSummaryText \}\}/);
 });
 
 test('the template dials and WhatsApps the lead with Font Awesome icons, never the blank Iconly glyph', async () => {

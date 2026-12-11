@@ -217,7 +217,7 @@ class PosRoundingTest extends TestCase
         $order    = Order::findOrFail($response->json('data.id'));
         [, $url]  = PosReceipt::issue($order, '+8801712345678');
 
-        $this->get((string) parse_url($url, PHP_URL_PATH))->assertOk()
+        $this->openReceipt($url)
             ->assertSeeInOrder(['Adjustment', '+ ' . AppLibrary::currencyAmountFormat(0.5), 'Total', AppLibrary::currencyAmountFormat(56)], false);
     }
 
@@ -226,6 +226,23 @@ class PosRoundingTest extends TestCase
         $response = $this->sale([], 55)->assertSuccessful();
         [, $url]  = PosReceipt::issue(Order::findOrFail($response->json('data.id')), '+8801712345678');
 
-        $this->get((string) parse_url($url, PHP_URL_PATH))->assertOk()->assertDontSee('Adjustment');
+        // The total is asserted too: the lock page has no "Adjustment" either,
+        // so its absence alone would pass without the receipt ever opening.
+        $this->openReceipt($url)
+            ->assertSee(AppLibrary::currencyAmountFormat(55), false)
+            ->assertDontSee('Adjustment');
+    }
+
+    /**
+     * The link opens a lock; the receipt comes for the last four digits of
+     * the number the link was issued for (+8801712345678 above).
+     */
+    private function openReceipt(string $url): \Illuminate\Testing\TestResponse
+    {
+        $path = (string) parse_url($url, PHP_URL_PATH);
+
+        $this->get($path)->assertOk()->assertDontSee('Adjustment')->assertSee('Last 4 digits');
+
+        return $this->post($path, ['digits' => '5678'])->assertOk();
     }
 }

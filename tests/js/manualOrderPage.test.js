@@ -134,7 +134,8 @@ test('Place order waits for everything it needs, then sends what the server will
     runTimers(net);
     await flush();
     assert.deepEqual(net.quotes.at(-1), {
-        order_type: 5, outlet_id: 4, state: 'Rangpur', thana: 'Rangpur Sadar', lines: [{ product_id: 1, variation_id: null, quantity: 2 }],
+        order_type: 5, outlet_id: 4, state: 'Rangpur', thana: 'Rangpur Sadar', phone: '01712345678', coupon_id: null,
+        lines: [{ product_id: 1, variation_id: null, quantity: 2 }],
     });
     assert.equal(form.lines[0].price, 135, 'the quoted price replaces the search price');
     assert.equal(form.form.shipping_charge, 60, 'the delivery charge follows the district');
@@ -149,7 +150,7 @@ test('Place order waits for everything it needs, then sends what the server will
     assert.deepEqual(net.saved[0].body, {
         source: 30, outlet_id: 4, order_type: 5, phone: '01712345678', full_name: 'Rima', state: 'Rangpur',
         thana: 'Rangpur Sadar', address: 'House 12, Dhap', lines: [{ product_id: 1, variation_id: null, quantity: 2 }],
-        discount: 20, shipping_charge: 60, paid: false, note: '', total: 310,
+        discount: 20, coupon_id: 0, shipping_charge: 60, paid: false, note: '', total: 310,
     });
     // Made inside the sandbox, so compared as plain data.
     assert.deepEqual(JSON.parse(JSON.stringify(net.routes)), [{ name: 'admin.order.show', params: { id: 42 } }]);
@@ -216,4 +217,134 @@ test('a refusal from the server is shown and the figures are fetched again', asy
     assert.equal(form.submitting, false, 'staff can fix it and try again');
     assert.equal(net.quotes.length, quotesBefore + 1, 'the shelf may have moved: fresh figures');
     assert.deepEqual(net.routes, []);
+});
+
+// Offers (2026-12-11): a % discount like the till's, the coupon the server
+// picked, a campaign price on the line, and the rule behind the charge.
+test('a % discount, the coupon and the delivery rule reach the total and the order', async () => {
+    const net = network({
+        subtotal: 1595, tax: 0, shipping_charge: 95, shipping_rule: { kind: 'district', area: 'Dhaka' },
+        coupon: { id: 3, code: 'WINTER10', name: 'Winter', amount: 159.5 },
+        coupons: [
+            { id: 3, code: 'WINTER10', name: 'Winter', amount: 159.5, usable: true, reason: null, minimum_order: 0 },
+            { id: 4, code: 'BIG', name: 'Big basket', amount: 300, usable: false, reason: 'minimum_order', minimum_order: 2000 },
+            { id: 5, code: 'ONCE', name: 'Once', amount: 50, usable: false, reason: 'limit', minimum_order: 0 },
+        ],
+        lines: [{ product_id: 1, variation_id: null, price: 1595, old_price: 1800, campaign: 'Winter Sale', stock: 3, counted: true, stock_limited: true }],
+    });
+    const form = page(await loadPage(net), net);
+    Object.assign(form.form, { source: 25, outlet_id: 4, phone: '01712345678', full_name: 'Rima', address: 'Road 1' });
+    form.setDistrict('Dhaka');
+    form.setThana('Mirpur');
+    form.pickItem(toner({ price: 1595 }));
+    runTimers(net);
+    await flush();
+
+    assert.equal(form.lines[0].campaign, 'Winter Sale', 'the line names the campaign');
+    assert.equal(form.lines[0].old_price, 1800);
+    assert.equal(form.shippingRuleLabel, 'Dhaka', 'the charge says which rule it follows');
+    assert.equal(form.couponValue, 3, 'the best coupon is already chosen');
+    assert.equal(form.couponAmount, 159.5);
+    assert.equal(form.couponLabel(form.quote.coupons[1]), 'BIG - manual_order.coupon_needs{"amount":"৳2000.00"}');
+    assert.equal(form.couponLabel(form.quote.coupons[2]), 'ONCE - manual_order.coupon_used_up');
+
+    form.setDiscountType('percent');
+    form.form.discount = '101';
+    assert.equal(form.missing, 'manual_order.percent_too_big');
+    assert.equal(form.canPlace, false);
+
+    form.form.discount = '5';
+    assert.equal(form.discount, 79.75, '5% of 1595');
+    assert.equal(form.total, 1450.75, '1595 - 79.75 - 159.50 + 95');
+    assert.equal(form.canPlace, true);
+
+    form.place();
+    await flush();
+    const body = net.saved[0].body;
+    assert.deepEqual([body.discount, body.coupon_id, body.total], [79.75, 3, 1450.75]);
+
+    form.chooseCoupon('0');
+    runTimers(net);
+    await flush();
+    assert.equal(net.quotes.at(-1).coupon_id, 0, 'No coupon is asked for as 0');
+});
+
+test('a coupon and a discount together above the subtotal block Place order', async () => {
+    const net = network({
+        subtotal: 300, tax: 0, shipping_charge: 95, shipping_rule: { kind: 'district', area: 'Dhaka' },
+        coupon: { id: 3, code: 'FIFTY', name: 'Fifty', amount: 50 },
+        coupons: [{ id: 3, code: 'FIFTY', name: 'Fifty', amount: 50, usable: true, reason: null, minimum_order: 0 }],
+        lines: [{ product_id: 1, variation_id: null, price: 300, stock: 3, counted: true, stock_limited: true }],
+    });
+    const form = page(await loadPage(net), net);
+    Object.assign(form.form, { source: 25, outlet_id: 4, phone: '01712345678', full_name: 'Rima', state: 'Dhaka', thana: 'Mirpur', address: 'Road 1' });
+    form.pickItem(toner({ price: 300 }));
+    runTimers(net);
+    await flush();
+
+    form.form.discount = '260';
+    assert.equal(form.missing, 'manual_order.discount_too_big');
+    form.form.discount = '250';
+    assert.equal(form.missing, '');
+});
+
+test('a new district or thana brings the automatic charge back after a typed one', async () => {
+    const net = network({ subtotal: 0, tax: 0, shipping_charge: 95, shipping_rule: { kind: 'default', area: null }, lines: [] });
+    const form = page(await loadPage(net), net);
+
+    assert.equal(form.shippingRuleLabel, 'manual_order.choose_area', 'nothing to follow yet');
+    form.setDistrict('Dhaka');
+    form.setThana('Mirpur');
+    runTimers(net);
+    await flush();
+    assert.equal(form.shippingRuleLabel, 'manual_order.other_areas');
+
+    form.form.shipping_charge = 50;
+    form.shippingTouched = true;
+    form.setThana('Mirpur');
+    assert.equal(form.shippingTouched, true, 'the same thana again keeps the typed charge');
+
+    form.setDistrict('Rangpur');
+    assert.equal(form.shippingTouched, false, 'another district: the charge follows the address again');
+    runTimers(net);
+    await flush();
+    assert.equal(form.form.shipping_charge, 95);
+
+    form.setOrderType(10);
+    assert.equal(form.shippingRuleLabel, '', 'a pick-up has no delivery rule');
+});
+
+test('a quote reply that lands after staff changed the form is ignored and Place order stays off', async () => {
+    const withCoupon = {
+        subtotal: 300, tax: 0, shipping_charge: 95,
+        coupon: { id: 3, code: 'FIFTY', name: 'Fifty', amount: 50 },
+        coupons: [{ id: 3, code: 'FIFTY', name: 'Fifty', amount: 50, usable: true, reason: null, minimum_order: 0 }],
+        lines: [{ product_id: 1, variation_id: null, price: 300, stock: 3, counted: true, stock_limited: true }],
+    };
+    const net = network(withCoupon);
+    const replies = [];
+    net.axios.post = (url, body) => {
+        net.quotes.push(JSON.parse(JSON.stringify(body)));
+        return new Promise(resolve => replies.push(resolve));
+    };
+    const form = page(await loadPage(net), net);
+    Object.assign(form.form, { source: 25, outlet_id: 4, phone: '01712345678', full_name: 'Rima', state: 'Dhaka', thana: 'Mirpur', address: 'Road 1' });
+    form.pickItem(toner({ price: 300 }));
+    runTimers(net); // the first quote is on its way
+    assert.equal(replies.length, 1);
+
+    form.chooseCoupon('0'); // staff pick "No coupon" before it lands
+    replies[0]({ data: { data: withCoupon } });
+    await flush();
+    assert.equal(form.quoting, true, 'the old reply does not end the wait');
+    assert.equal(form.canPlace, false, 'nor free Place order with its coupon');
+    assert.equal(form.quote.coupon, null);
+
+    runTimers(net);
+    replies[1]({ data: { data: { ...withCoupon, coupon: null } } });
+    await flush();
+    assert.equal(net.quotes.at(-1).coupon_id, 0);
+    assert.equal(form.quoting, false);
+    assert.equal(form.couponAmount, 0);
+    assert.equal(form.canPlace, true);
 });

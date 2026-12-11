@@ -1,3 +1,5 @@
+> **DO NOT DEPLOY THIS ZIP (retired 2026-12-03).** It was live until suglow-GOOGLE-UPDATE-2026-12-03.zip, which is built on it and contains all of it (the attendance changes and the late-fine migration included). Deploying this one after GOOGLE-UPDATE would remove that release. Deploy it again only to undo GOOGLE-UPDATE.
+
 # Deploy: Attendance without employee PIN + late fine (2026-12-03)
 
 Zip: `suglow-ATTENDANCE-FINE-2026-12-03.zip`, built on the live `suglow-STORES-MAP-2026-11-23.zip`

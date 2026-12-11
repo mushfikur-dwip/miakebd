@@ -25,7 +25,10 @@ class ProductAttributeOptionController extends AdminController implements HasMid
     public static function middleware(): array
     {
         return [
-            new Middleware('permission:settings', only: ['index', 'store', 'update', 'destroy', 'show']),
+            // "+ New" beside a variant type on the Add Product form saves a
+            // size or a colour here: whoever may add products may add one.
+            new Middleware('permission:settings|products_create', only: ['store']),
+            new Middleware('permission:settings', only: ['index', 'update', 'destroy', 'show']),
         ];
     }
 

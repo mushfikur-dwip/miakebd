@@ -16,7 +16,8 @@ use Throwable;
  *
  * Sent only when all of these hold, so switching it on cannot spray messages:
  * - Settings > Notification Alert > SMS has "POS Order Message" on, with a
- *   message;
+ *   message - OR the cashier chose "E-receipt" for this sale in the till's
+ *   payment box, which sends it whatever that switch says;
  * - the sale was booked to a real customer with both a name and a phone. The
  *   seeded Walking Customer carries a placeholder phone (125444455) and every
  *   anonymous sale is booked to it, so it is skipped by its username;
@@ -50,28 +51,54 @@ class PosOrderSmsNotificationBuilder
 
     private const WALKING_CUSTOMER = 'default-customer';
 
+    /**
+     * The wording "POS Order Message" ships with (migration
+     * 2026_11_14_000002). An e-receipt falls back to it when the shop has
+     * rewritten its message without {link}.
+     */
+    private const E_RECEIPT_MESSAGE = 'Thanks for shopping at {shop} at {time} on {date}. Invoice: {order}, TK.{total}, Details: {link}';
+
+    /** Why an e-receipt did not go when no SMS gateway is enabled: shown on the till and in the sale's history. */
+    public const NO_GATEWAY = 'No SMS gateway is switched on.';
+
     /** The characters of one plain SMS; one more and it is sent, and paid for, as two. */
     private const ONE_SMS = 160;
 
-    public function send(int $orderId): void
+    /**
+     * $eReceipt is the cashier's choice in the till's payment box: this
+     * sale's receipt goes by SMS, whether or not the shop sends a message
+     * after every sale. It is still one message - the choice replaces the
+     * automatic one, it is not added to it.
+     */
+    public function send(int $orderId, bool $eReceipt = false): void
     {
-        $alert = NotificationAlert::where('language', self::ALERT)->first();
-        if (!$alert || $alert->sms != SwitchBox::ON || blank($alert->sms_message)) {
+        $alert      = NotificationAlert::where('language', self::ALERT)->first();
+        $switchedOn = $alert && $alert->sms == SwitchBox::ON && filled($alert->sms_message);
+        if (!$eReceipt && !$switchedOn) {
             return;
         }
 
         $order = Order::find($orderId);
         $user  = $order ? User::find($order->user_id) : null;
-        if (!$user || $user->username === self::WALKING_CUSTOMER || blank($user->name) || blank($user->phone)) {
+        if (!self::canReach($user)) {
             return;
         }
+
+        $template = $eReceipt ? $this->eReceiptWording($alert) : (string) $alert->sms_message;
 
         $sms = app(SmsManagerService::class)->gateway(app(SmsService::class)->gateway());
         if (!$sms->status()) {
+            // The cashier was told an e-receipt would go, so the till has to
+            // be able to say that it did not: the sale's history gets a link
+            // that was never sent, with the reason.
+            if ($eReceipt) {
+                [$unsent] = PosReceipt::issue($order, $user->country_code . $user->phone);
+                PosReceipt::destroy($unsent, null, self::NO_GATEWAY);
+            }
+
             return;
         }
 
-        $template = (string) $alert->sms_message;
         $link     = null;
         $address  = '';
         if (str_contains($template, '{link}')) {
@@ -107,6 +134,33 @@ class PosOrderSmsNotificationBuilder
         }
 
         $link->forceFill(['sent_at' => now()])->save();
+    }
+
+    /**
+     * Somebody a till message can go to: a real customer with a name and a
+     * phone. Never the Walking Customer - every anonymous sale is booked to
+     * it, and the number it carries is a placeholder.
+     *
+     * Also what PosOrderRequest checks before a sale that asks for an
+     * e-receipt is made, so the till is told while the customer is there.
+     */
+    public static function canReach(?User $user): bool
+    {
+        return $user !== null
+            && $user->username !== self::WALKING_CUSTOMER
+            && filled($user->name)
+            && filled($user->phone);
+    }
+
+    /**
+     * An e-receipt is the link, so its message must carry one: the shop's
+     * own wording when that uses {link}, the receipt wording otherwise.
+     */
+    private function eReceiptWording(?NotificationAlert $alert): string
+    {
+        $own = (string) ($alert?->sms_message ?? '');
+
+        return str_contains($own, '{link}') ? $own : self::E_RECEIPT_MESSAGE;
     }
 
     private function fill(string $template, Order $order, User $user, string $address): string

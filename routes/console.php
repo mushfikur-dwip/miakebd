@@ -82,5 +82,15 @@ Schedule::command('receipts:destroy-expired')->hourly();
 // up behind the next one.
 Schedule::command('checkout-leads:notify')->name('checkout-leads-notify')->everyFiveMinutes()->withoutOverlapping(5);
 
+// The "your order is waiting" text to a shopper who left checkout unfinished
+// five minutes ago, with a link back to the basket. Every minute, because the
+// five minutes are counted here: the queue is `sync`, so there is no delayed
+// job to do it. See App\Services\CheckoutLeadReminder.
+Schedule::command('checkout-leads:sms')->name('checkout-leads-sms')->everyMinute()->withoutOverlapping(5);
+
 // Clears out checkout_leads rows nobody has touched in 90 days.
 Schedule::command('checkout-leads:prune')->name('checkout-leads-prune')->dailyAt('03:40')->withoutOverlapping();
+
+// The AI adviser's chats older than 60 days, with their messages. What the
+// owner taught her is not a chat and stays. See PruneAdviserChats.
+Schedule::command('adviser:prune')->name('adviser-prune')->dailyAt('03:30')->withoutOverlapping();

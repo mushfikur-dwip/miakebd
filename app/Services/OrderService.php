@@ -198,8 +198,14 @@ class OrderService
     public function posOrderStore(PosOrderRequest $request): object
     {
         try {
+            // "E-receipt" in the payment box. It is this sale's message, not
+            // something the sale keeps: it travels to the SMS below and is
+            // left out of what is saved.
+            $eReceipt = $request->boolean('e_receipt');
+
             DB::transaction(function () use ($request) {
                 $validated = $request->validated();
+                unset($validated['e_receipt']);
                 $tenders   = [];
                 if ((int) $validated['pos_payment_method'] === PosPaymentMethod::SPLIT) {
                     // Paid by several methods: the parts become rows of their
@@ -309,7 +315,7 @@ class OrderService
             // on the spinner for all of it.
             $orderId = $this->order->id;
             app()->terminating(fn() => SendPosOrderTelegram::dispatch(['order_id' => $orderId]));
-            app()->terminating(fn() => SendPosOrderSms::dispatch(['order_id' => $orderId]));
+            app()->terminating(fn() => SendPosOrderSms::dispatch(['order_id' => $orderId, 'e_receipt' => $eReceipt]));
             return $this->order;
         } catch (Exception $exception) {
             DB::rollBack();

@@ -19,6 +19,9 @@ class IncompleteOrderService
     private const PER_PAGE_DEFAULT = 20;
     private const PER_PAGE_MAX     = 100;
 
+    /** The stretch the page's one line about reminder texts speaks of. */
+    private const SMS_SUMMARY_DAYS = 30;
+
     public function list(string $tab, ?string $search, ?int $page, ?int $perPage): LengthAwarePaginator
     {
         $perPage = min(max($perPage ?: self::PER_PAGE_DEFAULT, 1), self::PER_PAGE_MAX);
@@ -31,14 +34,30 @@ class IncompleteOrderService
             ->paginate($perPage, ['*'], 'page', $page ?: 1);
     }
 
-    /** @return array{open: int, ordered: int, closed: int, all: int} */
+    /**
+     * `sms` is the reminder texts of the last SMS_SUMMARY_DAYS days: how many
+     * went out, how many had their link opened, and how many of those
+     * shoppers ordered afterwards (by any road - the text is not proven to be
+     * the reason). A refused SMS reached nobody and is not counted.
+     *
+     * @return array{open: int, ordered: int, closed: int, all: int, sms: array{days: int, sent: int, opened: int, ordered: int}}
+     */
     public function summary(): array
     {
+        $texted = fn (): Builder => CheckoutLead::query()->texted()
+            ->where('sms_sent_at', '>=', now()->subDays(self::SMS_SUMMARY_DAYS));
+
         return [
             'open'    => CheckoutLead::query()->open()->count(),
             'ordered' => CheckoutLead::query()->ordered()->count(),
             'closed'  => CheckoutLead::query()->closed()->count(),
             'all'     => CheckoutLead::query()->count(),
+            'sms'     => [
+                'days'    => self::SMS_SUMMARY_DAYS,
+                'sent'    => $texted()->count(),
+                'opened'  => $texted()->whereNotNull('sms_clicked_at')->count(),
+                'ordered' => $texted()->whereNotNull('ordered_at')->whereColumn('ordered_at', '>=', 'sms_sent_at')->count(),
+            ],
         ];
     }
 

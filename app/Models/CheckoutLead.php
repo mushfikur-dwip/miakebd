@@ -56,14 +56,20 @@ class CheckoutLead extends Model
         'ordered_order_id',
         'ordered_at',
         'last_seen_at',
+        'sms_code',
+        'sms_sent_at',
+        'sms_failure',
+        'sms_clicked_at',
     ];
 
     protected $casts = [
-        'items'        => 'array',
-        'total'        => 'decimal:2',
-        'last_seen_at' => 'datetime',
-        'notified_at'  => 'datetime',
-        'ordered_at'   => 'datetime',
+        'items'          => 'array',
+        'total'          => 'decimal:2',
+        'last_seen_at'   => 'datetime',
+        'notified_at'    => 'datetime',
+        'ordered_at'     => 'datetime',
+        'sms_sent_at'    => 'datetime',
+        'sms_clicked_at' => 'datetime',
     ];
 
     public function orderedOrder(): BelongsTo
@@ -103,6 +109,15 @@ class CheckoutLead extends Model
     public function scopeClosed($query)
     {
         return $query->notOrdered()->where('status', self::STATUS_NOT_INTERESTED);
+    }
+
+    /**
+     * Leads whose reminder SMS went out (App\Services\CheckoutLeadReminder):
+     * attempted, and not refused. `sms_sent_at` alone only says a run tried.
+     */
+    public function scopeTexted($query)
+    {
+        return $query->whereNotNull('sms_sent_at')->whereNull('sms_failure');
     }
 
     /** Instance-level mirror of scopeOpen(), for code (e.g. CheckoutLeadCapture) deciding about one already-loaded row. */

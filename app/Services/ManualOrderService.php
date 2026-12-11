@@ -17,8 +17,11 @@ use App\Events\SendOrderSms;
 use App\Libraries\AppLibrary;
 use App\Libraries\QueryExceptionLibrary;
 use App\Models\Address;
+use App\Models\CampaignProduct;
+use App\Models\Coupon;
 use App\Models\Order;
 use App\Models\OrderAddress;
+use App\Models\OrderCoupon;
 use App\Models\OrderOutletAddress;
 use App\Models\Outlet;
 use App\Models\PaymentGateway;
@@ -55,6 +58,12 @@ use Illuminate\Support\Str;
  * included), never from the form; staff adjust with an order discount. The
  * total the form showed is checked against the server's, because staff have
  * already quoted it to the customer.
+ *
+ * Offers (2026-12-11, owner: "site a kuno promotion thakle auto jeno add kora
+ * jay"): a running campaign's special price replaces the catalogue price when
+ * it is lower, and the coupon that saves the customer most is applied unless
+ * staff choose another or none. Both are decided here and checked again when
+ * the order is placed.
  */
 class ManualOrderService
 {
@@ -123,14 +132,16 @@ class ManualOrderService
             ->limit(self::PRODUCT_LIMIT)
             ->get();
 
+        $offers = $this->campaignOffers($products->pluck('id')->all());
+
         $items = [];
         foreach ($products as $product) {
             if ((int) $product->variations_count > 0) {
                 foreach ($product->variations as $variation) {
-                    $items[] = $this->item($product, $variation, $query);
+                    $items[] = $this->item($product, $variation, $query, $offers);
                 }
             } else {
-                $items[] = $this->item($product, null, $query);
+                $items[] = $this->item($product, null, $query, $offers);
             }
         }
 
@@ -186,9 +197,13 @@ class ManualOrderService
 
     /**
      * What the form shows before it is saved: each line's price and tax from
-     * the catalogue and what the packing branch holds of it, and the delivery
-     * charge the shop's shipping settings suggest for the district (the
-     * checkout's own rule).
+     * the catalogue (a running campaign's price when lower) and what the
+     * packing branch holds of it, the delivery charge the shop's shipping
+     * settings suggest for the district and thana (the checkout's own rule)
+     * with the rule that gave it, and the coupons the order can take.
+     *
+     * `coupon_id` in the input: missing or null = the one that saves most,
+     * 0 = none, any other = that coupon, while it still qualifies.
      *
      * @throws Exception
      */
@@ -200,6 +215,15 @@ class ManualOrderService
             $held     = $this->heldMany($priced['lines'], $outletId);
             $limited  = app(StockPolicy::class)->cannotBeZero();
 
+            $rule    = OrderTotals::deliveryRule(
+                (int) ($input['order_type'] ?? OrderType::DELIVERY),
+                self::COUNTRY,
+                blank($input['state'] ?? null) ? null : (string) $input['state'],
+                $priced['lines'],
+                blank($input['thana'] ?? null) ? null : (string) $input['thana']
+            );
+            $coupons = $this->couponChoices($priced['subtotal'], $input['phone'] ?? null);
+
             return [
                 'lines'           => array_map(function (array $line) use ($held, $limited) {
                     $counted = (int) $line['product']->can_purchasable !== Ask::NO;
@@ -209,6 +233,10 @@ class ManualOrderService
                         'product_id'    => $line['product_id'],
                         'variation_id'  => $line['variation_id'],
                         'price'         => $line['price'],
+                        // The price before any offer, shown crossed out.
+                        'old_price'     => $line['old_price'],
+                        // The campaign whose price this is, or null.
+                        'campaign'      => $line['campaign'],
                         'tax'           => $line['tax'],
                         'stock'         => (int) ($held[$key] ?? 0),
                         'counted'       => $counted,
@@ -217,13 +245,10 @@ class ManualOrderService
                 }, $priced['lines']),
                 'subtotal'        => $priced['subtotal'],
                 'tax'             => $priced['tax'],
-                'shipping_charge' => round(OrderTotals::deliveryCharge(
-                    (int) ($input['order_type'] ?? OrderType::DELIVERY),
-                    self::COUNTRY,
-                    blank($input['state'] ?? null) ? null : (string) $input['state'],
-                    $priced['lines'],
-                    blank($input['thana'] ?? null) ? null : (string) $input['thana']
-                ), $this->decimals()),
+                'shipping_charge' => round($rule['cost'], $this->decimals()),
+                'shipping_rule'   => ['kind' => $rule['kind'], 'area' => $rule['area']],
+                'coupon'          => $this->chooseCoupon($coupons, $input['coupon_id'] ?? null),
+                'coupons'         => $coupons,
             ];
         } catch (Exception $exception) {
             Log::info($exception->getMessage());
@@ -243,19 +268,33 @@ class ManualOrderService
     {
         try {
             $order = DB::transaction(function () use ($data, $staff) {
+                // The coupon the form showed is held FIRST, before anything else
+                // is read: on MySQL the first plain read fixes what the whole
+                // transaction sees, so a lock taken later would wait out a
+                // parallel order on this coupon and then still count its uses
+                // from before that order. A form from before coupons sends none.
+                $couponId = (int) ($data['coupon_id'] ?? 0);
+                $held     = $couponId > 0 ? Coupon::whereKey($couponId)->lockForUpdate()->first() : null;
+
                 $decimals = $this->decimals();
                 $priced   = $this->priceLines($data['lines']);
                 $subtotal = $priced['subtotal'];
                 $tax      = $priced['tax'];
 
+                // Checked again: it may have ended or been used up on this
+                // number meanwhile.
+                $coupon       = $couponId > 0 ? $this->redeemableCoupon($held, $subtotal, $data['phone']) : null;
+                $couponAmount = $coupon ? $this->couponAmount($coupon, $subtotal) : 0.0;
+
+                // Staff's own discount (the form turns a % into taka) on top.
                 $discount = round((float) ($data['discount'] ?? 0), $decimals);
-                if ($discount > $subtotal) {
+                if (round($discount + $couponAmount, $decimals) > $subtotal) {
                     throw new Exception(trans('all.message.manual_order_discount_too_big'), 422);
                 }
 
                 $delivery = (int) $data['order_type'] === OrderType::DELIVERY;
                 $shipping = $delivery ? round((float) ($data['shipping_charge'] ?? 0), $decimals) : 0.0;
-                $total    = round($subtotal - $discount + $tax + $shipping, $decimals);
+                $total    = round($subtotal - $discount - $couponAmount + $tax + $shipping, $decimals);
 
                 // Staff have already told the customer a figure: a price that
                 // moved since the form priced it is pointed out, not swapped in.
@@ -271,7 +310,7 @@ class ManualOrderService
                     'outlet_id'                 => $outlet->id,
                     'subtotal'                  => $subtotal,
                     'tax'                       => $tax,
-                    'discount'                  => $discount,
+                    'discount'                  => round($discount + $couponAmount, $decimals),
                     'shipping_charge'           => $shipping,
                     'total'                     => $total,
                     // What the customer pays, as for a website order.
@@ -286,6 +325,17 @@ class ManualOrderService
                     'created_by_id'             => $staff->id,
                     'staff_note'                => filled($data['note'] ?? null) ? $data['note'] : null,
                 ]);
+
+                // As a website order records it: the coupon counts toward
+                // this customer's limit from now on.
+                if ($coupon) {
+                    OrderCoupon::create([
+                        'order_id'  => $order->id,
+                        'coupon_id' => $coupon->id,
+                        'user_id'   => $customer->id,
+                        'discount'  => $couponAmount,
+                    ]);
+                }
 
                 $changes = [];
                 foreach ($priced['lines'] as $line) {
@@ -377,8 +427,10 @@ class ManualOrderService
         StorefrontOrderGuard::assertOnSale($productIds);
 
         $products = Product::with('taxes.tax')->withCount([
+            'variations',
             'variations as sellable_variations_count' => fn($variations) => $variations->whereNotNull('sku'),
         ])->whereIn('id', $productIds)->get()->keyBy('id');
+        $offers   = $this->campaignOffers($productIds);
 
         $priced   = [];
         $subtotal = 0.0;
@@ -400,7 +452,7 @@ class ManualOrderService
                 throw new Exception(trans('all.message.manual_order_choose_variation', ['name' => $product->name]), 422);
             }
 
-            $price               = round(OrderPriceGuard::cataloguePrice($product, $variationId), $decimals);
+            [$price, $campaign]  = $this->offerPrice($product, $variation, $offers);
             [$lineTax, $taxes]   = OrderTotals::lineTax($product, $price, $quantity);
             $lineSubtotal        = $price * $quantity;
 
@@ -412,6 +464,8 @@ class ManualOrderService
                 'sku'             => $variation ? $variation->sku : $product->sku,
                 'quantity'        => $quantity,
                 'price'           => $price,
+                'old_price'       => round($this->listPrice($product, $variation), $decimals),
+                'campaign'        => $campaign,
                 'subtotal'        => $lineSubtotal,
                 'tax'             => round($lineTax, $decimals),
                 'taxes'           => $taxes,
@@ -426,13 +480,11 @@ class ManualOrderService
     }
 
     /** One search result. Stock is filled in afterwards, for all of them at once. */
-    private function item(Product $product, ?ProductVariation $variation, string $query): array
+    private function item(Product $product, ?ProductVariation $variation, string $query, array $offers): array
     {
-        $decimals = $this->decimals();
-        $sku      = $variation ? (string) $variation->sku : (string) $product->sku;
-        $base     = $variation
-            ? (float) $variation->price
-            : ((int) $product->variations_count > 0 ? (float) $product->variation_price : (float) $product->selling_price);
+        $decimals          = $this->decimals();
+        $sku               = $variation ? (string) $variation->sku : (string) $product->sku;
+        [$price, $campaign] = $this->offerPrice($product, $variation, $offers);
 
         return [
             'key'             => $product->id . '-' . ($variation?->id ?? 0),
@@ -442,11 +494,183 @@ class ManualOrderService
             'variation_names' => $variation ? $this->variationService->ancestorsToString($variation) : '',
             'sku'             => $sku,
             'image'           => $product->thumb,
-            'price'           => round(OrderPriceGuard::cataloguePrice($product, (int) ($variation?->id ?? 0)), $decimals),
-            'old_price'       => round($base, $decimals),
+            'price'           => $price,
+            'old_price'       => round($this->listPrice($product, $variation), $decimals),
+            'campaign'        => $campaign,
             'counted'         => (int) $product->can_purchasable !== Ask::NO,
             'exact'           => $sku !== '' && strcasecmp($sku, $query) === 0,
         ];
+    }
+
+    /**
+     * The price a line sells at and the campaign behind it: the catalogue
+     * price (product offer included), or a running campaign's special price
+     * when that is lower. Campaigns hold whole products, never a size or a
+     * colour, so a variation never takes one - the storefront's rule too.
+     *
+     * @return array{0: float, 1: ?string}
+     * @throws Exception
+     */
+    private function offerPrice(Product $product, ?ProductVariation $variation, array $offers): array
+    {
+        $decimals  = $this->decimals();
+        $catalogue = round(OrderPriceGuard::cataloguePrice($product, (int) ($variation?->id ?? 0)), $decimals);
+        $offer     = $variation === null ? ($offers[$product->id] ?? null) : null;
+
+        if ($offer && $offer['price'] < $catalogue) {
+            return [$offer['price'], $offer['name']];
+        }
+
+        return [$catalogue, null];
+    }
+
+    /** The price before any offer: the variation's own, else the product's. */
+    private function listPrice(Product $product, ?ProductVariation $variation): float
+    {
+        if ($variation) {
+            return (float) $variation->price;
+        }
+
+        return (int) $product->variations_count > 0 ? (float) $product->variation_price : (float) $product->selling_price;
+    }
+
+    /**
+     * The lowest special price each product has in a campaign running right
+     * now, with that campaign. A blank (0) special price is no offer.
+     *
+     * @return array<int, array{price: float, id: int, name: string}>
+     */
+    private function campaignOffers(array $productIds): array
+    {
+        $productIds = array_values(array_unique(array_filter(array_map('intval', $productIds))));
+        if (!$productIds) {
+            return [];
+        }
+
+        $decimals = $this->decimals();
+        $offers   = [];
+        $rows     = CampaignProduct::with('campaign:id,name')
+            ->whereIn('product_id', $productIds)
+            ->where('special_price', '>', 0)
+            ->whereHas('campaign', fn($campaign) => $campaign->running())
+            ->orderBy('id')
+            ->get();
+
+        foreach ($rows as $row) {
+            $price = round((float) $row->special_price, $decimals);
+            if (!isset($offers[$row->product_id]) || $price < $offers[$row->product_id]['price']) {
+                $offers[$row->product_id] = ['price' => $price, 'id' => (int) $row->campaign_id, 'name' => (string) $row->campaign->name];
+            }
+        }
+
+        return $offers;
+    }
+
+    /**
+     * Every coupon inside its dates, with what it takes off this order and
+     * whether the order may use it: the minimum order (on the items), and the
+     * per-customer limit counted over EVERY customer row on this number - a
+     * guest row and a website account of the same person share one limit.
+     * The usable ones first, each group biggest saving first.
+     */
+    private function couponChoices(float $subtotal, mixed $rawPhone): array
+    {
+        $now     = now();
+        $coupons = Coupon::where('start_date', '<=', $now)->where('end_date', '>=', $now)->orderBy('id')->get();
+        if ($coupons->isEmpty()) {
+            return [];
+        }
+
+        $used = OrderCoupon::whereIn('user_id', $this->customerIdsOn($rawPhone) ?: [0])
+            ->whereIn('coupon_id', $coupons->pluck('id'))
+            ->groupBy('coupon_id')
+            ->selectRaw('coupon_id, COUNT(*) as uses')
+            ->pluck('uses', 'coupon_id');
+
+        $choices = $coupons->map(function (Coupon $coupon) use ($subtotal, $used) {
+            $reason = null;
+            if ((float) $coupon->minimum_order > $subtotal) {
+                $reason = 'minimum_order';
+            } elseif ((int) $coupon->limit_per_user <= (int) ($used[$coupon->id] ?? 0)) {
+                $reason = 'limit';
+            }
+
+            return [
+                'id'            => (int) $coupon->id,
+                'code'          => (string) $coupon->code,
+                'name'          => (string) $coupon->name,
+                'amount'        => $this->couponAmount($coupon, $subtotal),
+                'usable'        => $reason === null,
+                'reason'        => $reason,
+                'minimum_order' => round((float) $coupon->minimum_order, $this->decimals()),
+            ];
+        })->all();
+
+        usort($choices, fn(array $a, array $b) => [$b['usable'], $b['amount'], $a['id']] <=> [$a['usable'], $a['amount'], $b['id']]);
+
+        return $choices;
+    }
+
+    /** The coupon the order carries: staff's choice while it qualifies, none, or the best. */
+    private function chooseCoupon(array $choices, mixed $choice): ?array
+    {
+        $usable = array_values(array_filter($choices, fn(array $coupon) => $coupon['usable'] && $coupon['amount'] > 0));
+
+        if ($choice !== null && $choice !== '') {
+            $usable = array_values(array_filter($usable, fn(array $coupon) => $coupon['id'] === (int) $choice));
+        }
+
+        $picked = $usable[0] ?? null;
+
+        return $picked ? array_intersect_key($picked, array_flip(['id', 'code', 'name', 'amount'])) : null;
+    }
+
+    /** What a coupon takes off: the website's figure, never more than the items. */
+    private function couponAmount(Coupon $coupon, float $subtotal): float
+    {
+        return round(min(OrderTotals::couponDiscount($coupon, $subtotal), $subtotal), $this->decimals());
+    }
+
+    /**
+     * The coupon store() holds under a lock, checked again as the order is
+     * written - with the website's own messages. Two orders on the same number
+     * at the same moment queue on that lock, so they cannot both slip under
+     * the limit.
+     *
+     * @throws Exception
+     */
+    private function redeemableCoupon(?Coupon $coupon, float $subtotal, string $phone): Coupon
+    {
+        if (!$coupon) {
+            throw new Exception(trans('all.message.coupon_not_exist'), 422);
+        }
+
+        $now = now();
+        if (!$coupon->start_date || !$coupon->end_date || $coupon->start_date->gt($now) || $coupon->end_date->lt($now)) {
+            throw new Exception(trans('all.message.coupon_date_expired'), 422);
+        }
+
+        if ((float) $coupon->minimum_order > $subtotal) {
+            throw new Exception(trans('all.message.minimum_order_amount') . AppLibrary::convertAmountFormat($coupon->minimum_order), 422);
+        }
+
+        $used = OrderCoupon::whereIn('user_id', $this->customerIdsOn($phone) ?: [0])->where('coupon_id', $coupon->id)->count();
+        if ((int) $coupon->limit_per_user <= $used) {
+            throw new Exception(trans('all.message.coupon_limit_exceeded'), 422);
+        }
+
+        return $coupon;
+    }
+
+    /** @return list<int> every customer row on this number; none for a number that is not valid */
+    private function customerIdsOn(mixed $rawPhone): array
+    {
+        $phone = self::normalisePhone($rawPhone);
+        if (!preg_match('/^1[3-9][0-9]{8}$/', $phone)) {
+            return [];
+        }
+
+        return $this->customersOn($phone)->pluck('id')->map(fn($id) => (int) $id)->all();
     }
 
     /** What the branch (or, with none, the whole shop) holds of each item, in one query. */

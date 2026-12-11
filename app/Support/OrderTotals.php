@@ -213,8 +213,25 @@ class OrderTotals
      */
     public static function deliveryCharge(int $orderType, ?string $country, ?string $state, array $lines, ?string $thana = null): float
     {
+        return self::deliveryRule($orderType, $country, $state, $lines, $thana)['cost'];
+    }
+
+    /**
+     * The delivery charge and which rule gave it, so Add Order can say why
+     * (2026-12-11): `thana` = an area naming the address's thana (area = that
+     * thana), `district` = the district's own area (area = the district),
+     * `default` = the area-wise default, `flat` / `product` = those shipping
+     * methods, `none` = no delivery.
+     *
+     * @param  array<int, array{product: ?Product, quantity: int}>  $lines
+     * @return array{cost: float, kind: string, area: ?string}
+     */
+    public static function deliveryRule(int $orderType, ?string $country, ?string $state, array $lines, ?string $thana = null): array
+    {
+        $rule = fn(float $cost, string $kind, ?string $area = null) => ['cost' => $cost, 'kind' => $kind, 'area' => $area];
+
         if ($orderType !== OrderType::DELIVERY) {
-            return 0.0;
+            return $rule(0.0, 'none');
         }
 
         // A fresh group() for every read: the settings package forgets the
@@ -224,7 +241,7 @@ class OrderTotals
         $method  = (int) $setting('shipping_setup_method');
 
         if ($method === ShippingMethod::FLAT_WISE) {
-            return (float) $setting('shipping_setup_flat_rate_wise_cost');
+            return $rule((float) $setting('shipping_setup_flat_rate_wise_cost'), 'flat');
         }
 
         if ($method === ShippingMethod::PRODUCT_WISE) {
@@ -238,11 +255,11 @@ class OrderTotals
                 }
             }
 
-            return $cost;
+            return $rule($cost, 'product');
         }
 
         if ($method === ShippingMethod::AREA_WISE) {
-            $cost = (float) $setting('shipping_setup_area_wise_default_cost');
+            $default = (float) $setting('shipping_setup_area_wise_default_cost');
 
             if ($country !== null || $state !== null) {
                 // Same order the storefront lists them in, and the same rule
@@ -264,13 +281,18 @@ class OrderTotals
                         $named = (float) $area->shipping_cost;
                     }
                 }
-                $cost = $named ?? $district ?? $cost;
+                if ($named !== null) {
+                    return $rule($named, 'thana', $thana);
+                }
+                if ($district !== null) {
+                    return $rule($district, 'district', $state);
+                }
             }
 
-            return $cost;
+            return $rule($default, 'default');
         }
 
-        return 0.0;
+        return $rule(0.0, 'none');
     }
 
     /** @return list<string> the thanas a delivery area is limited to; none = the whole district */

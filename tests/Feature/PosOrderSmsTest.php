@@ -26,6 +26,7 @@ use App\Services\PosOrderSmsNotificationBuilder;
 use App\Services\SmsManagerService;
 use App\Services\SmsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Validation\ValidationException;
 use Mockery\MockInterface;
 use Tests\TestCase;
 use Tests\Feature\Concerns\StocksShelves;
@@ -194,7 +195,10 @@ class PosOrderSmsTest extends TestCase
         $text = $this->sentText($order);
         $path = (string) parse_url(substr($text, strpos($text, 'https://')), PHP_URL_PATH);
 
-        $this->get($path)->assertOk()->assertSee('#' . $order->order_serial_no);
+        // The link leads to its lock; the last four digits of the number the
+        // SMS went to (+880 1712 34 5678) open the receipt.
+        $this->get($path)->assertOk()->assertDontSee($order->order_serial_no);
+        $this->post($path, ['digits' => '5678'])->assertOk()->assertSee('#' . $order->order_serial_no);
     }
 
     public function test_the_message_fits_in_a_single_plain_sms(): void
@@ -410,53 +414,7 @@ class PosOrderSmsTest extends TestCase
     {
         Event::fake([SendPosOrderSms::class, SendPosOrderTelegram::class]);
 
-        $outlet = Outlet::create([
-            'name'     => 'Main',
-            'email'    => 'main@example.test',
-            'phone'    => '01700000000',
-            'city'     => 'Dhaka',
-            'state'    => 'Dhaka',
-            'zip_code' => '1212',
-            'address'  => 'Main, Dhaka',
-            'status'   => Status::ACTIVE,
-        ]);
-        $product = Product::create([
-            'name'            => 'Soap',
-            'slug'            => 'soap',
-            'sku'             => 'SOAP1',
-            'status'          => Status::ACTIVE,
-            'can_purchasable' => Ask::YES,
-            'buying_price'    => 100,
-            'selling_price'   => 150,
-            'variation_price' => 150,
-        ]);
-        $this->stockUp($product, $outlet);
-
-        $request = PosOrderRequest::create('/api/admin/pos', 'POST', [
-            'customer_id'         => $this->customer()->id,
-            'outlet_id'           => $outlet->id,
-            'subtotal'            => 150,
-            'discount'            => 0,
-            'tax'                 => 0,
-            'total'               => 150,
-            'order_type'          => OrderType::POS,
-            'source'              => Source::POS,
-            'pos_payment_method'  => PosPaymentMethod::CASH,
-            'pos_received_amount' => 200,
-            'products'            => json_encode([[
-                'product_id'      => $product->id,
-                'variation_id'    => 0,
-                'variation_names' => null,
-                'sku'             => 'SOAP1',
-                'price'           => 150,
-                'quantity'        => 1,
-                'discount'        => 0,
-                'total_tax'       => 0,
-                'subtotal'        => 150,
-                'total'           => 150,
-                'taxes'           => [],
-            ]]),
-        ]);
+        $request = $this->tillRequest($this->customer());
         $request->setContainer(app())->validateResolved();
 
         $order = app(OrderService::class)->posOrderStore($request);
@@ -470,5 +428,260 @@ class PosOrderSmsTest extends TestCase
 
         Event::assertDispatched(SendPosOrderSms::class, fn($event) => $event->info['order_id'] === $order->id);
         Event::assertDispatched(SendPosOrderTelegram::class, fn($event) => $event->info['order_id'] === $order->id);
+    }
+
+    /** What the till posts for one bar of soap, paid in cash. Not yet validated. */
+    private function tillRequest(User $customer, array $with = []): PosOrderRequest
+    {
+        $n       = ++$this->sequence;
+        $outlet  = $this->branch('Main ' . $n);
+        $product = Product::create([
+            'name'            => 'Soap ' . $n,
+            'slug'            => 'soap-' . $n,
+            'sku'             => 'SOAP' . $n,
+            'status'          => Status::ACTIVE,
+            'can_purchasable' => Ask::YES,
+            'buying_price'    => 100,
+            'selling_price'   => 150,
+            'variation_price' => 150,
+        ]);
+        $this->stockUp($product, $outlet);
+
+        return PosOrderRequest::create('/api/admin/pos', 'POST', $with + [
+            'customer_id'         => $customer->id,
+            'outlet_id'           => $outlet->id,
+            'subtotal'            => 150,
+            'discount'            => 0,
+            'tax'                 => 0,
+            'total'               => 150,
+            'order_type'          => OrderType::POS,
+            'source'              => Source::POS,
+            'pos_payment_method'  => PosPaymentMethod::CASH,
+            'pos_received_amount' => 200,
+            'products'            => json_encode([[
+                'product_id'      => $product->id,
+                'variation_id'    => 0,
+                'variation_names' => null,
+                'sku'             => 'SOAP' . $n,
+                'price'           => 150,
+                'quantity'        => 1,
+                'discount'        => 0,
+                'total_tax'       => 0,
+                'subtotal'        => 150,
+                'total'           => 150,
+                'taxes'           => [],
+            ]]),
+        ]);
+    }
+
+    // ---- the e-receipt: the cashier's choice at the till -------------------
+    //
+    // "E-receipt" in the payment box sends this one sale's receipt message,
+    // whatever the shop's automatic message is set to. Never to the Walking
+    // Customer, who has no number of their own.
+
+    private function walkingCustomer(): User
+    {
+        return $this->customer(['name' => 'Walking Customer', 'username' => 'default-customer', 'phone' => '125444455']);
+    }
+
+    /** Sends the sale's e-receipt through a stand-in gateway and hands back its text. */
+    private function eReceiptText(Order $order): string
+    {
+        $text = null;
+        $this->gateway(function (MockInterface $mock) use (&$text) {
+            $mock->shouldReceive('send')->once()->with('+880', '1712345678', \Mockery::capture($text));
+        });
+
+        app(PosOrderSmsNotificationBuilder::class)->send($order->id, true);
+
+        return (string) $text;
+    }
+
+    public function test_an_e_receipt_goes_out_even_while_the_shops_automatic_message_is_switched_off(): void
+    {
+        Settings::group('company')->set(['company_name' => 'Suglow']);
+        $this->travelTo('2026-09-19 19:47:05');
+        // As shipped: the receipt wording, switched off.
+        $order = $this->tillSale($this->customer(), $this->branch('RAMC'), 773);
+
+        $text = $this->eReceiptText($order);
+
+        $this->assertMatchesRegularExpression(
+            '#^Thanks for shopping at Suglow RAMC at 07:47PM on 19-09-2026[.] Invoice: ' . $order->order_serial_no
+                . ', TK[.]773, Details: https://suglow[.]com/r/[2-9A-Za-z]{16}$#',
+            $text
+        );
+
+        $link = PosReceiptLink::where('order_id', $order->id)->firstOrFail();
+        $this->assertSame(PosReceiptLink::OPEN, $link->state());
+        $this->assertSame('+8801712345678', $link->phone);
+        $this->assertSame('2026-09-19 19:47:05', $link->sent_at->format('Y-m-d H:i:s'));
+    }
+
+    public function test_an_e_receipt_uses_the_shops_own_wording_when_it_carries_the_link(): void
+    {
+        NotificationAlert::where('language', PosOrderSmsNotificationBuilder::ALERT)
+            ->update(['sms' => SwitchBox::OFF, 'sms_message' => 'Thank you {name}! Your bill: {link}']);
+
+        $text = $this->eReceiptText($this->tillSale($this->customer(), null, 773));
+
+        $this->assertStringStartsWith('Thank you Rahim! Your bill: https://', $text);
+    }
+
+    public function test_an_e_receipt_always_carries_the_link_even_when_the_shops_wording_has_none(): void
+    {
+        Settings::group('company')->set(['company_name' => 'Suglow']);
+        // The shop's automatic message is on, worded without a link.
+        $this->switchAlert(SwitchBox::ON);
+        $order = $this->tillSale($this->customer(), null, 773);
+
+        $text = $this->eReceiptText($order);
+
+        // One message - the receipt one - not the shop's wording and not both.
+        $this->assertStringStartsWith('Thanks for shopping at Suglow at 07:47PM on 19-09-2026. Invoice: ', $text);
+        $this->assertStringContainsString('Details: https://suglow.com/r/', $text);
+        $this->assertSame(1, PosReceiptLink::count());
+    }
+
+    public function test_an_e_receipt_and_the_automatic_message_are_one_sms_not_two(): void
+    {
+        $this->switchOnAsShipped();
+        $order = $this->tillSale($this->customer(), $this->branch('RAMC'), 773);
+
+        // once(): the stand-in gateway fails the test on a second message.
+        $this->eReceiptText($order);
+
+        $this->assertSame(1, PosReceiptLink::count());
+    }
+
+    public function test_the_walking_customer_gets_no_e_receipt(): void
+    {
+        $order = $this->tillSale($this->walkingCustomer(), null, 773);
+
+        $this->gateway(fn(MockInterface $mock) => $mock->shouldNotReceive('send'));
+
+        app(PosOrderSmsNotificationBuilder::class)->send($order->id, true);
+
+        $this->assertSame(0, PosReceiptLink::count());
+    }
+
+    public function test_an_e_receipt_that_cannot_go_because_no_sms_gateway_is_on_is_recorded_with_the_reason(): void
+    {
+        $order = $this->tillSale($this->customer(), null, 773);
+
+        $this->mock(SmsService::class, function (MockInterface $mock) {
+            $mock->shouldReceive('gateway')->andReturn('bulksmsbd');
+        });
+        $this->mock(SmsManagerService::class, function (MockInterface $mock) {
+            $mock->shouldReceive('gateway')->with('bulksmsbd')->andReturnSelf();
+            $mock->shouldReceive('status')->andReturn(false);
+            $mock->shouldNotReceive('send');
+        });
+
+        app(PosOrderSmsNotificationBuilder::class)->send($order->id, true);
+
+        // The till asked for it, so the till must be able to say it did not go.
+        $link = PosReceiptLink::where('order_id', $order->id)->firstOrFail();
+        $this->assertSame(PosReceiptLink::FAILED, $link->state());
+        $this->assertNull($link->sent_at);
+        $this->assertNull($link->token_hash);
+        $this->assertSame('No SMS gateway is switched on.', $link->failure);
+    }
+
+    public function test_without_the_choice_a_switched_off_gateway_still_leaves_no_record(): void
+    {
+        $this->switchOnAsShipped();
+        $order = $this->tillSale($this->customer(), null, 773);
+
+        $this->mock(SmsService::class, function (MockInterface $mock) {
+            $mock->shouldReceive('gateway')->andReturn('bulksmsbd');
+        });
+        $this->mock(SmsManagerService::class, function (MockInterface $mock) {
+            $mock->shouldReceive('gateway')->with('bulksmsbd')->andReturnSelf();
+            $mock->shouldReceive('status')->andReturn(false);
+            $mock->shouldNotReceive('send');
+        });
+
+        app(PosOrderSmsNotificationBuilder::class)->send($order->id);
+
+        $this->assertSame(0, PosReceiptLink::count());
+    }
+
+    public function test_the_tills_choice_travels_with_the_sale_to_the_message(): void
+    {
+        Event::fake([SendPosOrderSms::class, SendPosOrderTelegram::class]);
+
+        $chosen = $this->tillRequest($this->customer(), ['e_receipt' => true]);
+        $chosen->setContainer(app())->validateResolved();
+        $withReceipt = app(OrderService::class)->posOrderStore($chosen);
+
+        $plain = $this->tillRequest($this->customer());
+        $plain->setContainer(app())->validateResolved();
+        $printed = app(OrderService::class)->posOrderStore($plain);
+
+        $this->app->terminate();
+
+        Event::assertDispatched(SendPosOrderSms::class, fn($event) => $event->info['order_id'] === $withReceipt->id
+            && $event->info['e_receipt'] === true);
+        Event::assertDispatched(SendPosOrderSms::class, fn($event) => $event->info['order_id'] === $printed->id
+            && $event->info['e_receipt'] === false);
+        // The choice is this sale's message, not something the sale keeps.
+        $this->assertSame((int) OrderType::POS, (int) $withReceipt->fresh()->order_type);
+    }
+
+    public function test_the_choice_reaches_the_customer_through_the_listener(): void
+    {
+        // Switched off: only the choice can be why this message goes.
+        $order = $this->tillSale($this->customer(), null, 773);
+
+        $this->gateway(function (MockInterface $mock) {
+            $mock->shouldReceive('send')->once();
+        });
+
+        event(new SendPosOrderSms(['order_id' => $order->id, 'e_receipt' => true]));
+
+        $this->assertSame(PosReceiptLink::OPEN, PosReceiptLink::where('order_id', $order->id)->firstOrFail()->state());
+    }
+
+    public function test_the_till_is_refused_an_e_receipt_for_the_walking_customer_before_the_sale_is_made(): void
+    {
+        $request = $this->tillRequest($this->walkingCustomer(), ['e_receipt' => true]);
+
+        try {
+            $request->setContainer(app())->setRedirector(app('redirect'))->validateResolved();
+            $this->fail('An e-receipt for the Walking Customer was let through.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('e_receipt', $exception->errors());
+            $this->assertStringContainsString('saved customer', $exception->errors()['e_receipt'][0]);
+        }
+
+        $this->assertSame(0, Order::count());
+    }
+
+    public function test_the_till_is_refused_an_e_receipt_for_a_customer_with_no_number(): void
+    {
+        $request = $this->tillRequest($this->customer(['phone' => '']), ['e_receipt' => true]);
+
+        try {
+            $request->setContainer(app())->setRedirector(app('redirect'))->validateResolved();
+            $this->fail('An e-receipt for a customer with no number was let through.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('e_receipt', $exception->errors());
+        }
+    }
+
+    public function test_the_walking_customer_still_buys_as_before_when_no_e_receipt_is_asked_for(): void
+    {
+        Event::fake([SendPosOrderSms::class, SendPosOrderTelegram::class]);
+
+        $walking = $this->walkingCustomer();
+
+        foreach ([[], ['e_receipt' => false], ['e_receipt' => 0]] as $with) {
+            $request = $this->tillRequest($walking, $with);
+            $request->setContainer(app())->validateResolved();
+
+            $this->assertNotNull(app(OrderService::class)->posOrderStore($request)->id);
+        }
     }
 }

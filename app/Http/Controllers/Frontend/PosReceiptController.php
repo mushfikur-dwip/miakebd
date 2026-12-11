@@ -7,7 +7,6 @@ use App\Http\Controllers\Controller;
 use App\Libraries\AppLibrary;
 use App\Models\Order;
 use App\Models\PosReceiptLink;
-use App\Support\LandingEvents;
 use App\Support\PosReceipt;
 use Dipokhalder\Settings\Facades\Settings;
 use Illuminate\Http\Request;
@@ -17,7 +16,9 @@ use Throwable;
 
 /**
  * /r/{secret}: the receipt of one till sale, for whoever holds the link from
- * its SMS (App\Support\PosReceipt decides who that is).
+ * its SMS AND knows the last four digits of the number it was sent to
+ * (App\Support\PosReceipt decides who that is). The link opens a lock; the
+ * digits, posted back to the same address, open the receipt.
  *
  * The address is the key, so this page is built to tell nobody what it is:
  * it is plain HTML with its style inline - no script, no image, no font, no
@@ -36,20 +37,67 @@ use Throwable;
  */
 class PosReceiptController extends Controller
 {
+    private const ASK         = 'ask';
     private const RECEIPT     = 'receipt';
     private const CLOSED      = 'closed';
+    private const LOCKED      = 'locked';
     private const UNAVAILABLE = 'unavailable';
 
+    /**
+     * Opening the link: the lock, and nothing of the sale. A chat app's link
+     * preview, or whoever was forwarded the SMS, gets no further than this.
+     */
     public function show(Request $request, #[\SensitiveParameter] string $token): Response
     {
-        try {
-            // A link-preview robot fetching the page is not the customer
-            // opening it: it is shown the same page, and not counted.
-            $link = PosReceipt::open($token, null, LandingEvents::isAVisitor($request));
+        return $this->answer($token, function () use ($token) {
+            $link = PosReceipt::find($token);
 
             return $link
-                ? $this->page(self::RECEIPT, 200, $link, $link->order)
+                ? $this->page(self::ASK, 200, null, null, ['tries' => $link->triesLeft()])
                 : $this->page(self::CLOSED, 404);
+        });
+    }
+
+    /**
+     * The lock's form: the last four digits of the number the SMS went to.
+     * Right, and this one answer is the receipt - nothing is kept on the
+     * phone, so the next visit is asked again. Wrong, and the link counts
+     * it; the fifth wrong answer closes it for good.
+     */
+    public function unlock(Request $request, #[\SensitiveParameter] string $token): Response
+    {
+        return $this->answer($token, function () use ($request, $token) {
+            $link = PosReceipt::find($token);
+            if (!$link) {
+                return $this->page(self::CLOSED, 404);
+            }
+
+            // Not four digits is a slip, not a guess: asked again, not counted.
+            $typed = PosReceipt::typedKey($request->input('digits'));
+            if ($typed === null) {
+                return $this->page(self::ASK, 422, null, null, ['tries' => $link->triesLeft(), 'error' => 'format']);
+            }
+
+            if (PosReceipt::unlock($link, $typed)) {
+                return $this->page(self::RECEIPT, 200, $link, $link->order);
+            }
+
+            return $link->triesLeft() > 0
+                ? $this->page(self::ASK, 422, null, null, ['tries' => $link->triesLeft(), 'error' => 'wrong'])
+                : $this->page(self::LOCKED, 404);
+        });
+    }
+
+    /**
+     * Runs one of the two answers above and turns any failure into the "try
+     * again" page.
+     *
+     * @param \Closure(): Response $respond
+     */
+    private function answer(#[\SensitiveParameter] string $token, \Closure $respond): Response
+    {
+        try {
+            return $respond();
         } catch (Throwable $exception) {
             // Deliberately NOT report($exception) and not rethrown. A logged
             // exception carries its stack trace, a trace prints the first
@@ -76,7 +124,10 @@ class PosReceiptController extends Controller
         return $this->page(self::CLOSED, 404);
     }
 
-    private function page(string $state, int $status, ?PosReceiptLink $link = null, ?Order $order = null): Response
+    /**
+     * @param array{tries?: int, error?: string} $lock what the lock says: tries left, and what was wrong with the last answer
+     */
+    private function page(string $state, int $status, ?PosReceiptLink $link = null, ?Order $order = null, array $lock = []): Response
     {
         // What lets the inline <style> through a policy that allows nothing else.
         $nonce = base64_encode(random_bytes(16));
@@ -87,6 +138,9 @@ class PosReceiptController extends Controller
             'shop'    => $this->shop($order),
             'receipt' => $state === self::RECEIPT ? $this->receipt($link, $order) : null,
             'days'    => PosReceipt::VALID_DAYS,
+            'tries'   => (int) ($lock['tries'] ?? PosReceipt::MAX_WRONG_TRIES),
+            'error'   => (string) ($lock['error'] ?? ''),
+            'most'    => PosReceipt::MAX_WRONG_TRIES,
         ], $status);
 
         $response->headers->set('Cache-Control', 'no-store, private, max-age=0');
@@ -100,7 +154,9 @@ class PosReceiptController extends Controller
             "img-src 'self'",
             "object-src 'none'",
             "base-uri 'none'",
-            "form-action 'none'",
+            // The lock's form may post its digits back to this site and
+            // nowhere else; no other page here has a form at all.
+            $state === self::ASK ? "form-action 'self'" : "form-action 'none'",
             "frame-ancestors 'none'",
         ]));
         if ($status === 503) {

@@ -10,10 +10,12 @@ use Illuminate\Support\Str;
 use Illuminate\Http\Request;
 use App\Libraries\AppLibrary;
 use App\Models\ProductVariation;
+use App\Models\ProductAttributeOption;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use App\Http\Requests\PaginateRequest;
 use Picqer\Barcode\BarcodeGeneratorJPG;
+use Picqer\Barcode\Exceptions\InvalidCheckDigitException;
 use App\Libraries\QueryExceptionLibrary;
 use App\Http\Requests\ProductVariationRequest;
 
@@ -239,83 +241,11 @@ class ProductVariationService
     {
         try {
             DB::transaction(function () use ($request, $product) {
-                $order           = 1;
-                $parentId        = null;
-                $collection      = [];
-                $variations      = json_decode($request->attribute);
-                $variationsCount = (count($variations) - 1);
+                $variations = json_decode($request->attribute);
 
                 if (is_array($variations)) {
-                    foreach ($variations as $key => $variation) {
-                        $productVariationExistCheck = ProductVariation::where([
-                            'product_id'                  => $product->id,
-                            'product_attribute_id'        => $variation->product_attribute_id,
-                            'product_attribute_option_id' => $variation->product_attribute_option_id,
-                            'parent_id'                   => $parentId
-                        ])->orderBy('id', 'desc')->first();
-
-                        $productVariationOrderCheck = ProductVariation::where([
-                            'product_id'           => $product->id,
-                            'product_attribute_id' => $variation->product_attribute_id,
-                        ])->orderBy('id', 'desc')->first();
-
-                        if ($productVariationOrderCheck) {
-                            $order = $productVariationOrderCheck->order + 1;
-                        }
-
-                        if ($productVariationExistCheck) {
-                            $productVariationExistCheck->update(['price' => $variation->price]);
-                            if ($key != $variationsCount) {
-                                $productVariationExistCheck->update(['sku' => null]);
-                            }
-
-                            $parentId     = $productVariationExistCheck->id;
-                            $collection[] = $productVariationExistCheck;
-                            continue;
-                        }
-
-                        $productVariationArray = [
-                            'product_id'                  => $product->id,
-                            'product_attribute_id'        => $variation->product_attribute_id,
-                            'product_attribute_option_id' => $variation->product_attribute_option_id,
-                            'price'                       => $variation->price,
-                            'sku'                         => ($key == $variationsCount ? $variation->sku : null),
-                            'parent_id'                   => $parentId,
-                            'order'                       => $order
-                        ];
-                        $productVariation      = ProductVariation::create($productVariationArray);
-                        $parentId              = $productVariation->id;
-                        $collection[]          = $productVariation;
-
-                        if ($key == $variationsCount) {
-                            $generator = new BarcodeGeneratorJPG();
-                            $barcode   = null;
-
-                            if ($product->barcode_id === BarcodeType::EAN_13) {
-                                $barcode_value = str_pad($variation->sku, 12, '0', STR_PAD_LEFT);
-                                $barcode = $generator->getBarcode($barcode_value, $generator::TYPE_EAN_13);
-                            }
-                            if ($product->barcode_id === BarcodeType::UPC_A) {
-                                $barcode_value = str_pad($variation->sku, 11, '0', STR_PAD_LEFT);
-                                $barcode = $generator->getBarcode($barcode_value, $generator::TYPE_UPC_A);
-                            }
-
-                            if ($barcode) {
-                                $tempFilePath = storage_path('app/public/barcode.jpg');
-                                file_put_contents($tempFilePath, $barcode);
-                                $productVariation->addMedia($tempFilePath)->toMediaCollection('product-variation-barcode');
-                            }
-                        }
-                    }
-
-                    $this->productVariation = collect($collection);
-
-                    $productData   = Product::find($product->id);
-                    $checkMinPrice = $product->variations->min('price');
-                    if ($checkMinPrice) {
-                        $productData->variation_price = $checkMinPrice;
-                        $productData->save();
-                    }
+                    $this->productVariation = collect($this->saveCombination($product, $variations));
+                    $this->syncLowestPrice($product);
                 }
             });
             return $this->productVariation;
@@ -324,6 +254,172 @@ class ProductVariationService
             DB::rollBack();
             throw new Exception(QueryExceptionLibrary::message($exception), 422);
         }
+    }
+
+    /**
+     * Every combination ticked on the Add Product form (owner, 2026-12-11),
+     * written inside the product's own transaction by ProductService::store().
+     *
+     * $rows is what ProductRequest has already checked:
+     * [['options' => [option ids], 'price' => .., 'sku' => .. or empty]].
+     * Each row goes through saveCombination(), the step the Variations pop-up
+     * uses, so the till, the website and the stock pages read these rows the
+     * way they read every older variant. The types are laid out by attribute
+     * id - the order the pop-up has always sent them in - so a variant added
+     * later from the Variations tab joins the same tree.
+     */
+    public function storeMany(Product $product, array $rows): void
+    {
+        if (!count($rows)) {
+            return;
+        }
+
+        $typeOf = ProductAttributeOption::whereIn('id', collect($rows)->pluck('options')->flatten()->unique()->values())
+            ->pluck('product_attribute_id', 'id');
+
+        foreach ($rows as $row) {
+            $sku    = filled($row['sku'] ?? null) ? (string) $row['sku'] : $this->freshSku();
+            $levels = collect($row['options'])
+                ->map(fn ($id) => (int) $id)
+                ->sortBy(fn ($id) => $typeOf[$id])
+                ->map(fn ($id) => (object) [
+                    'product_attribute_id'        => $typeOf[$id],
+                    'product_attribute_option_id' => $id,
+                    'price'                       => $row['price'],
+                    'sku'                         => $sku,
+                ])->values()->all();
+
+            $this->saveCombination($product, $levels);
+        }
+
+        $this->syncLowestPrice($product);
+    }
+
+    /**
+     * Writes one sellable combination and returns the rows on its path.
+     *
+     * $variations is the pop-up's own list, one entry per type from the first
+     * choice to the last (Size, then Color), each carrying the combination's
+     * price and SKU. Only the last row is sellable and keeps the SKU; the
+     * rows above it are the steps a shopper takes to reach it.
+     */
+    private function saveCombination(Product $product, array $variations): array
+    {
+        $order           = 1;
+        $parentId        = null;
+        $collection      = [];
+        $variationsCount = (count($variations) - 1);
+
+        foreach ($variations as $key => $variation) {
+            $productVariationExistCheck = ProductVariation::where([
+                'product_id'                  => $product->id,
+                'product_attribute_id'        => $variation->product_attribute_id,
+                'product_attribute_option_id' => $variation->product_attribute_option_id,
+                'parent_id'                   => $parentId
+            ])->orderBy('id', 'desc')->first();
+
+            $productVariationOrderCheck = ProductVariation::where([
+                'product_id'           => $product->id,
+                'product_attribute_id' => $variation->product_attribute_id,
+            ])->orderBy('id', 'desc')->first();
+
+            if ($productVariationOrderCheck) {
+                $order = $productVariationOrderCheck->order + 1;
+            }
+
+            if ($productVariationExistCheck) {
+                $productVariationExistCheck->update(['price' => $variation->price]);
+                if ($key != $variationsCount) {
+                    $productVariationExistCheck->update(['sku' => null]);
+                }
+
+                $parentId     = $productVariationExistCheck->id;
+                $collection[] = $productVariationExistCheck;
+                continue;
+            }
+
+            $productVariationArray = [
+                'product_id'                  => $product->id,
+                'product_attribute_id'        => $variation->product_attribute_id,
+                'product_attribute_option_id' => $variation->product_attribute_option_id,
+                'price'                       => $variation->price,
+                'sku'                         => ($key == $variationsCount ? $variation->sku : null),
+                'parent_id'                   => $parentId,
+                'order'                       => $order
+            ];
+            $productVariation      = ProductVariation::create($productVariationArray);
+            $parentId              = $productVariation->id;
+            $collection[]          = $productVariation;
+
+            if ($key == $variationsCount) {
+                $barcode = $this->barcodeImage($product, (string) $variation->sku);
+
+                if ($barcode) {
+                    $tempFilePath = storage_path('app/public/barcode.jpg');
+                    file_put_contents($tempFilePath, $barcode);
+                    $productVariation->addMedia($tempFilePath)->toMediaCollection('product-variation-barcode');
+                }
+            }
+        }
+
+        return $collection;
+    }
+
+    /** The website lists a product with variants from its cheapest one. */
+    private function syncLowestPrice(Product $product): void
+    {
+        $checkMinPrice = ProductVariation::where('product_id', $product->id)->min('price');
+        if ($checkMinPrice) {
+            $productData                  = Product::find($product->id);
+            $productData->variation_price = $checkMinPrice;
+            $productData->save();
+        }
+    }
+
+    /** A 20-digit SKU no product or variation holds, as the form's shuffle button gives. */
+    private function freshSku(): string
+    {
+        $sku = '';
+        for ($i = 0; $i < 20; $i++) {
+            $sku .= random_int(0, 9);
+        }
+
+        return (string) AppLibrary::sku($sku);
+    }
+
+    /**
+     * The barcode picture for a variant's SKU, or null when the product's
+     * barcode type has no picture.
+     *
+     * A number that carries its own check digit (a real 13-digit EAN, a
+     * 12-digit UPC) is drawn as it is. Any other length is drawn from its last
+     * 12 / 11 digits, the way ProductService draws the product's own barcode.
+     * The whole SKU used to be handed over: with the 20-digit automatic SKU
+     * the drawer read digit 13 as a check digit and refused nine numbers in
+     * ten, so the Variations pop-up could not save at all (found 2026-12-11).
+     */
+    private function barcodeImage(Product $product, string $sku): ?string
+    {
+        $types = [
+            BarcodeType::EAN_13 => [BarcodeGeneratorJPG::TYPE_EAN_13, 12],
+            BarcodeType::UPC_A  => [BarcodeGeneratorJPG::TYPE_UPC_A, 11],
+        ];
+        if (!isset($types[(int) $product->barcode_id])) {
+            return null;
+        }
+
+        [$type, $digits] = $types[(int) $product->barcode_id];
+        $generator       = new BarcodeGeneratorJPG();
+
+        if (strlen($sku) === $digits + 1) {
+            try {
+                return $generator->getBarcode($sku, $type);
+            } catch (InvalidCheckDigitException $exception) {
+                // Not a real EAN / UPC number: drawn like any other SKU below.
+            }
+        }
+
+        return $generator->getBarcode(str_pad(substr($sku, -$digits), $digits, '0', STR_PAD_LEFT), $type);
     }
 
 
@@ -382,16 +478,7 @@ class ProductVariationService
                             } else {
                                 $productVariationExistCheck->update(['sku' => $variation->sku]);
 
-                                $generator = new BarcodeGeneratorJPG();
-                                $barcode   = null;
-                                if ($product->barcode_id === BarcodeType::EAN_13) {
-                                    $barcode_value = str_pad($variation->sku, 12, '0', STR_PAD_LEFT);
-                                    $barcode = $generator->getBarcode($barcode_value, $generator::TYPE_EAN_13);
-                                }
-                                if ($product->barcode_id === BarcodeType::UPC_A) {
-                                    $barcode_value = str_pad($variation->sku, 11, '0', STR_PAD_LEFT);
-                                    $barcode = $generator->getBarcode($barcode_value, $generator::TYPE_UPC_A);
-                                }
+                                $barcode = $this->barcodeImage($product, (string) $variation->sku);
 
                                 if ($barcode) {
                                     $tempFilePath = storage_path('app/public/barcode.jpg');
@@ -438,17 +525,7 @@ class ProductVariationService
                         $collection[]           = $createProductVariation;
 
                         if ($key == $variationsCount) {
-                            $generator = new BarcodeGeneratorJPG();
-                            $barcode   = null;
-
-                            if ($product->barcode_id === BarcodeType::EAN_13) {
-                                $barcode_value = str_pad($sku, 12, '0', STR_PAD_LEFT);
-                                $barcode = $generator->getBarcode($barcode_value, $generator::TYPE_EAN_13);
-                            }
-                            if ($product->barcode_id === BarcodeType::UPC_A) {
-                                $barcode_value = str_pad($sku, 11, '0', STR_PAD_LEFT);
-                                $barcode = $generator->getBarcode($barcode_value, $generator::TYPE_UPC_A);
-                            }
+                            $barcode = $this->barcodeImage($product, (string) $sku);
 
                             if ($barcode) {
                                 $tempFilePath = storage_path('app/public/barcode.jpg');

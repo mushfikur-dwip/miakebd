@@ -222,9 +222,10 @@ class LandingEvents
      * A person opening the page - not a crawler, a link preview, a monitor
      * or the browser quietly prefetching a link nobody has tapped yet.
      *
-     * Public for the till's receipt page (PosReceiptController), which counts
-     * how often a customer opened their receipt and must not count the chat
-     * app that fetched the link to draw a preview of it.
+     * Public since the till's receipt page used it to keep a chat app's link
+     * preview out of its "opened" count. That page now counts an opening
+     * only when its lock is answered (PosReceipt::unlock), which a preview
+     * never does, so nothing outside this class calls it today.
      */
     public static function isAVisitor(Request $request): bool
     {

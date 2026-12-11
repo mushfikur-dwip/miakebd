@@ -513,6 +513,19 @@ class MenuTableSeeder extends Seeder
                         'status'     => 1,
                         'created_at' => now(),
                         'updated_at' => now()
+                    ],
+                    // The storefront mascot's switch, name, greeting and
+                    // counters. Existing installs get this row from
+                    // 2026_12_05_000002_add_ai_helper_menu.
+                    [
+                        'name'       => 'AI Helper',
+                        'language'   => 'ai_helper',
+                        'url'        => 'ai-helper',
+                        'icon'       => 'fa-solid fa-wand-magic-sparkles',
+                        'priority'   => 99,
+                        'status'     => 1,
+                        'created_at' => now(),
+                        'updated_at' => now()
                     ]
                 ]
             ]

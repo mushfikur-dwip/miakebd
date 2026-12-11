@@ -27,10 +27,23 @@
 # (?brand=5&sort=price_low_to_high), which the old pattern never matched. And
 # it is repeated in EVERY group below, because a named group ignores "*"
 # entirely - the same hole the Bingbot block once had for /login.
+#
+# /api/frontend/ is ALLOWED, although the rest of /api/ is not (the longer rule
+# wins). The shop is a JavaScript app: once a page has loaded it asks
+# /api/frontend/... for the article, the product list, the brand. A search
+# engine that renders the page (Google, Bing) obeys this file for those requests
+# too, so with all of /api/ disallowed the page it rendered - and indexed - was
+# the app with no answer: every blog article came out as "404 Page Not Found!"
+# (130 words instead of 2,133) and every category and brand page as "0 Products
+# Found" (measured 2026-12-03). The API answers themselves carry
+# "X-Robots-Tag: noindex" (the SecurityHeaders middleware), so they are
+# read for rendering and never listed as results. In EVERY group, as above.
+
 User-agent: *
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
@@ -48,6 +61,7 @@ User-agent: Googlebot
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
@@ -63,6 +77,7 @@ User-agent: Bingbot
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
@@ -78,6 +93,7 @@ User-agent: Applebot
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
@@ -95,6 +111,7 @@ User-agent: OAI-SearchBot
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
@@ -110,6 +127,7 @@ User-agent: ChatGPT-User
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
@@ -125,6 +143,7 @@ User-agent: PerplexityBot
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
@@ -140,6 +159,7 @@ User-agent: Perplexity-User
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
@@ -155,6 +175,7 @@ User-agent: ClaudeBot
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
@@ -170,6 +191,7 @@ User-agent: Claude-User
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
@@ -185,6 +207,7 @@ User-agent: DuckAssistBot
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
@@ -200,6 +223,7 @@ User-agent: Amazonbot
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
@@ -215,6 +239,7 @@ User-agent: Meta-ExternalAgent
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
@@ -232,6 +257,7 @@ User-agent: GPTBot
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
@@ -247,6 +273,7 @@ User-agent: Google-Extended
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
@@ -262,6 +289,7 @@ User-agent: Applebot-Extended
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/

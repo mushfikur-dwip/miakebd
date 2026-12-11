@@ -26,7 +26,7 @@ class ProductTypes
 {
     private const TYPES = [
         'sunscreen' => [
-            'name' => 'Sunscreen', 'category' => 'sunscreen', 'page' => false,
+            'name' => 'Sunscreen', 'category' => 'sunscreen', 'page' => false, 'step' => 'sunscreen',
             'patterns' => ['sunscreen', 'sun ?screen', 'sunblock', 'sun block', 'spf ?\d+', 'uv protect\w*'],
             'definition' => 'a sunscreen that shields the skin from the sun\'s UVA and UVB rays',
             'usage' => 'Apply it as the last skincare step about 15 minutes before going out, and reapply every two to three hours when you stay in the sun.',
@@ -38,19 +38,19 @@ class ProductTypes
             'usage' => 'Use it on a cotton pad or your hands as the first step at night, then wash the face as usual.',
         ],
         'face-wash' => [
-            'name' => 'Face Wash', 'category' => 'skin-care', 'page' => true,
+            'name' => 'Face Wash', 'category' => 'skin-care', 'page' => true, 'step' => 'cleanser',
             'patterns' => ['face ?wash', 'facial cleanser', 'foaming cleanser', 'cleanser', 'cleansing foam', 'cleansing gel', 'cleansing balm', 'cleansing oil'],
             'definition' => 'a face wash used to clean the skin of dirt, oil and sweat',
             'usage' => 'Wet the face, work a small amount into a lather for about a minute, rinse with water and pat dry; morning and night.',
         ],
         'toner' => [
-            'name' => 'Toner', 'category' => 'skin-care', 'page' => true,
+            'name' => 'Toner', 'category' => 'skin-care', 'page' => true, 'step' => 'treatment',
             'patterns' => ['toner', 'toning pad\w*', 'calming pad\w*'],
             'definition' => 'a toner applied after cleansing to refresh and prepare the skin',
             'usage' => 'Apply it to clean skin with a cotton pad or your palms before serum and moisturizer.',
         ],
         'serum' => [
-            'name' => 'Serum', 'category' => 'skin-care', 'page' => true,
+            'name' => 'Serum', 'category' => 'skin-care', 'page' => true, 'step' => 'treatment',
             'patterns' => ['serum', 'essence', 'ampoule'],
             'definition' => 'a serum, a light leave-on treatment applied after toner',
             'usage' => 'Press a few drops into clean, toned skin and follow with moisturizer; most serums suit morning and night use.',
@@ -74,19 +74,19 @@ class ProductTypes
             'usage' => 'Apply it to clean, dry lips; a lip balm underneath helps with a matte formula.',
         ],
         'shampoo' => [
-            'name' => 'Shampoo', 'category' => 'hair-care', 'page' => true,
+            'name' => 'Shampoo', 'category' => 'hair-care', 'page' => true, 'step' => 'shampoo',
             'patterns' => ['shampoo'],
             'definition' => 'a shampoo that cleans the hair and scalp',
             'usage' => 'Massage it into wet hair and the scalp, rinse well, and follow with conditioner.',
         ],
         'conditioner' => [
-            'name' => 'Conditioner', 'category' => 'hair-care', 'page' => true,
+            'name' => 'Conditioner', 'category' => 'hair-care', 'page' => true, 'step' => 'conditioner',
             'patterns' => ['conditioner'],
             'definition' => 'a hair conditioner used after shampoo to soften and detangle the hair',
             'usage' => 'Apply it to the lengths and ends of washed hair, leave for one to two minutes and rinse.',
         ],
         'hair-oil' => [
-            'name' => 'Hair Oil & Treatment', 'category' => 'hair-care', 'page' => true,
+            'name' => 'Hair Oil & Treatment', 'category' => 'hair-care', 'page' => true, 'step' => 'hair-oil',
             'patterns' => ['hair oil', 'hair serum', 'hair mask', 'hair treatment', 'hair tonic'],
             'definition' => 'a hair oil or treatment used between washes to nourish the hair',
             'usage' => 'Work a small amount through the lengths of the hair; an oil or mask can be left on before washing.',
@@ -110,7 +110,7 @@ class ProductTypes
             'usage' => 'Massage it gently onto damp skin once or twice a week and rinse off.',
         ],
         'moisturizer' => [
-            'name' => 'Moisturizer', 'category' => 'moisturizer', 'page' => false,
+            'name' => 'Moisturizer', 'category' => 'moisturizer', 'page' => false, 'step' => 'moisturizer',
             'patterns' => ['moistur\w*', 'face cream', 'night cream', 'day cream', 'gel cream', 'hydrating cream', 'cr[eè]me'],
             'definition' => 'a moisturizer that keeps the skin hydrated',
             'usage' => 'Apply it to clean skin after serum, morning and night; in the morning follow with sunscreen.',
@@ -298,6 +298,18 @@ class ProductTypes
         return self::concerns()[$slug] ?? null;
     }
 
+    /**
+     * The types that fill one step of the adviser's routines ("cleanser",
+     * "treatment", "shampoo" ...), read from each type's `step`. A new type
+     * joins a routine by getting a `step` above, not by code in the adviser.
+     *
+     * @return array<int,string> type slugs, in registry order
+     */
+    public static function stepTypes(string $step): array
+    {
+        return array_keys(array_filter(self::TYPES, fn (array $type) => ($type['step'] ?? null) === $step));
+    }
+
     /** The first type whose pattern matches the name, or null. */
     public static function matchType(string $name): ?string
     {
@@ -325,6 +337,63 @@ class ProductTypes
         }
 
         return $found;
+    }
+
+    /**
+     * Every concern a longer piece of text states, in registry order.
+     *
+     * `seo:generate` uses this over a haystack of the product's name, the SEO
+     * description a PERSON wrote for it, its category and its type, because a
+     * name alone said the concern for only a few dozen products in a catalogue
+     * of fifteen hundred. The name-only matchConcerns() above stays as it is:
+     * everything that renders a live page reads that one.
+     *
+     * A match the sentence rules out ("non-acne", "not for acne-prone skin",
+     * "without salicylic acid", "acne-free") does not count.
+     */
+    public static function matchConcernsIn(string $haystack): array
+    {
+        $haystack = SeoSchema::cleanName($haystack);
+        $found    = [];
+
+        foreach (array_keys(self::CONCERNS) as $slug) {
+            $regex = self::regex('concern', $slug, self::CONCERNS[$slug]['patterns']);
+
+            if (!preg_match_all($regex, $haystack, $matches, PREG_OFFSET_CAPTURE)) {
+                continue;
+            }
+
+            foreach ($matches[0] as $match) {
+                if (!self::ruledOut($haystack, (int) $match[1], strlen((string) $match[0]))) {
+                    $found[] = $slug;
+                    break;
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /** Is this match inside a phrase that denies it? */
+    private static function ruledOut(string $haystack, int $offset, int $length): bool
+    {
+        // "not for acne", "non-acne", "without salicylic", "free of tea tree":
+        // the negation, then at most one filler word, then the match.
+        $before = substr($haystack, max(0, $offset - 40), min($offset, 40));
+
+        if (preg_match('/\b(?:not|non|no|never|without|avoid|avoids|except|excluding)\b[\s\-–—]*(?:of|from|for|to|the|a|an|any|suitable|recommended)?[\s\-–—]*$/iu', $before)) {
+            return true;
+        }
+
+        // "free OF tea tree", "free FROM salicylic acid" deny the ingredient;
+        // "fragrance free FOR sensitive skin" states who the product is for,
+        // which is the commonest sentence in the catalogue.
+        if (preg_match('/\bfree\b[\s\-–—]*(?:of|from)[\s\-–—]*$/iu', $before)) {
+            return true;
+        }
+
+        // "acne-free", "oil free".
+        return (bool) preg_match('/^[\s\-–—]*free\b/iu', substr($haystack, $offset + $length, 10));
     }
 
     /** ",acne,soothing," for the products.seo_concerns column; null for none. */

@@ -32,6 +32,7 @@
         <FrontendMobileCategoryComponent />
         <FrontendMobileAccountComponent />
         <FrontendCookiesComponent />
+        <AdviserLauncherComponent />
         <FrontendFooterComponent />
     </div>
 
@@ -63,6 +64,9 @@ import FrontendMobileCategoryComponent from "./layouts/frontend/FrontendMobileCa
 import FrontendMobileAccountComponent from "./layouts/frontend/FrontendMobileAccountComponent";
 import FrontendMobileSideBarComponent from "./layouts/frontend/FrontendMobileSideBarComponent";
 import FrontendCookiesComponent from "./layouts/frontend/FrontendCookiesComponent";
+// The mascot's round button (Admin -> AI Helper). Her chat panel is a chunk
+// of its own that the button fetches on its first tap.
+import AdviserLauncherComponent from "./frontend/adviser/AdviserLauncherComponent.vue";
 import DisplayModeEnum from "../enums/modules/displayModeEnum";
 import env from "../config/env";
 import LoadingComponent from "../components/frontend/components/LoadingComponent.vue";
@@ -80,6 +84,7 @@ export default {
         BackendNavbarComponent,
         BackendMenuComponent,
         FrontendCookiesComponent,
+        AdviserLauncherComponent,
         LoadingComponent
     },
     data() {

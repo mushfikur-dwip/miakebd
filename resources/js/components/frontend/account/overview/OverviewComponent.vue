@@ -43,7 +43,7 @@
     <div class="flex items-center justify-between mb-5">
         <h4 class="text-xl font-bold capitalize">{{ $t('label.order_history') }}</h4>
         <RouterLink :to="{ name: 'frontend.account.orderHistory' }"
-            class="py-1 px-4 text-sm sm:py-2 sm:px-5 rounded-3xl capitalize sm:text-base font-semibold whitespace-nowrap bg-primary-slate text-primary transition-all duration-300 hover:bg-primary hover:text-white">
+            class="py-1 px-4 text-sm sm:py-2 sm:px-5 rounded-3xl capitalize sm:text-base font-semibold whitespace-nowrap bg-primary-slate text-primary-dark transition-all duration-300 hover:bg-primary hover:text-white">
             {{ $t('label.show_full_history') }}
         </RouterLink>
     </div>
@@ -83,12 +83,17 @@
                         <td class="p-4 border-t border-gray-100">{{ order.total_currency_price }}</td>
                         <td class="p-4 border-t border-gray-100">
                             <div class="relative group w-fit">
-                                <button type="button">
+                                <!-- The menu opens on :focus-within (hover is
+                                     for real pointers only now), and Safari
+                                     does not focus a button when it is tapped:
+                                     the trigger puts the focus there itself so
+                                     a phone can open it. -->
+                                <button type="button" @click="$event.currentTarget.focus()">
                                     <i
                                         class="lab-fill-more-circle w-[30px] h-[30px] leading-[30px] text-center rounded-lg text-white bg-primary shadow-action lab-font-size-16"></i>
                                 </button>
                                 <nav
-                                    class="rounded-lg shadow-md absolute top-8 ltr:right-0 rtl:left-0 z-30 border border-gray-100 bg-white transition-all duration-300 origin-top scale-y-0 group-hover:scale-y-100">
+                                    class="sf-pop rounded-lg shadow-md absolute top-8 ltr:right-0 rtl:left-0 z-30 border border-gray-100 bg-white">
                                     <RouterLink
                                         :to="{ name: 'frontend.account.orderDetails', params: { id: order.id } }"
                                         class="block w-full text-left capitalize rounded-lg text-sm py-2 pl-3 pr-5 border-b last:border-b-0 border-gray-100 transition-all duration-500 hover:bg-gray-50 hover:text-primary">

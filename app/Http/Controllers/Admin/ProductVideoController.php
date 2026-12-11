@@ -35,7 +35,13 @@ class ProductVideoController extends AdminController implements HasMiddleware
     public static function middleware(): array
     {
         return [
-            new Middleware('permission:products_show', only: ['index', 'store', 'update', 'destroy']),
+            new Middleware('permission:products_show', only: ['index']),
+            // Writes. These are the same keys the Vue list already gates its
+            // Add / Edit / Delete buttons on (ProductVideoListComponent), so
+            // the screen and the API now agree.
+            new Middleware('permission:products_create', only: ['store']),
+            new Middleware('permission:products_edit', only: ['update']),
+            new Middleware('permission:products_delete', only: ['destroy']),
         ];
     }
 

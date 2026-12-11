@@ -137,6 +137,7 @@ import appService from "../../../../services/appService";
 import sourceEnum from "../../../../enums/modules/sourceEnum";
 import askEnum from "../../../../enums/modules/askEnum";
 import ENV from "../../../../config/env";
+import checkoutLead from "../../../../services/checkoutLead";
 import phoneService from "../../../../services/phoneService";
 import pixelService from "../../../../services/pixelService";
 import ActivityEnum from "../../../../enums/modules/activityEnum";
@@ -166,6 +167,16 @@ export default {
             // Set once this page is on its way back to the delivery step, so
             // a dead session is announced once, not once per failed request.
             leaving: false,
+            // The cart is re-read from the shop at most once per visit to this
+            // step, however many times the server refuses the prices.
+            priceSynced: false,
+            // An order was placed from THIS page. Not persisted on purpose: the
+            // back/forward cache hands this document back with its heap, so
+            // this survives exactly the restore that could sell the basket
+            // twice - while a later visit (an abandoned bKash payment, say,
+            // which leaves the cart and placedOrderId behind) gets a fresh
+            // page and can still buy.
+            placedHere: null,
             form: {}
         }
     },
@@ -190,6 +201,8 @@ export default {
         paymentMethod: function () {
             return this.$store.getters['frontendCart/paymentMethod'];
         },
+        // Set while this cart is being turned into an order; it outlives the
+        // document, so a restored page knows the basket is already sold.
         // Every way to pay this order, in the order they are offered: cash on
         // delivery, the wallet (only while it is not already applied), then
         // the online gateways.
@@ -297,11 +310,32 @@ export default {
             return;
         }
 
+        // Reached the payment page with something to pay for - captured here
+        // too, not only on the address step, for a shopper who comes back
+        // straight to a bookmarked payment URL. An empty cart here means the
+        // order already went through (only success clears it) and this
+        // mount is a stray revisit - capturing now would open a fresh,
+        // never-ordered-looking row right after a real purchase, see the
+        // capture-after-order finding. Wrapped in its own try/catch so a
+        // synchronous throw while building the payload can never escape
+        // mounted().
+        if ((this.products || []).length > 0) {
+            try {
+                checkoutLead.capture({
+                    step: 3,
+                    ...this.leadFields(),
+                    ...checkoutLead.fromCart(this.products, this.total),
+                }, { owner: this.leadOwner() });
+            } catch (e) {
+                // ignore - a dropped lead is cheaper than a broken checkout
+            }
+        }
+
         // "Reached checkout but did not buy" - the audience worth retargeting
         // hardest, and the step Meta optimises towards before a purchase exists.
         // Normally already sent from the checkout step; this covers a shopper
         // who lands here directly. Once per basket either way.
-        pixelService.initiateCheckoutOnce(this.products, this.total);
+        pixelService.initiateCheckoutOnce(this.products);
 
         window.addEventListener('pageshow', this.onPageShow);
 
@@ -331,6 +365,38 @@ export default {
         window.removeEventListener('pageshow', this.onPageShow);
     },
     methods: {
+        // The customer's name/phone and chosen address, for checkoutLead.
+        // Name and phone come from the profile only, never the address: on a
+        // shared device the persisted cart's address can still be whoever
+        // used this browser before. A pick-up order has no shipping address,
+        // only its outlet, so state/city/address are left blank for one.
+        // The cart's shipping address is read straight out of localStorage
+        // and never re-checked against who is signed in now - a sign-out and
+        // a different sign-in on the same browser keeps the cart, address
+        // included - so AddressResource's user_id has to be checked here
+        // before any of state/city/address is sent.
+        leadFields: function () {
+            const profile = this.profile || {};
+            const address = this.orderType === orderTypeEnum.PICK_UP ? {} : (this.getShippingAddress || {});
+            const addressIsProfiles = !!address.user_id && String(address.user_id) === String(profile.id);
+
+            return {
+                name: profile.name || '',
+                phone: profile.phone || '',
+                state: addressIsProfiles ? (address.state || '') : '',
+                city: addressIsProfiles ? (address.city || '') : '',
+                address: addressIsProfiles ? (address.address || '') : '',
+            };
+        },
+        // Who the stored token must belong to - this session's own user id,
+        // so a second person on the same device never lands on the first
+        // person's row. Falls back to the tab-scoped anonymous id on the
+        // (unexpected) chance this is reached with no profile at all, rather
+        // than binding the token to the literal string "undefined".
+        leadOwner: function () {
+            const id = (this.profile || {}).id;
+            return id ? String(id) : checkoutLead.anonOwner();
+        },
         money(amount) {
             const setting = this.setting || {};
 
@@ -386,10 +452,25 @@ export default {
          * Hand it back in the state a reload would.
          */
         onPageShow: function (event) {
-            if (event.persisted) {
-                this.placing = false;
-                this.submitting = false;
+            if (!event.persisted) {
+                return;
             }
+
+            // An order was already placed from this very document (Back twice
+            // from the order page). The restored page still holds the cart the
+            // order was made from, so unlocking Confirm Order here would place
+            // the whole basket a second time: a second delivery, a second
+            // stock deduction. Stay locked and go to the order instead.
+            const placed = this.placedHere;
+            if (placed) {
+                this.placing = false;
+                this.submitting = true;
+                this.$router.replace({ name: 'frontend.account.orderDetails', params: { id: placed } });
+                return;
+            }
+
+            this.placing = false;
+            this.submitting = false;
         },
         /**
          * An order can only be placed with a session: a guest's (started by
@@ -448,6 +529,18 @@ export default {
 
             if (data && data.message) {
                 alertService.error(data.message);
+
+                // The server recomputed the lines and refused the order. The
+                // cart has been sitting in localStorage, so its prices are the
+                // stale half: read them back from the shop, show the shopper
+                // the new total and let them confirm again. Once only - never
+                // in a loop, and never submitted for them.
+                if (err.response.status === 422
+                    && data.message === this.$t('message.order_price_changed')
+                    && !this.priceSynced) {
+                    this.priceSynced = true;
+                    this.$store.dispatch('frontendCart/sync').then().catch();
+                }
                 return;
             }
 
@@ -455,6 +548,14 @@ export default {
         },
         confirmOrder: function () {
             if (this.submitting) {
+                return;
+            }
+
+            // Belt and braces for the restored-document case above: even an
+            // unlocked button cannot sell the same basket twice.
+            if (this.placedHere) {
+                this.submitting = true;
+                this.$router.replace({ name: 'frontend.account.orderDetails', params: { id: this.placedHere } });
                 return;
             }
 
@@ -510,22 +611,44 @@ export default {
                 products: JSON.stringify(this.products)
             }
 
+            // Pressed Confirm Order - sent at once, not debounced: the next
+            // thing that happens is the browser leaving for a payment gateway
+            // or the order page, and a pending capture would never fire.
+            // Wrapped in its own try/catch, payload building included, and
+            // run BEFORE the button lock below rather than after it - a
+            // synchronous throw while assembling this payload must never
+            // strand Confirm Order, which is exactly what the lock's own
+            // comment below promises.
+            try {
+                checkoutLead.capture({
+                    step: 4,
+                    ...this.leadFields(),
+                    ...checkoutLead.fromCart(this.products, this.total),
+                }, { now: true, owner: this.leadOwner() });
+            } catch (e) {
+                // ignore - a dropped lead is cheaper than a broken checkout
+            }
+
             // Locked only once the request is actually about to leave, so a
             // failure while assembling the payload cannot strand the button.
             this.submitting = true;
             this.placing = true;
 
-            pixelService.addPaymentInfo(this.products, this.remainingAmount);
+            pixelService.addPaymentInfo(this.products);
 
+            const snapshot = this.$store.getters['frontendCart/checkoutSnapshot'];
             this.$store.dispatch('frontendOrder/save', this.form).then(orderResponse => {
                 const orderId = orderResponse.data.data.id;
 
-                // The coupon is spent the moment the order row exists. The
-                // cart is only cleared once the customer reaches the success
-                // page, which never happens if they abandon the gateway — and
-                // the stale coupon would then be sent with their next order
-                // and rejected. Drop it as soon as the order is created.
-                this.$store.dispatch('frontendCart/destroyCoupon').then().catch();
+                // Remember it before leaving the SPA: the cart is only cleared
+                // in the next document, so this is what stops a back/forward
+                // restore of this page from ordering the basket again.
+                this.placedHere = orderId;
+                // An order exists now - the next capture (another tab, a
+                // second guest checkout on this browser) must start its own
+                // lead, not keep updating this one.
+                checkoutLead.reset();
+                this.$store.dispatch('frontendCart/placedOrderId', { id: orderId, snapshot });
 
                 // Refresh wallet balance if wallet was used
                 if (this.appliedWalletAmount > 0) {

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Frontend;
 
 
+use App\Support\PublicErrorMessage;
 use Exception;
 use App\Services\TokenStoreService;
 use App\Http\Controllers\Controller;
@@ -24,7 +25,7 @@ class TokenStoreController extends Controller
             $this->tokenStoreService->webToken($request);
             return response(['status' => true, 'message' => trans("all.message.token_save")]);
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -34,7 +35,7 @@ class TokenStoreController extends Controller
             $this->tokenStoreService->deviceToken($request);
             return response(['status' => true, 'message' => trans("all.message.token_save")]);
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 }

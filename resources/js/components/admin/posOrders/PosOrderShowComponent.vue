@@ -174,6 +174,24 @@
             </div>
         </div>
     </div>
+    <!-- The private receipt link in the customer's SMS. The link destroys
+         itself after three days; this record of it is what stays. -->
+    <div class="col-12" v-if="order.receipt_links && order.receipt_links.length">
+        <div class="db-card">
+            <div class="db-card-header">
+                <h3 class="db-card-title">{{ saleTr('receipt_title') }}</h3>
+            </div>
+            <div class="db-card-body">
+                <ul class="pos-receipt-links space-y-2 text-sm">
+                    <li v-for="link in order.receipt_links" :key="link.id" class="rounded-md border border-gray-100 p-3">
+                        <span class="font-semibold" :class="receiptLink(link).tone">{{ receiptLink(link).title }}</span>
+                        <div v-for="line in receiptLink(link).lines" :key="line" class="mt-1 text-gray-700">{{ line }}</div>
+                    </li>
+                </ul>
+                <p class="mt-3 text-xs text-gray-500">{{ saleTr('receipt_note') }}</p>
+            </div>
+        </div>
+    </div>
     <div class="col-12 sm:col-6">
         <div class="db-card">
             <div class="db-card-header">
@@ -229,7 +247,11 @@
                         </li>
                         <li class="flex items-center justify-between text-heading">
                             <span class="text-sm leading-6 capitalize">{{ $t('label.discount') }}</span>
-                            <span class="text-sm leading-6 capitalize">{{ order.discount_currency_price }}</span>
+                            <span class="text-sm leading-6 capitalize">{{ order.discount > 0 ? '−' : '' }}{{ order.discount_currency_price }}</span>
+                        </li>
+                        <li class="flex items-center justify-between text-heading" v-if="order.rounding > 0" data-test="order-rounding">
+                            <span class="text-sm leading-6 capitalize">{{ $t('label.rounding_adjustment') }}</span>
+                            <span class="text-sm leading-6 capitalize">+{{ order.rounding_currency_price }}</span>
                         </li>
                         <li class="flex items-center justify-between text-heading" v-if="order.wallet_discount > 0">
                             <span class="text-sm leading-6 capitalize flex items-center gap-1">
@@ -297,6 +319,7 @@ import PosOrderReceiptComponent from "./PosOrderReceiptComponent";
 import PosSaleActionModalComponent from "./PosSaleActionModalComponent";
 import posPaymentMethodEnum from "../../../enums/modules/posPaymentMethodEnum";
 import { tr as saleTr } from "./posSaleText";
+import { describe as describeReceiptLink } from "./posReceiptLink";
 
 export default {
     name: "PosOrderShowComponent",
@@ -387,6 +410,10 @@ export default {
         // "Card (9876)": the method with the card digits or TrxID it was paid with.
         methodText: function (name, note) {
             return note ? name + " (" + note + ")" : name;
+        },
+        // One receipt link of the history: its heading, colour and lines.
+        receiptLink: function (link) {
+            return describeReceiptLink(link, saleTr);
         },
         load: function () {
             this.loading.isActive = true;

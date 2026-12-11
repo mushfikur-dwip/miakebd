@@ -73,8 +73,12 @@ class GenerateProductSeo extends Command
                     // The brand's home country fills in the origin when the
                     // name states none, so the text and the column agree.
                     $facts    = BrandOrigins::enrich(ProductNameFacts::parse((string) $product->name, $brandNames), $product->brand?->name);
-                    $type     = $facts['type'];
-                    $concerns = ProductTypes::encodeConcerns($facts['concerns']);
+                    // A fashion item (App\Support\Fashion) has no cosmetic
+                    // type or skin concern: left to the name, a "hair clip"
+                    // would be filed under hair care and listed on its pages.
+                    $fashion  = \App\Support\Fashion::has($product->product_category_id);
+                    $type     = $fashion ? null : $facts['type'];
+                    $concerns = $fashion ? null : ProductTypes::encodeConcerns(ProductTypes::matchConcernsIn(self::concernHaystack($product, $type)));
                     $origin   = BrandOrigins::codeOf($facts);
                     $touched  = false;
 
@@ -169,5 +173,30 @@ class GenerateProductSeo extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * The text the concern columns are read out of (seo-ai-2): the name, the
+     * product's own SEO description, its category and the kind of thing it is.
+     *
+     * The description counts ONLY when a person wrote it (generated_at null,
+     * which is also what the admin editor and seo:import leave behind). A
+     * generated description repeats the type's own definition - "a moisturizer
+     * that keeps the skin hydrated" - so reading it back would file every
+     * moisturizer under Hydration on the second run and churn the whole
+     * catalogue, without any product ever having said so.
+     */
+    private static function concernHaystack(Product $product, ?string $typeSlug): string
+    {
+        $written = $product->seo !== null && $product->seo->generated_at === null
+            ? (string) $product->seo->description
+            : '';
+
+        return implode('. ', array_filter([
+            (string) $product->name,
+            $written,
+            (string) $product->category?->name,
+            $typeSlug !== null ? (ProductTypes::type($typeSlug)['name'] ?? '') : '',
+        ], 'strlen'));
     }
 }

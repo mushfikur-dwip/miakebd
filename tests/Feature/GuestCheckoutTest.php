@@ -19,6 +19,7 @@ use App\Events\SendOrderSms;
 use App\Http\Requests\AddressRequest;
 use App\Models\Address;
 use App\Models\Order;
+use App\Services\PlacedOrderNotifications;
 use App\Models\OrderArea;
 use App\Models\Product;
 use App\Models\User;
@@ -137,6 +138,25 @@ class GuestCheckoutTest extends TestCase
         $this->assertSame((int) User::where('is_guest', Ask::YES)->sole()->id, (int) $order->user_id);
     }
 
+    public function test_checkout_refuses_a_deleted_shipping_or_billing_address(): void
+    {
+        $user = $this->makeGuest();
+        Sanctum::actingAs($user);
+        $valid = Address::create(['user_id' => $user->id] + $this->address());
+        $deleted = Address::create(['user_id' => $user->id] + $this->address());
+        $deleted->delete();
+
+        foreach (['shipping_id', 'billing_id'] as $field) {
+            $payload = $this->orderPayload($valid->id, 120);
+            $payload[$field] = $deleted->id;
+            $this->postJson('/api/frontend/order', $payload)
+                ->assertStatus(422)->assertJsonPath('message', trans('all.message.checkout_address_unavailable'));
+        }
+        $this->assertSame(0, Order::count());
+        $this->assertDatabaseCount('order_addresses', 0);
+        $this->assertDatabaseCount('placed_order_notifications', 0);
+    }
+
     public function test_an_order_priced_before_the_area_list_loaded_is_refused(): void
     {
         $guest = User::create([
@@ -216,8 +236,8 @@ class GuestCheckoutTest extends TestCase
     {
         $order = $this->makeOrder($this->makeGuest());
 
-        // Sent after the redirect now (deferred), and still only on the first
-        // visit - a refresh must not send a second SMS.
+        // Placement schedules the messages once, even when the receipt is reopened.
+        PlacedOrderNotifications::schedule($order);
         $this->get('/payment/successful/' . $order->id)->assertRedirect();
         $this->get('/payment/successful/' . $order->id)->assertRedirect();
 
@@ -246,5 +266,57 @@ class GuestCheckoutTest extends TestCase
             'payment_status' => PaymentStatus::UNPAID, 'source' => 5, 'payment_method' => 1, 'active' => Ask::YES,
             'order_datetime' => now(),
         ]);
+    }
+
+    /** Thana (2026-11-15): kept in the address's city column, checked against the district. */
+    public function test_an_address_keeps_its_thana_and_refuses_one_of_another_district(): void
+    {
+        Sanctum::actingAs($this->makeGuest());
+
+        $saved = $this->postJson('/api/frontend/address', $this->address(['city' => 'Rangpur Sadar']))->assertSuccessful()->json('data');
+        $this->assertSame('Rangpur Sadar', $saved['city']);
+        $this->assertSame('Rangpur Sadar', Address::find($saved['id'])->city);
+
+        // Mirpur is a thana of Dhaka, not of Rangpur.
+        $errors = $this->postJson('/api/frontend/address', $this->address(['city' => 'Mirpur']))->assertStatus(422)->json('errors');
+        $this->assertSame('Please select a thana of the chosen district.', $errors['city'][0]);
+
+        // A page left open from before the thana box existed still saves.
+        $this->postJson('/api/frontend/address', $this->address())->assertSuccessful();
+    }
+
+    public function test_the_district_charge_on_a_city_address_is_refused(): void
+    {
+        OrderArea::create(['country' => 'Bangladesh', 'state' => 'Rangpur', 'shipping_cost' => 70, 'status' => Status::ACTIVE]);
+        OrderArea::create(['country' => 'Bangladesh', 'state' => 'Rangpur', 'city' => 'Kotwali, Rangpur Sadar', 'shipping_cost' => 50, 'status' => Status::ACTIVE]);
+
+        $guest = $this->makeGuest();
+        Sanctum::actingAs($guest);
+        $city = Address::create(['user_id' => $guest->id] + $this->address(['phone' => '1712345678', 'city' => 'Rangpur Sadar']));
+
+        // What a page priced before this release would send.
+        $this->postJson('/api/frontend/order', $this->orderPayload($city->id, 70))->assertStatus(422);
+        $this->assertSame(0, Order::count());
+    }
+
+    public function test_rangpur_city_pays_the_city_charge_and_the_rest_of_the_district_its_own(): void
+    {
+        OrderArea::create(['country' => 'Bangladesh', 'state' => 'Rangpur', 'shipping_cost' => 70, 'status' => Status::ACTIVE]);
+        OrderArea::create(['country' => 'Bangladesh', 'state' => 'Rangpur', 'city' => 'Kotwali, Rangpur Sadar', 'shipping_cost' => 50, 'status' => Status::ACTIVE]);
+
+        $guest = $this->makeGuest();
+        Sanctum::actingAs($guest);
+        $city    = Address::create(['user_id' => $guest->id] + $this->address(['phone' => '1712345678', 'city' => 'Rangpur Sadar']));
+        $village = Address::create(['user_id' => $guest->id] + $this->address(['phone' => '1712345678', 'city' => 'Pirganj']));
+        $old     = Address::create(['user_id' => $guest->id] + $this->address(['phone' => '1712345678']));
+
+        $this->postJson('/api/frontend/order', $this->orderPayload($city->id, 50))->assertSuccessful();
+        $this->postJson('/api/frontend/order', $this->orderPayload($village->id, 70))->assertSuccessful();
+        // No thana on the address: the district charge, never the city one.
+        $this->postJson('/api/frontend/order', $this->orderPayload($old->id, 70))->assertSuccessful();
+
+        $this->assertSame(3, Order::count());
+        // The order carries the thana, for the order page and the courier.
+        $this->assertSame(['Rangpur Sadar', 'Pirganj', null], \App\Models\OrderAddress::where('address_type', \App\Enums\AddressType::SHIPPING)->orderBy('id')->pluck('city')->all());
     }
 }

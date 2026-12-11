@@ -115,7 +115,7 @@
                             <button v-for="(address, index) in addresses" :key="index" type="button"
                                 class="max-w-full text-left text-xs px-3 py-1.5 rounded-full border border-[#D9DBE9] bg-white hover:border-primary hover:text-primary transition truncate"
                                 @click="useAddress(address)">
-                                {{ address.address }}<span v-if="address.state">, {{ address.state }}</span>
+                                {{ address.address }}<span v-if="address.thana">, {{ address.thana }}</span><span v-if="address.state">, {{ address.state }}</span>
                             </button>
                         </div>
                     </div>
@@ -130,6 +130,16 @@
                                 :placeholder="$t('manual_order.select_district')" search-placeholder="--"
                                 @update:modelValue="setDistrict($event)" />
                             <small class="db-field-alert" v-if="errors.state">{{ errors.state[0] }}</small>
+                        </div>
+                        <div class="form-col-12 sm:form-col-6">
+                            <label class="db-field-title required" for="manual-order-thana">{{ $t('manual_order.thana') }}</label>
+                            <vue-select id="manual-order-thana" class="db-field-control f-b-custom-select"
+                                :class="errors.thana ? 'invalid' : ''" :key="'thana-' + (form.state || '')"
+                                :modelValue="form.thana" :options="thanaOptions" label-by="label" value-by="name" :disabled="!form.state"
+                                :closeOnSelect="true" :searchable="true" :clearOnClose="true"
+                                :placeholder="form.state ? $t('manual_order.select_thana') : $t('manual_order.select_district_first')" search-placeholder="--"
+                                @update:modelValue="setThana($event)" />
+                            <small class="db-field-alert" v-if="errors.thana">{{ errors.thana[0] }}</small>
                         </div>
                         <div class="form-col-12">
                             <label class="db-field-title required" for="manual-order-address">{{ $t('manual_order.address') }}</label>
@@ -166,7 +176,11 @@
                             <p class="text-sm font-medium text-heading truncate">{{ line.name }}</p>
                             <p class="text-xs text-gray-500 truncate">
                                 <span v-if="line.variation_names">{{ line.variation_names }} · </span>{{ line.sku }}
-                                · {{ money(line.price) }}
+                                · <del v-if="line.old_price > line.price" class="text-gray-400">{{ money(line.old_price) }}</del>
+                                {{ money(line.price) }}
+                            </p>
+                            <p v-if="line.campaign" class="mt-0.5 text-xs font-medium text-primary truncate">
+                                <i class="fa-solid fa-tag mr-0.5" aria-hidden="true"></i>{{ $t('manual_order.campaign_price', { name: line.campaign }) }}
                             </p>
                             <p v-if="blocks(line)" class="mt-0.5 text-xs font-medium text-red-600">
                                 {{ $t('manual_order.short_blocked', { n: Math.max(0, line.stock) }) }}
@@ -221,18 +235,45 @@
                         <dt class="text-gray-600">{{ $t('manual_order.tax') }}</dt>
                         <dd class="font-medium text-heading">{{ money(quote.tax) }}</dd>
                     </div>
-                    <div class="flex items-center justify-between gap-3">
+                    <!-- The coupon the server picked (the best one) or the one staff chose -->
+                    <template v-if="lines.length > 0 && quote.coupons.length > 0">
+                        <div class="flex items-center justify-between gap-3">
+                            <dt><label for="manual-order-coupon" class="text-gray-600">{{ $t('manual_order.coupon') }}</label></dt>
+                            <dd class="font-medium text-heading" v-if="couponAmount > 0">&minus;{{ money(couponAmount) }}</dd>
+                        </div>
+                        <select id="manual-order-coupon" :value="couponValue" @change="chooseCoupon($event.target.value)"
+                            class="-mt-1 w-full h-9 px-2 text-sm rounded-md border border-[#D9DBE9] bg-white focus:border-primary outline-none">
+                            <option value="0">{{ $t('manual_order.no_coupon') }}</option>
+                            <option v-for="coupon in quote.coupons" :key="coupon.id" :value="coupon.id"
+                                :disabled="!coupon.usable || coupon.amount <= 0">{{ couponLabel(coupon) }}</option>
+                        </select>
+                        <p v-if="couponChoice === null && quote.coupon" class="-mt-2 text-xs text-gray-500">{{ $t('manual_order.coupon_auto') }}</p>
+                    </template>
+                    <!-- Wraps under its label when the card is narrow, instead of spilling out. -->
+                    <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
                         <dt><label for="manual-order-discount" class="text-gray-600">{{ $t('manual_order.discount') }}</label></dt>
-                        <dd>
+                        <dd class="flex items-center gap-1.5 ml-auto">
+                            <!-- % or taka, as at the till; the order stores the taka figure -->
+                            <div class="mo-unit" role="radiogroup" :aria-label="$t('manual_order.discount_type')">
+                                <button type="button" role="radio" :aria-checked="percentMode ? 'true' : 'false'"
+                                    :class="percentMode ? 'mo-unit-on' : ''" @click="setDiscountType('percent')">%</button>
+                                <button type="button" role="radio" :aria-checked="!percentMode ? 'true' : 'false'"
+                                    :class="!percentMode ? 'mo-unit-on' : ''" @click="setDiscountType('fixed')">{{ currencySymbol }}</button>
+                            </div>
                             <input id="manual-order-discount" v-model="form.discount" type="number" min="0" step="any"
-                                inputmode="decimal" placeholder="0"
-                                class="w-28 h-9 px-2 text-right rounded-md border border-[#D9DBE9] focus:border-primary outline-none" />
+                                :max="percentMode ? 100 : null" inputmode="decimal" placeholder="0"
+                                class="w-20 h-9 px-2 text-right rounded-md border border-[#D9DBE9] focus:border-primary outline-none" />
                         </dd>
                     </div>
-                    <p v-if="discountTooBig" class="-mt-2 text-xs text-red-600">{{ $t('manual_order.discount_too_big') }}</p>
+                    <p v-if="percentMode && discount > 0 && !percentTooBig" class="-mt-2 text-xs text-right text-gray-500">&minus;{{ money(discount) }}</p>
+                    <p v-if="percentTooBig" class="-mt-2 text-xs text-red-600">{{ $t('manual_order.percent_too_big') }}</p>
+                    <p v-else-if="discountTooBig" class="-mt-2 text-xs text-red-600">{{ $t('manual_order.discount_too_big') }}</p>
                     <template v-if="delivery">
                         <div class="flex items-center justify-between gap-3">
-                            <dt><label for="manual-order-shipping" class="text-gray-600">{{ $t('manual_order.delivery_charge') }}</label></dt>
+                            <dt>
+                                <label for="manual-order-shipping" class="text-gray-600">{{ $t('manual_order.delivery_charge') }}</label>
+                                <span v-if="shippingRuleLabel" class="block text-xs text-gray-400">{{ shippingRuleLabel }}</span>
+                            </dt>
                             <dd>
                                 <input id="manual-order-shipping" v-model="form.shipping_charge" type="number" min="0" step="any"
                                     inputmode="decimal" placeholder="0"
@@ -297,18 +338,21 @@ import alertService from "../../../services/alertService";
 import appService from "../../../services/appService";
 import phoneService from "../../../services/phoneService";
 import bdDistricts from "../../../data/bdDistricts";
+import { thanasOf, thanaOptions } from "../../../data/bdThanas";
 import orderTypeEnum from "../../../enums/modules/orderTypeEnum";
 import sourceEnum from "../../../enums/modules/sourceEnum";
 import statusEnum from "../../../enums/modules/statusEnum";
 import { save } from "../cashCalculation/cashHttp";
 import {
     addItem, applyQuote, blocks, orderTotal, payload, removeLine, requestLines, round2, setQuantity, shortfall,
-    subtotalOf, toQuantity,
+    staffDiscount, subtotalOf, toQuantity,
 } from "../../../services/manualOrderRules";
 
 // The packing branch is remembered per device, like the till's: the person
 // answering the page's chats usually packs from the same shop all day.
 const BRANCH_KEY = "manual_order_branch";
+// % or taka for the discount, remembered on the device the same way.
+const DISCOUNT_TYPE_KEY = "manual_order_discount_type";
 
 export default {
     name: "OnlineOrderCreateComponent",
@@ -324,14 +368,19 @@ export default {
                 phone: "",
                 full_name: "",
                 state: null,
+                thana: null,
                 address: "",
                 discount: "",
+                // "fixed" (taka) or "percent" of the items subtotal.
+                discount_type: "fixed",
                 shipping_charge: 0,
                 paid: false,
                 note: "",
             },
             lines: [],
-            quote: { subtotal: 0, tax: 0, shipping_charge: 0 },
+            quote: { subtotal: 0, tax: 0, shipping_charge: 0, shipping_rule: null, coupon: null, coupons: [] },
+            // null = let the server pick the best coupon, 0 = none, else that coupon.
+            couponChoice: null,
             quoting: false,
             quoteError: "",
             quoteSeq: 0,
@@ -351,6 +400,14 @@ export default {
         };
     },
     computed: {
+        // The thanas of the chosen district, for the Thana box.
+        thanas: function () {
+            return thanasOf(this.form.state);
+        },
+        // The same thanas with their Bangla names, as the District box shows.
+        thanaOptions: function () {
+            return thanaOptions(this.form.state);
+        },
         setting: function () {
             return this.$store.getters["frontendSetting/lists"] || {};
         },
@@ -388,11 +445,38 @@ export default {
         subtotal: function () {
             return subtotalOf(this.lines);
         },
+        percentMode: function () {
+            return this.form.discount_type === "percent";
+        },
+        currencySymbol: function () {
+            return this.setting.site_default_currency_symbol || "৳";
+        },
+        // Staff's own discount, in taka.
         discount: function () {
-            return round2(this.form.discount);
+            return staffDiscount(this.subtotal, this.form.discount_type, this.form.discount);
+        },
+        percentTooBig: function () {
+            return this.percentMode && Number(this.form.discount) > 100;
+        },
+        couponAmount: function () {
+            return this.quote.coupon ? round2(this.quote.coupon.amount) : 0;
+        },
+        // What the coupon box shows: the coupon the quote applied, or none.
+        couponValue: function () {
+            return this.quote.coupon ? this.quote.coupon.id : 0;
         },
         discountTooBig: function () {
-            return this.discount > this.subtotal;
+            return round2(this.discount + this.couponAmount) > this.subtotal;
+        },
+        // Which delivery rule the charge follows, under its label.
+        shippingRuleLabel: function () {
+            if (!this.delivery) return "";
+            if (!this.form.state || !this.form.thana) return this.$t("manual_order.choose_area");
+            const rule = this.quote.shipping_rule;
+            if (!rule) return "";
+            if ((rule.kind === "thana" || rule.kind === "district") && rule.area) return rule.area;
+            if (rule.kind === "default") return this.$t("manual_order.other_areas");
+            return "";
         },
         suggestedShipping: function () {
             return round2(this.quote.shipping_charge);
@@ -401,7 +485,9 @@ export default {
             return this.delivery ? round2(this.form.shipping_charge) : 0;
         },
         total: function () {
-            return orderTotal({ subtotal: this.subtotal, tax: this.quote.tax, discount: this.discount, shipping: this.shipping });
+            return orderTotal({
+                subtotal: this.subtotal, tax: this.quote.tax, discount: this.discount, coupon: this.couponAmount, shipping: this.shipping,
+            });
         },
         // Why Place order is not available yet - the first thing missing.
         missing: function () {
@@ -409,9 +495,10 @@ export default {
             if (!this.form.outlet_id) return this.$t("manual_order.need_branch");
             if (!this.phoneValid) return this.$t("manual_order.need_phone");
             if (!String(this.form.full_name || "").trim()) return this.$t("manual_order.need_name");
-            if (this.delivery && (!this.form.state || !String(this.form.address || "").trim())) return this.$t("manual_order.need_address");
+            if (this.delivery && (!this.form.state || !this.form.thana || !String(this.form.address || "").trim())) return this.$t("manual_order.need_address");
             if (this.lines.length === 0) return this.$t("manual_order.need_products");
             if (this.lines.some((line) => blocks(line))) return this.$t("manual_order.need_stock");
+            if (this.percentTooBig) return this.$t("manual_order.percent_too_big");
             if (this.discountTooBig) return this.$t("manual_order.discount_too_big");
             if (round2(this.form.discount) < 0 || round2(this.form.shipping_charge) < 0) return this.$t("manual_order.discount_too_big");
             return "";
@@ -421,6 +508,13 @@ export default {
         },
     },
     mounted() {
+        try {
+            if (localStorage.getItem(DISCOUNT_TYPE_KEY) === "percent") {
+                this.form.discount_type = "percent";
+            }
+        } catch (err) {
+            // Storage blocked: taka, as before.
+        }
         this.loadOutlets();
     },
     beforeUnmount() {
@@ -482,8 +576,24 @@ export default {
             this.requote();
         },
         setDistrict: function (value) {
+            // A new address: the charge follows it again, even after a typed one.
+            if ((value || null) !== this.form.state) {
+                this.shippingTouched = false;
+            }
             this.form.state = value || null;
+            // Another district has other thanas: the one picked before goes.
+            if (!thanasOf(this.form.state).includes(this.form.thana)) {
+                this.form.thana = null;
+            }
             this.clearError("state");
+            this.requote();
+        },
+        setThana: function (value) {
+            if ((value || null) !== this.form.thana) {
+                this.shippingTouched = false;
+            }
+            this.form.thana = value || null;
+            this.clearError("thana");
             this.requote();
         },
         onPhone: function (event) {
@@ -498,6 +608,8 @@ export default {
             clearTimeout(this.lookupTimer);
             if (phoneService.isValid(cleaned)) {
                 this.lookupTimer = setTimeout(() => this.lookupCustomer(cleaned), 300);
+                // A coupon's per-customer limit is counted on the number.
+                this.requote();
             }
         },
         /** Who the number belongs to: their name, how often they ordered, where to. */
@@ -526,6 +638,8 @@ export default {
             }
             this.form.address = address.address;
             this.setDistrict(address.state || null);
+            // Blank on an address from before the thana was asked for.
+            this.setThana(thanasOf(address.state).includes(address.thana) ? address.thana : null);
             this.clearError("address");
         },
         pickItem: function (item) {
@@ -546,6 +660,27 @@ export default {
             this.lines = removeLine(this.lines, index);
             this.requote();
         },
+        setDiscountType: function (type) {
+            this.form.discount_type = type === "percent" ? "percent" : "fixed";
+            try {
+                localStorage.setItem(DISCOUNT_TYPE_KEY, this.form.discount_type);
+            } catch (err) {
+                // Storage blocked: the choice still holds for this order.
+            }
+        },
+        chooseCoupon: function (value) {
+            this.couponChoice = Number(value) || 0;
+            this.requote();
+        },
+        couponLabel: function (coupon) {
+            if (coupon.reason === "minimum_order") {
+                return coupon.code + " - " + this.$t("manual_order.coupon_needs", { amount: this.money(coupon.minimum_order) });
+            }
+            if (coupon.reason === "limit") {
+                return coupon.code + " - " + this.$t("manual_order.coupon_used_up");
+            }
+            return coupon.code + " (-" + this.money(coupon.amount) + ")";
+        },
         useSuggestedShipping: function () {
             this.shippingTouched = false;
             this.form.shipping_charge = this.suggestedShipping;
@@ -560,6 +695,9 @@ export default {
         /** Prices, tax, the branch's stock and the suggested delivery charge - from the server, after a short pause. */
         requote: function () {
             clearTimeout(this.quoteTimer);
+            // A reply already on its way is for the old form: ignore it, or it
+            // would bring back its coupon and free Place Order during the pause.
+            this.quoteSeq++;
             this.quoting = true;
             this.quoteTimer = setTimeout(() => this.runQuote(), 250);
         },
@@ -570,6 +708,9 @@ export default {
                 order_type: this.form.order_type,
                 outlet_id: this.form.outlet_id || undefined,
                 state: this.form.state || null,
+                thana: this.form.thana || null,
+                phone: this.form.phone || null,
+                coupon_id: this.couponChoice,
                 lines: requestLines(this.lines),
             }).then((res) => {
                 if (seq !== this.quoteSeq) {
@@ -580,6 +721,9 @@ export default {
                     subtotal: round2(quote.subtotal),
                     tax: round2(quote.tax),
                     shipping_charge: round2(quote.shipping_charge),
+                    shipping_rule: quote.shipping_rule || null,
+                    coupon: quote.coupon || null,
+                    coupons: Array.isArray(quote.coupons) ? quote.coupons : [],
                 };
                 this.lines = applyQuote(this.lines, quote.lines || []);
                 if (!this.shippingTouched) {
@@ -602,7 +746,11 @@ export default {
             }
             this.submitting = true;
             this.errors = {};
-            save("admin/online-order", payload(this.form, this.lines, this.total), this.saveMemo).then((res) => {
+            const body = payload(this.form, this.lines, this.total, {
+                discount: this.discount,
+                couponId: this.quote.coupon ? this.quote.coupon.id : 0,
+            });
+            save("admin/online-order", body, this.saveMemo).then((res) => {
                 alertService.success(this.$t("manual_order.placed"));
                 this.$router.push({ name: "admin.order.show", params: { id: res.data.data.id } });
             }).catch((err) => {
@@ -678,6 +826,32 @@ export default {
 }
 
 .mo-segment > button.mo-segment-on {
+    background: #fff;
+    color: rgb(var(--heading));
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+}
+
+/* The % / taka switch beside the Discount box: the segment look, smaller. */
+.mo-unit {
+    display: inline-flex;
+    padding: 0.125rem;
+    gap: 0.125rem;
+    border-radius: 0.375rem;
+    background: #f7f7fc;
+    border: 1px solid #eff0f6;
+}
+
+.mo-unit > button {
+    min-width: 1.75rem;
+    height: 1.875rem;
+    padding: 0 0.375rem;
+    border-radius: 0.25rem;
+    font-size: 0.8125rem;
+    color: #4b5563;
+}
+
+.mo-unit > button.mo-unit-on {
     background: #fff;
     color: rgb(var(--heading));
     font-weight: 600;

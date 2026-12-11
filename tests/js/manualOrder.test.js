@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import { parse, compileTemplate } from '@vue/compiler-sfc';
 import {
     addItem, applyQuote, blocks, lineKey, orderTotal, payload, removeLine, requestLines, round2, setQuantity,
-    shortfall, subtotalOf, toQuantity,
+    shortfall, staffDiscount, subtotalOf, toQuantity,
 } from '../../resources/js/services/manualOrderRules.js';
 import sourceEnum from '../../resources/js/enums/modules/sourceEnum.js';
 
@@ -65,12 +65,35 @@ test('the quote refreshes prices and the branch stock of the lines it was asked 
     assert.equal(quoted[1], lines[1], 'a line the quote did not cover is left as it was');
 });
 
+test('the quote brings a campaign price with its name and the price before any offer', () => {
+    const lines = addItem([], toner());
+    const [campaign] = applyQuote(lines, [
+        { product_id: 1, variation_id: null, price: 120, old_price: 150, campaign: 'Winter Sale', stock: 3, counted: true, stock_limited: true },
+    ]);
+    assert.deepEqual([campaign.price, campaign.old_price, campaign.campaign], [120, 150, 'Winter Sale']);
+
+    const [plain] = applyQuote([campaign], [
+        { product_id: 1, variation_id: null, price: 150, old_price: 150, campaign: null, stock: 3, counted: true, stock_limited: true },
+    ]);
+    assert.equal(plain.campaign, null, 'a campaign that ended is dropped from the line');
+});
+
+test('a % discount is a share of the items subtotal, in taka to two places', () => {
+    assert.equal(staffDiscount(1595, 'percent', '10'), 159.5);
+    assert.equal(staffDiscount(1595, 'percent', '7.5'), 119.63);
+    assert.equal(staffDiscount(1595, 'percent', ''), 0);
+    assert.equal(staffDiscount(1595, 'fixed', '127'), 127);
+    assert.equal(staffDiscount(1595, 'fixed', ''), 0);
+    assert.equal(staffDiscount(1595, 'fixed', '-5'), 0, 'never a negative discount');
+});
+
 test('the total is the server formula, to two places', () => {
     const lines = setQuantity(addItem(addItem([], toner()), wash()), 0, 2);
 
     assert.equal(subtotalOf(lines), 790);
     assert.equal(orderTotal({ subtotal: 790, tax: 0, discount: 50, shipping: 60 }), 800);
     assert.equal(orderTotal({ subtotal: 0.1, tax: 0.2, discount: 0, shipping: 0 }), 0.3);
+    assert.equal(orderTotal({ subtotal: 1595, tax: 0, discount: 79.75, coupon: 159.5, shipping: 95 }), 1450.75, 'a coupon comes off too');
     assert.equal(round2('12.345'), 12.35);
     assert.equal(round2('x'), 0);
 });
@@ -79,16 +102,20 @@ test('the order body carries what and how many, never a price', () => {
     const lines = setQuantity(addItem(addItem([], toner()), wash()), 1, 3);
     const body = payload({
         source: sourceEnum.MESSENGER, outlet_id: 4, order_type: 5, phone: '1712345678', full_name: '  Rima ',
-        state: 'Rangpur', address: ' House 12 ', discount: '20', shipping_charge: '60', paid: 0, note: ' Gift wrap ',
+        state: 'Rangpur', thana: 'Rangpur Sadar', address: ' House 12 ', discount: '20', shipping_charge: '60', paid: 0, note: ' Gift wrap ',
     }, lines, 1715);
 
     assert.deepEqual(body, {
         source: 25, outlet_id: 4, order_type: 5, phone: '1712345678', full_name: 'Rima', state: 'Rangpur',
-        address: 'House 12',
+        thana: 'Rangpur Sadar', address: 'House 12',
         lines: [{ product_id: 1, variation_id: null, quantity: 1 }, { product_id: 2, variation_id: 7, quantity: 3 }],
-        discount: 20, shipping_charge: 60, paid: false, note: 'Gift wrap', total: 1715,
+        discount: 20, coupon_id: 0, shipping_charge: 60, paid: false, note: 'Gift wrap', total: 1715,
     });
     assert.deepEqual(requestLines([]), []);
+
+    const withCoupon = payload({ discount: '10', shipping_charge: 0 }, lines, 900, { discount: 159.5, couponId: 3 });
+    assert.equal(withCoupon.discount, 159.5, 'the taka figure of a % discount is sent');
+    assert.equal(withCoupon.coupon_id, 3);
 });
 
 test('the channels have the server values', () => {

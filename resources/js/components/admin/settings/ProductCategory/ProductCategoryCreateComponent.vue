@@ -72,6 +72,26 @@
                             <small class="db-field-alert" v-if="errors.image">{{ errors.image[0] }}</small>
                         </div>
 
+                        <!-- The wide picture across the top of the category's
+                             page. On the Fashion category it is the banner of
+                             the /fashion page. Optional. -->
+                        <div class="form-col-12 sm:form-col-12">
+                            <label for="banner" class="db-field-title">{{ $t('label.category_banner') }} (1689px,600px)</label>
+                            <input @change="changeBanner" v-bind:class="errors.banner ? 'invalid' : ''" id="banner"
+                                type="file" class="db-field-control" ref="bannerProperty"
+                                accept="image/png, image/jpeg, image/jpg">
+                            <small class="text-xs text-gray-500">{{ $t('label.category_banner_hint') }}</small>
+                            <small class="db-field-alert" v-if="errors.banner">{{ errors.banner[0] }}</small>
+                            <div class="flex items-center gap-3 mt-2">
+                                <div class="custom-checkbox">
+                                    <input v-model="removeBanner" id="remove_banner" type="checkbox"
+                                        class="custom-checkbox-field">
+                                    <i class="lab lab-fill-check custom-checkbox-icon lab-font-size-10"></i>
+                                </div>
+                                <label for="remove_banner" class="db-field-label cursor-pointer">{{ $t('label.remove_banner') }}</label>
+                            </div>
+                        </div>
+
                         <div class="form-col-12">
                             <label for="description" class="db-field-title">
                                 {{ $t("label.description") }}
@@ -168,6 +188,10 @@ export default {
                 order_type: 'desc'
             },
             image: "",
+            // The category's wide banner: a new file, or a tick to take the
+            // current one away.
+            banner: "",
+            removeBanner: false,
             errors: {},
         }
     },
@@ -187,6 +211,16 @@ export default {
         changeImage: function (e) {
             this.image = e.target.files[0];
         },
+        changeBanner: function (e) {
+            this.banner = e.target.files[0];
+        },
+        clearBanner: function () {
+            this.banner = "";
+            this.removeBanner = false;
+            if (this.$refs.bannerProperty) {
+                this.$refs.bannerProperty.value = null;
+            }
+        },
         reset: function () {
             appService.modalHide();
             this.$store.dispatch('productCategory/reset').then().catch();
@@ -205,6 +239,7 @@ export default {
                 this.image = "";
                 this.$refs.imageProperty.value = null;
             }
+            this.clearBanner();
         },
         save: function () {
             try {
@@ -220,6 +255,11 @@ export default {
                 fd.append('seo_content', this.props.form.seo_content || "");
                 if (this.image) {
                     fd.append('image', this.image);
+                }
+                if (this.banner) {
+                    fd.append('banner', this.banner);
+                } else if (this.removeBanner) {
+                    fd.append('remove_banner', 1);
                 }
 
                 const tempId = this.$store.getters['productCategory/temp'].temp_id;
@@ -244,6 +284,7 @@ export default {
                     this.image = "";
                     this.errors = {};
                     this.$refs.imageProperty.value = null;
+                    this.clearBanner();
                 }).catch((err) => {
                     this.loading.isActive = false;
                     this.errors = err.response.data.errors;

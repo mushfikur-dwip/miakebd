@@ -31,10 +31,15 @@ class TrackEventRequest extends FormRequest
 
             'product_id' => ['required_if:event,ViewContent,AddToCart,AddToWishlist', 'nullable', 'integer', 'exists:products,id'],
             'quantity'   => ['nullable', 'integer', 'min:1', 'max:100'],
+            'variation_id' => ['nullable', 'integer', 'min:0'],
+            'price_source' => ['nullable', 'string', 'max:32', 'regex:/^(catalogue|campaign:\d+)$/'],
 
             'contents'            => ['required_if:event,InitiateCheckout,AddPaymentInfo', 'nullable', 'array', 'max:50'],
             'contents.*.id'       => ['required', 'integer', 'exists:products,id'],
             'contents.*.quantity' => ['required', 'integer', 'min:1', 'max:100'],
+            'contents.*.variation_id' => ['nullable', 'integer', 'min:0'],
+            'contents.*.price_source' => ['nullable', 'string', 'max:32', 'regex:/^(catalogue|campaign:\d+)$/'],
+            'resolve_catalogue' => ['sometimes', 'boolean'],
 
             'source_url' => ['nullable', 'string', 'max:500'],
         ];

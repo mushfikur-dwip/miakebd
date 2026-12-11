@@ -151,7 +151,10 @@ class ProductSeoContentTest extends TestCase
 
         $this->assertSame('Does it suit oily skin?', $questions[0]);
         $this->assertSame('How do I use a serum?', end($questions));
-        $this->assertContains('What size is Care:Nel Cicavita B5 Serum 30ml and where is it made?', $questions);
+        // Where it is made is a fact; the size is already in the name, and
+        // "What size is X 30ml?" - "X 30ml comes as 30ml." was filler.
+        $this->assertContains('Where is Care:Nel Cicavita B5 Serum 30ml made?', $questions);
+        $this->assertSame([], array_values(array_filter($questions, fn ($question) => str_starts_with($question, 'What size is'))));
     }
 
     public function test_facts_link_brand_and_category_and_list_size_and_origin(): void

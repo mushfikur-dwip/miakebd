@@ -195,6 +195,11 @@ class BlogMetaResolver
             'image'       => $cover,
             'type'        => 'article',
             'robots'      => self::clean($post->robots) ?: 'index, follow, max-image-preview:large, max-video-preview:-1, max-snippet:-1',
+            // The language the article is written in, for <html lang> and
+            // the hreflang line: the 70 Bangla articles were all served as
+            // lang="en" with hreflang="en", while their own BlogPosting
+            // markup said inLanguage "bn".
+            'lang'        => self::looksBengali($post->title . ' ' . $post->content) ? 'bn' : 'en',
             'article'     => [
                 'published_time' => $post->published_at?->toIso8601String(),
                 'modified_time'  => $post->updated_at?->toIso8601String(),
@@ -242,10 +247,7 @@ class BlogMetaResolver
                 'image'            => [$cover],
                 'datePublished'    => $post->published_at?->toIso8601String(),
                 'dateModified'     => $post->updated_at?->toIso8601String(),
-                'author'           => [
-                    '@type' => filled($post->author_name) ? 'Person' : 'Organization',
-                    'name'  => $post->author_name ?: 'Suglow',
-                ],
+                'author'           => self::author($post->author_name, $siteUrl),
                 'publisher'        => ['@id' => $siteUrl . '/#organization'],
                 'inLanguage'       => self::looksBengali($post->title . ' ' . $post->content) ? 'bn' : 'en',
                 'wordCount'        => self::wordCount($post->content),
@@ -277,12 +279,15 @@ class BlogMetaResolver
 
             $trail[] = [$post->title, $url];
 
+            $faq = self::faqStructuredData((string) $post->content, $url);
+
             return [
                 '@context' => 'https://schema.org',
                 '@graph'   => [
                     array_filter($article, fn($value) => $value !== null && $value !== ''),
                     self::breadcrumb($trail, $url),
                     ...$videos,
+                    ...($faq === null ? [] : [$faq]),
                 ],
             ];
         } catch (\Throwable $e) {
@@ -290,6 +295,84 @@ class BlogMetaResolver
 
             return null;
         }
+    }
+
+    /**
+     * The question-and-answer pairs inside an article's <div class="blog-faq">:
+     * each <h3> is a question and the paragraphs up to the next <h3> are its
+     * answer. Answer engines quote FAQPage markup almost word for word, so an
+     * article that already answers "when should I apply sunscreen?" in its FAQ block
+     * becomes the cited answer. Articles without the block get none.
+     *
+     * @return list<array{question:string,answer:string}>
+     */
+    public static function faqPairs(string $html): array
+    {
+        if (!str_contains($html, 'blog-faq')) {
+            return [];
+        }
+
+        $dom = new \DOMDocument();
+        $previous = libxml_use_internal_errors(true);
+        $dom->loadHTML('<?xml encoding="UTF-8"><body>' . $html . '</body>', LIBXML_NONET);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+
+        $pairs = [];
+        $xpath = new \DOMXPath($dom);
+
+        foreach ($xpath->query('//div[contains(concat(" ", normalize-space(@class), " "), " blog-faq ")]') as $block) {
+            $question = null;
+            $answer = [];
+
+            foreach ($block->childNodes as $node) {
+                if (!$node instanceof \DOMElement) {
+                    continue;
+                }
+                if (strtolower($node->nodeName) === 'h3') {
+                    if ($question !== null && $answer !== []) {
+                        $pairs[] = ['question' => $question, 'answer' => implode(' ', $answer)];
+                    }
+                    $question = self::squash($node->textContent);
+                    $answer = [];
+                    continue;
+                }
+                if ($question !== null && ($text = self::squash($node->textContent)) !== '') {
+                    $answer[] = $text;
+                }
+            }
+
+            if ($question !== null && $question !== '' && $answer !== []) {
+                $pairs[] = ['question' => $question, 'answer' => implode(' ', $answer)];
+            }
+        }
+
+        return $pairs;
+    }
+
+    /** @return array<string,mixed>|null */
+    private static function faqStructuredData(string $html, string $url): ?array
+    {
+        $pairs = self::faqPairs($html);
+
+        if ($pairs === []) {
+            return null;
+        }
+
+        return [
+            '@type'      => 'FAQPage',
+            '@id'        => $url . '#faq',
+            'mainEntity' => array_map(fn (array $pair) => [
+                '@type'          => 'Question',
+                'name'           => $pair['question'],
+                'acceptedAnswer' => ['@type' => 'Answer', 'text' => $pair['answer']],
+            ], $pairs),
+        ];
+    }
+
+    private static function squash(string $text): string
+    {
+        return trim(preg_replace('/\s+/u', ' ', $text));
     }
 
     // ------------------------------------------------------------- category
@@ -631,6 +714,31 @@ class BlogMetaResolver
             'skin care tips bangla',
             'suglow blog',
         ]));
+    }
+
+    /**
+     * Who wrote the article, as what they are.
+     *
+     * "Suglow Beauty Team" was declared a Person. It is the shop's own team,
+     * and Google's article guidance asks for the author to be typed as what
+     * it is, with a page that says who that is: an Organization, pointing at
+     * the About page. A named writer stays a Person.
+     *
+     * @return array<string,string>
+     */
+    private static function author(?string $name, string $siteUrl): array
+    {
+        $name = trim((string) $name);
+
+        if ($name === '' || preg_match('/^suglow\b/iu', $name)) {
+            return [
+                '@type' => 'Organization',
+                'name'  => $name ?: 'Suglow',
+                'url'   => $siteUrl . '/page/about-us',
+            ];
+        }
+
+        return ['@type' => 'Person', 'name' => $name];
     }
 
     /** Bengali content should declare inLanguage "bn", not "en". */

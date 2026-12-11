@@ -268,6 +268,14 @@
             {{ $t('button.return_request') }}</router-link>
     </div>
 
+    <!-- Reaching the shop from the order page: a question about an order that
+         has already been placed had no route from here at all, so it went to
+         the Facebook page. The same panel as the product page and every
+         checkout step. -->
+    <div class="mt-8 mobile:mb-20">
+        <OrderHelpComponent />
+    </div>
+
     <OrderSuccessComponent :open="justOrdered && successReady" :order="successOrder" :name="customerName"
         @close="reset" />
 </template>
@@ -281,11 +289,12 @@ import appService from "../../../../services/appService";
 import pixelService from "../../../../services/pixelService";
 import alertService from "../../../../services/alertService";
 import targetService from "../../../../services/targetService";
-import { useRoute } from 'vue-router'
+import { forgetPlacedOrder, wasPlacedHere } from "../../../../services/checkoutVisit";
 import OrderReceiptComponent from "./OrderReceiptComponent";
 import GuestClaimComponent from "./GuestClaimComponent.vue";
 import OrderSuccessComponent from "./OrderSuccessComponent.vue";
 import RateProductComponent from "../../components/RateProductComponent.vue";
+import OrderHelpComponent from "../../components/OrderHelpComponent.vue";
 import orderBridge from "../../../../services/orderBridge";
 import orderTypeEnum from "../../../../enums/modules/orderTypeEnum";
 import askEnum from "../../../../enums/modules/askEnum";
@@ -293,11 +302,7 @@ import phoneService from "../../../../services/phoneService";
 
 export default {
     name: "OrderDetailsComponent",
-    components: { LoadingComponent, OrderReceiptComponent, GuestClaimComponent, OrderSuccessComponent, RateProductComponent },
-    setup() {
-        const route = useRoute();
-        return { route: route };
-    },
+    components: { LoadingComponent, OrderReceiptComponent, GuestClaimComponent, OrderSuccessComponent, RateProductComponent, OrderHelpComponent },
     data() {
         return {
             loading: {
@@ -390,66 +395,57 @@ export default {
         outletAddress: function () {
             return this.$store.getters['frontendOrder/outletAddress'];
         },
-        cart: function () {
-            return this.$store.getters['frontendCart/lists'];
-        },
         paymentMethod: function () {
             return this.$store.getters['frontendCart/paymentMethod'];
         }
     },
     mounted() {
-        // Reaching this page with a successful payment IS the order being
-        // placed. The cart used to survive until one of the two modal buttons
-        // was clicked, so closing the tab, pressing back or tapping the logo
-        // left the whole cart — the spent coupon included — in localStorage,
-        // and every later order was rejected for reusing it. Clear it here,
-        // whatever the customer does next.
-        // Kept apart from justOrdered, which the success screen's close button
-        // clears: a customer who dismissed it before the order had loaded
-        // used to cost the shop its Purchase event.
-        const placedNow = this.route.query.status === 'success';
+        const { params, query } = this.$route;
+        const orderId = String(params.id || '');
+        if (!orderId) return;
 
-        if (placedNow) {
-            this.justOrdered = true;
-
-            // Never wait for long: a slow or failed fetch opens the card with
-            // placeholders rather than keeping the customer on a spinner.
-            this.successTimer = setTimeout(this.showSuccess, orderBridge.isShown() ? 4000 : 1500);
-
-            const paymentMethod = this.paymentMethod || {};
-
-            if (this.cart.length > 0 && paymentMethod.slug === 'credit') {
-                this.$store.dispatch("profile").then().catch();
-            }
-
-            this.$store.dispatch("frontendCart/resetCart").then().catch();
-
-            // Celebrated once: without this, reloading the page or sharing
-            // its link replayed the whole success screen.
-            this.$router.replace({ query: {} }).catch(() => {});
+        const returned = query.status === 'success';
+        const matchesCart = String(this.$store.getters['frontendCart/placedOrderId']) === orderId;
+        const newlyPlaced = wasPlacedHere(orderId) || (returned && matchesCart);
+        if (returned && orderBridge.isShown()) {
+            // A slow receipt can show its normal loading state, without claiming
+            // that an unconfirmed payment succeeded.
+            this.successTimer = setTimeout(() => orderBridge.release(), 4000);
         }
 
-        if (this.$route.params.id) {
-            this.loading.isActive = true;
-            this.$store.dispatch("frontendOrder/show", this.$route.params.id).then(res => {
-                this.loading.isActive = false;
+        this.loading.isActive = true;
+        this.$store.dispatch('frontendOrder/show', orderId).then(({ data }) => {
+            const order = data.data;
+            if (String(order.id) !== orderId) return;
+            clearTimeout(this.successTimer);
+            const onReceipt = this.$route.name === 'frontend.account.orderDetails'
+                && String(this.$route.params.id) === orderId;
 
-                // The conversion, reported once per order - this page can be
-                // reloaded or reopened from the order list, and every reload
-                // would otherwise be counted as another sale (pixelService
-                // keeps the ids it has already sent).
-                if (placedNow) {
-                    pixelService.purchase(res.data.data);
-                    // Next frame: the order has just been drawn underneath.
+            if (newlyPlaced && order.purchase_confirmed === true) {
+                if (matchesCart && this.paymentMethod?.slug === 'credit') {
+                    this.$store.dispatch('profile').catch(() => {});
+                }
+                this.$store.dispatch('frontendCart/resetPlacedCart', orderId);
+                if (pixelService.purchase(order)) forgetPlacedOrder(orderId);
+                if (returned && onReceipt) {
+                    this.justOrdered = true;
                     this.$nextTick(() => requestAnimationFrame(this.showSuccess));
                 }
-            }).catch((error) => {
-                this.loading.isActive = false;
-                if (placedNow) {
-                    this.showSuccess();
-                }
-            });
-        }
+            }
+
+            if (returned && onReceipt) {
+                if (!this.justOrdered) orderBridge.release();
+                // Keep the flag until the receipt loads so refresh can recover
+                // from a failed request, including when sessionStorage is blocked.
+                const { status, ...remaining } = this.$route.query;
+                this.$router.replace({ query: remaining, hash: this.$route.hash }).catch(() => {});
+            }
+        }).catch(() => {
+            clearTimeout(this.successTimer);
+            orderBridge.release();
+        }).finally(() => {
+            this.loading.isActive = false;
+        });
     },
     beforeUnmount() {
         clearTimeout(this.successTimer);

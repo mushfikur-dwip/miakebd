@@ -111,6 +111,12 @@ class IndexNow
             foreach (['/', '/product', '/stores', '/offers', '/most-popular', '/blog'] as $path) {
                 $urls[] = $site . $path;
             }
+
+            // The fashion department's front page, while it sells something.
+            $fashion = FashionPage::build();
+            if ($fashion !== null && $fashion['count'] > 0) {
+                $urls[] = $site . Fashion::PATH;
+            }
         }
 
         return array_values(array_unique($urls));

@@ -34,7 +34,7 @@
 
                         <div class="mt-10 text-center" v-if="searchHasMore">
                             <button type="button" @click="loadMoreSearch" :disabled="loadingMore"
-                                class="py-2 px-4 text-sm sm:py-3 sm:px-6 rounded-3xl font-semibold bg-primary-slate text-primary transition-all duration-300 hover:bg-primary hover:text-white disabled:opacity-50">
+                                class="py-2 px-4 text-sm sm:py-3 sm:px-6 rounded-3xl font-semibold bg-primary-slate text-primary-dark transition-all duration-300 hover:bg-primary hover:text-white disabled:opacity-50">
                                 {{ loadingMore ? $t("label.loading") : $t("label.load_more") }}
                             </button>
                         </div>
@@ -90,7 +90,7 @@
                              server-side, so an /blog/all URL would 404. -->
                         <div class="mt-10 text-center" v-if="hasMore">
                             <button type="button" @click="loadMore" :disabled="loadingMore"
-                                class="py-2 px-4 text-sm sm:py-3 sm:px-6 rounded-3xl font-semibold bg-primary-slate text-primary transition-all duration-300 hover:bg-primary hover:text-white disabled:opacity-50">
+                                class="py-2 px-4 text-sm sm:py-3 sm:px-6 rounded-3xl font-semibold bg-primary-slate text-primary-dark transition-all duration-300 hover:bg-primary hover:text-white disabled:opacity-50">
                                 {{ loadingMore ? $t("label.loading") : $t("label.load_more") }}
                             </button>
                         </div>

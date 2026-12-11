@@ -26,7 +26,11 @@ class EmployeeAddressController extends AdminController implements HasMiddleware
     public static function middleware(): array
     {
         return [
-            new Middleware('permission:employees_show', only: ['index', 'store', 'update', 'destroy', 'show']),
+            new Middleware('permission:employees_show', only: ['index', 'show']),
+            // Writes, so not the module's read permission.
+            new Middleware('permission:employees_edit', only: ['store']),
+            new Middleware('permission:employees_edit', only: ['update']),
+            new Middleware('permission:employees_delete', only: ['destroy']),
         ];
     }
 

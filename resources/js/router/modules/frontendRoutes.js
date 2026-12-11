@@ -29,11 +29,13 @@ const  PaymentHeaderComponent = () => import("../../components/frontend/checkout
 const  ProductReviewComponent = () => import("../../components/frontend/account/review/ProductReviewComponent");
 const  MostPopularProductComponent = () => import("../../components/frontend/product/MostPopularProductComponent.vue");
 const  StoresComponent = () => import("../../components/frontend/stores/StoresComponent");
+const  FashionComponent = () => import("../../components/frontend/fashion/FashionComponent");
 const  BlogComponent = () => import("../../components/frontend/blog/BlogComponent");
 const  BlogDetailsComponent = () => import("../../components/frontend/blog/BlogDetailsComponent");
 const  BlogCategoryComponent = () => import("../../components/frontend/blog/BlogCategoryComponent");
 const  BlogTagPageComponent = () => import("../../components/frontend/blog/BlogTagPageComponent");
 const RateOrderComponent = () => import("../../components/frontend/rate/RateOrderComponent");
+const CheckoutRestoreComponent = () => import("../../components/frontend/checkout/restore/CheckoutRestoreComponent");
 
 export default [
     {
@@ -78,12 +80,34 @@ export default [
         redirect: (to) => ({ name: "frontend.product", query: to.query }),
     },
     {
+        // The fashion department's root category has a front page of its own
+        // (/fashion below), so every menu, tile and breadcrumb that links the
+        // category lands there. Mirrors the 301 in RootController::category;
+        // declared before /product-category/:slug so the literal slug wins.
+        path: "/product-category/fashion",
+        redirect: { name: "frontend.fashion" },
+    },
+    {
         // Clean category URL. Renders the same listing component as /product;
         // the component reads route.params.slug when present and falls back to
         // route.query.category so old links keep working.
         path: "/product-category/:slug",
         component: ProductComponent,
         name: "frontend.productCategory",
+        meta: {
+            isFrontend: true,
+            auth: false,
+        },
+    },
+    {
+        // The fashion department's front page - a shop inside the shop: its
+        // banner, Women / Men / Bags, their categories and the newest fashion
+        // products. The server renders the same page for crawlers
+        // (RootController::fashion) and answers 404 while there is no
+        // "fashion" category.
+        path: "/fashion",
+        component: FashionComponent,
+        name: "frontend.fashion",
         meta: {
             isFrontend: true,
             auth: false,
@@ -128,6 +152,19 @@ export default [
         path: "/concern/:concernSlug",
         component: ProductComponent,
         name: "frontend.concern",
+        meta: {
+            isFrontend: true,
+            auth: false,
+        },
+    },
+    {
+        // "best sunscreen for oily skin in bangladesh": one slug holding both
+        // halves, "{type}-for-{concern}". ProductComponent splits it and
+        // filters on the two derived columns at once; RootController renders
+        // the page's own title, questions and structured data.
+        path: "/best/:bestSlug",
+        component: ProductComponent,
+        name: "frontend.best",
         meta: {
             isFrontend: true,
             auth: false,
@@ -303,6 +340,19 @@ export default [
         path: "/rate/:order/:token",
         component: RateOrderComponent,
         name: "frontend.rate",
+        meta: {
+            isFrontend: true,
+            auth: false,
+        },
+    },
+    {
+        // The link in the "your order is waiting" text: puts the shopper's
+        // products back in the basket and opens checkout. Short on purpose -
+        // every character of it is paid for in the SMS. Its own top-level
+        // route, before /account, for the same reason as /rate above.
+        path: "/c/:code",
+        component: CheckoutRestoreComponent,
+        name: "frontend.checkout.restore",
         meta: {
             isFrontend: true,
             auth: false,

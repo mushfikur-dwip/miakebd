@@ -37,8 +37,14 @@ class CustomerController extends AdminController implements HasMiddleware
         return [
             new Middleware('permission:customers', only: ['index']),
             new Middleware('permission:customers', only: ['export']),
-            new Middleware('permission:customers', only: ['changePassword']),
-            new Middleware('permission:customers', only: ['changeImage']),
+            // Writes, so the edit permission - not the plain `customers` the
+            // menu and the list share. Behind the read permission, a clerk who
+            // may only look at the page could give themselves the password of
+            // any shopper's account (the reset also signs that shopper out
+            // everywhere), or replace the photograph on the row. Same repair
+            // as the administrator and employee pages.
+            new Middleware('permission:customers_edit', only: ['changePassword']),
+            new Middleware('permission:customers_edit', only: ['changeImage']),
             new Middleware('permission:customers', only: ['myOrder']),
             new Middleware('permission:customers_create', only: ['store']),
             new Middleware('permission:customers_edit', only: ['update']),

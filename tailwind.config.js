@@ -67,6 +67,19 @@ export default {
                     purple: "#6A45FE",
                 }
             },
+            // The shop's motion tokens (:root in resources/css/app.css), so
+            // markup can say `duration-ui ease-out-soft` instead of picking a
+            // number by hand. The admin panel keeps the durations it had: no
+            // existing class is redefined here, these are new names.
+            transitionDuration: {
+                press: 'var(--dur-press)',
+                ui: 'var(--dur-ui)',
+                panel: 'var(--dur-panel)',
+            },
+            transitionTimingFunction: {
+                'out-soft': 'var(--ease-out)',
+                spring: 'var(--ease-spring)',
+            },
             minWidth: {
                 '3xl': '48rem',
             },

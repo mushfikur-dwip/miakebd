@@ -53,6 +53,24 @@ return [
         // feed's id column. The browser and the server both read it here, so
         // the two can never disagree.
         'content_id'  => env('META_CONTENT_ID', 'id'),
+
+        // Meta's "automatic events": left to itself the pixel listens to
+        // every tap on the page and reports button clicks and page metadata
+        // nobody asked it for (SubscribedButtonClick, Microdata) - 20-80 ms of
+        // every tap on a phone. Off: the shop's own events (PageView,
+        // ViewContent, AddToCart, InitiateCheckout, Purchase...) are all sent
+        // by name and do not need it. true only for a shop that built
+        // audiences or codeless events on the automatic ones.
+        'auto_events' => (bool) env('META_PIXEL_AUTO_EVENTS', false),
+    ],
+
+    // When the Meta and TikTok pixel scripts are fetched. true: on the
+    // visitor's first touch, key or mouse movement, or ten seconds after the
+    // page has loaded - and straight after the load for a visitor from an ad
+    // (?fbclid= / ?ttclid=). false: straight after the load for everyone, as
+    // it was before November 2026. See views/partials/pixel-start.blade.php.
+    'pixels' => [
+        'wait_for_visitor' => (bool) env('PIXELS_WAIT_FOR_VISITOR', true),
     ],
 
     // TikTok Pixel. Optional: App\Support\TikTokPixel also reads the id out of

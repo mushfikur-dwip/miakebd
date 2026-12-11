@@ -4,6 +4,9 @@ namespace App\Services;
 
 use App\Http\Middleware\CaptureTikTokClickId;
 use App\Models\User;
+use App\Support\AdEventsAlert;
+use App\Support\AnonymousEventHold;
+use App\Support\AdPurchaseHold;
 use App\Support\ClientIp;
 use App\Support\TikTokPixel;
 use Illuminate\Http\Request;
@@ -42,6 +45,9 @@ class TikTokEventsService
     private const ACCEPTED    = 'accepted';
     private const REFUSED     = 'refused';
     private const UNAVAILABLE = 'unavailable';
+
+    /** TikTok's words for the last refusal, for the shop's alert. */
+    private string $lastRefusal = '';
 
     public function enabled(): bool
     {
@@ -167,12 +173,80 @@ class TikTokEventsService
 
             return DB::table('tiktok_events')->where('id', $row->id)->where('ready', false)->update([
                 'ready'   => true,
+                'created_at' => now(),
                 'payload' => json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             ]) > 0;
         } catch (\Throwable $e) {
             Log::warning('Could not release a held TikTok event: ' . $e->getMessage());
 
             return false;
+        }
+    }
+
+    /**
+     * Held anonymous events claimed by the customer who has just said who
+     * they are - see MetaConversionsService::identify(). Same rules: only the
+     * customer is added, the event keeps its own click id, browser id, IP,
+     * time and event_id, and only AnonymousEventHold events can be claimed.
+     *
+     * @param array<int,string> $eventIds
+     * @return int how many events were filled in
+     */
+    public function identify(array $eventIds, User $user, ?Request $request = null): int
+    {
+        if (!$this->enabled() || $eventIds === []) {
+            return 0;
+        }
+
+        try {
+            $rows = DB::table('tiktok_events')
+                ->whereIn('event_id', $eventIds)
+                ->whereIn('event_name', AnonymousEventHold::EVENTS)
+                ->where('ready', false)
+                ->whereNull('sent_at')
+                ->get(['id', 'payload']);
+
+            if ($rows->isEmpty()) {
+                return 0;
+            }
+
+            $customer = $this->userData($user, $request);
+            $filled   = 0;
+
+            foreach ($rows as $row) {
+                $payload = json_decode($row->payload, true) ?: [];
+                $own     = array_intersect_key(array_filter($payload['user'] ?? []), array_flip(['ttclid', 'ttp', 'ip', 'user_agent']));
+
+                $payload['user'] = array_merge($customer, $own);
+
+                $filled += DB::table('tiktok_events')->where('id', $row->id)->where('ready', false)->update([
+                    'ready'   => true,
+                    'payload' => json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                ]);
+            }
+
+            return $filled;
+        } catch (\Throwable $e) {
+            Log::warning('Could not fill in held TikTok events: ' . $e->getMessage());
+
+            return 0;
+        }
+    }
+
+    /** Anonymous events nobody claimed in AnonymousEventHold::MINUTES go out as they are. */
+    public function releaseUnclaimed(): int
+    {
+        try {
+            return DB::table('tiktok_events')
+                ->where('ready', false)
+                ->whereNull('sent_at')
+                ->whereIn('event_name', AnonymousEventHold::EVENTS)
+                ->where('created_at', '<=', now()->subMinutes(AnonymousEventHold::MINUTES))
+                ->update(['ready' => true]);
+        } catch (\Throwable $e) {
+            Log::warning('Could not release unclaimed TikTok events: ' . $e->getMessage());
+
+            return 0;
         }
     }
 
@@ -187,6 +261,8 @@ class TikTokEventsService
         if (!$this->enabled()) {
             return 0;
         }
+
+        $this->releaseUnclaimed();
 
         $accepted = 0;
 
@@ -208,6 +284,7 @@ class TikTokEventsService
             if ($result === self::ACCEPTED) {
                 $this->markSent($rows->pluck('id')->all());
                 $accepted += $rows->count();
+                AdEventsAlert::working('TikTok');
 
                 continue;
             }
@@ -246,6 +323,10 @@ class TikTokEventsService
                 $refused[] = $row->id;
 
                 if ($accepted === 0 && count($refused) >= 2) {
+                    // Every event refused alike: the token, not the events.
+                    // Only a person can fix that, so the shop is told.
+                    AdEventsAlert::refused('TikTok', $this->lastRefusal);
+
                     return 0;
                 }
             } else {
@@ -256,6 +337,7 @@ class TikTokEventsService
 
         if ($accepted > 0) {
             $this->markSent($refused);
+            AdEventsAlert::working('TikTok');
         }
 
         return $accepted;
@@ -265,7 +347,7 @@ class TikTokEventsService
     public function prune(): void
     {
         DB::table('tiktok_events')->whereNotNull('sent_at')->where('sent_at', '<', now()->subDay())->delete();
-        DB::table('tiktok_events')->whereNull('sent_at')->where('created_at', '<', now()->subDays(self::MAX_AGE_DAYS))->delete();
+        AdPurchaseHold::pruneExpired('tiktok_events', self::MAX_AGE_DAYS);
     }
 
     private function post(array $events): string
@@ -308,6 +390,11 @@ class TikTokEventsService
         if ($response->serverError() || $response->status() === 429 || (is_int($code) && $code >= 50000)) {
             return self::UNAVAILABLE;
         }
+
+        $message           = $response->json('message');
+        $this->lastRefusal = is_string($message) && $message !== ''
+            ? $message
+            : 'HTTP ' . $response->status() . ': ' . mb_substr(trim($response->body()), 0, 300);
 
         return self::REFUSED;
     }

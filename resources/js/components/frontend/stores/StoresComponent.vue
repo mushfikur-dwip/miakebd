@@ -8,31 +8,57 @@
             <nav class="text-sm mb-4 text-heading" aria-label="Breadcrumb">
                 <router-link :to="{ name: 'frontend.home' }" class="text-primary hover:underline">Home</router-link>
                 <span class="mx-1" aria-hidden="true">›</span>
-                <span>{{ heading }}</span>
+                <span>{{ crumb }}</span>
             </nav>
 
             <h1 class="text-3xl font-bold max-sm:text-xl mb-4">{{ heading }}</h1>
             <p v-for="(paragraph, index) in intro" :key="index" class="text-base leading-7 text-heading mb-3">{{ paragraph }}</p>
 
-            <div class="grid gap-6 md:grid-cols-2 my-8">
+            <!-- One outlet per row, so its live map is wide: in a wide frame
+                 Google draws the listing's own card (name, rating, reviews)
+                 and pin; in a narrow one only the streets around it. -->
+            <div class="grid gap-6 my-8">
                 <article v-for="store in stores" :key="store.id" :id="store.id"
-                    class="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-                    <h2 class="text-xl font-semibold mb-2">{{ store.name }}</h2>
-                    <p class="text-heading mb-1">{{ store.street }}, {{ store.locality }} {{ store.postal_code }}</p>
-                    <p class="text-sm text-gray-600 mb-3">{{ store.landmark }}</p>
-                    <p class="mb-4">
-                        <a :href="'tel:' + store.phone" dir="ltr" class="font-medium text-primary hover:underline">{{ store.phone_text }}</a>
-                        <span class="text-sm text-gray-600"> · 24/7</span>
-                    </p>
-                    <div class="flex flex-wrap gap-3">
-                        <a :href="store.maps_url" target="_blank" rel="noopener"
-                            class="inline-flex items-center rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-white">
-                            Open in Google Maps
-                        </a>
-                        <router-link :to="{ name: 'frontend.product' }"
-                            class="inline-flex items-center rounded-full border border-primary px-5 py-2.5 text-sm font-semibold text-primary">
-                            Order online
-                        </router-link>
+                    class="grid gap-5 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm md:grid-cols-5">
+                    <div class="md:col-span-2">
+                        <h2 class="text-xl font-semibold mb-2">{{ store.name }}</h2>
+                        <p class="text-heading mb-1">{{ store.street }}, {{ store.locality }} {{ store.postal_code }}</p>
+                        <p class="text-sm text-gray-600 mb-3">{{ store.landmark }}</p>
+                        <p v-if="store.hours_text" class="text-heading mb-1">
+                            <span class="font-medium">Opening hours:</span> {{ store.hours_text }}
+                        </p>
+                        <p v-if="store.hours_bn" lang="bn" class="text-sm text-gray-600 mb-3">{{ store.hours_bn }}</p>
+                        <p class="mb-4">
+                            <a :href="'tel:' + store.phone" dir="ltr" class="font-medium text-primary hover:underline">{{ store.phone_text }}</a>
+                            <span class="text-sm text-gray-600"> · 24/7</span>
+                        </p>
+                        <div class="flex flex-wrap gap-3">
+                            <a :href="store.directions_url || store.maps_url" target="_blank" rel="noopener"
+                                class="inline-flex items-center rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-white">
+                                Get directions
+                            </a>
+                            <a :href="store.maps_url" target="_blank" rel="noopener"
+                                class="inline-flex items-center rounded-full border border-primary px-5 py-2.5 text-sm font-semibold text-primary">
+                                Open in Google Maps
+                            </a>
+                            <router-link :to="{ name: 'frontend.product' }"
+                                class="inline-flex items-center rounded-full border border-primary px-5 py-2.5 text-sm font-semibold text-primary">
+                                Order online
+                            </router-link>
+                        </div>
+                        <p v-if="store.review_url" class="mt-4 text-sm">
+                            <a :href="store.review_url" target="_blank" rel="noopener nofollow" class="font-medium text-primary hover:underline">
+                                Visited this store? Review it on Google →
+                            </a>
+                        </p>
+                    </div>
+                    <!-- The outlet's Google listing, live. Fixed height, so
+                         nothing moves when it arrives; loaded only as the
+                         shopper scrolls near it. -->
+                    <div v-if="store.embed_url" class="md:col-span-3 overflow-hidden rounded-xl bg-gray-100 h-[320px] md:h-[380px]">
+                        <iframe :src="store.embed_url" :title="'Google map: ' + store.name" loading="lazy"
+                            referrerpolicy="no-referrer-when-downgrade" allowfullscreen
+                            class="block h-full w-full border-0"></iframe>
                     </div>
                 </article>
             </div>
@@ -85,6 +111,16 @@
                     <p class="pb-4 leading-7 text-heading">{{ faq.answer }}</p>
                 </details>
             </section>
+
+            <!-- The same answers in Bangla (StoresPage::bangla). -->
+            <section v-if="bangla" lang="bn" class="mb-8">
+                <h2 class="text-xl font-semibold mb-3">{{ bangla.heading }}</h2>
+                <p class="text-base leading-7 text-heading mb-3">{{ bangla.intro }}</p>
+                <details v-for="faq in banglaFaqs" :key="faq.question" class="border-b border-gray-100">
+                    <summary class="cursor-pointer py-3 font-medium">{{ faq.question }}</summary>
+                    <p class="pb-4 leading-7 text-heading">{{ faq.answer }}</p>
+                </details>
+            </section>
         </div>
     </section>
 </template>
@@ -112,8 +148,19 @@ export default {
         heading: function () {
             return this.page && this.page.heading ? this.page.heading : "";
         },
+        // The short name for the trail ("Stores in Rangpur"); the heading
+        // itself is a sentence.
+        crumb: function () {
+            return this.page && this.page.crumb ? this.page.crumb : this.heading;
+        },
         intro: function () {
             return this.page && Array.isArray(this.page.intro) ? this.page.intro : [];
+        },
+        bangla: function () {
+            return this.page && this.page.bangla && this.page.bangla.heading ? this.page.bangla : null;
+        },
+        banglaFaqs: function () {
+            return this.bangla && Array.isArray(this.bangla.faqs) ? this.bangla.faqs : [];
         },
         stores: function () {
             return this.page && Array.isArray(this.page.stores) ? this.page.stores : [];

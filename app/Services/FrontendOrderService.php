@@ -10,6 +10,7 @@ use App\Models\Stock;
 use App\Models\Outlet;
 use App\Models\Address;
 use App\Models\Product;
+use App\Models\PaymentGateway;
 use App\Enums\OrderType;
 use App\Models\StockTax;
 use App\Enums\AddressType;
@@ -39,6 +40,8 @@ use App\Libraries\QueryExceptionLibrary;
 
 class FrontendOrderService
 {
+    /** How long a leftover draft is left alone in case its payment is still running. */
+    private const DRAFT_GRACE_MINUTES = 15;
 
     public object $order;
     protected array $frontendOrderFilter = [
@@ -104,7 +107,18 @@ class FrontendOrderService
     {
         try {
             DB::transaction(function () use ($request) {
-                $oldOrder     = Order::where(['user_id' => Auth::user()->id, 'active' => Status::INACTIVE]);
+                // A draft whose payment is still running is not an abandoned
+                // draft. Order has no soft deletes, so deleting it left the
+                // gateway's callback (which finds the order by id) with
+                // nothing to land on - and a gateway that takes the money
+                // before the redirect would then hold money with no order.
+                // A capture row covers the gateways that write one; the few
+                // minutes cover bKash/PayPal/SSLCommerz, which write none.
+                $oldOrder     = Order::where(['user_id' => Auth::user()->id, 'active' => Status::INACTIVE])
+                    ->whereNotExists(fn($query) => $query->selectRaw('1')->from('capture_payment_notifications')
+                        ->whereColumn('capture_payment_notifications.order_id', 'orders.id'))
+                    ->where(fn($query) => $query->whereNull('created_at')
+                        ->orWhere('created_at', '<=', now()->subMinutes(self::DRAFT_GRACE_MINUTES)));
                 $orderReplace = $oldOrder;
                 if (!blank($oldOrder->get())) {
                     $ids          = $oldOrder->pluck('id');
@@ -177,7 +191,22 @@ class FrontendOrderService
                 // written exactly as the browser sent them - "total": 1 was a
                 // one-taka order. Every figure below (wallet check, cashback
                 // base, the order row, the coupon row) uses these.
-                $totals = OrderTotals::resolve($attributes, (array) json_decode($request->products), (int) Auth::id());
+                $deliveryAddresses = [];
+                if ((int) $attributes['order_type'] === OrderType::DELIVERY) {
+                    // Lock the same addresses we quote and copy. Another tab can
+                    // edit or delete a saved address after checkout opened.
+                    $addresses = Address::where('user_id', Auth::id())
+                        ->whereIn('id', [$attributes['shipping_id'], $attributes['billing_id']])
+                        ->orderBy('id')->sharedLock()->get()->keyBy('id');
+                    foreach ([AddressType::SHIPPING => 'shipping_id', AddressType::BILLING => 'billing_id'] as $type => $field) {
+                        $address = $addresses->get($attributes[$field]);
+                        if (!$address) {
+                            throw new Exception(trans('all.message.checkout_address_unavailable'), 422);
+                        }
+                        $deliveryAddresses[$type] = $address;
+                    }
+                }
+                $totals = OrderTotals::resolve($attributes, (array) json_decode($request->products), (int) Auth::id(), $deliveryAddresses[AddressType::SHIPPING] ?? null);
                 $attributes['discount']        = $totals['discount'];
                 $attributes['tax']             = $totals['tax'];
                 $attributes['shipping_charge'] = $totals['shipping_charge'];
@@ -304,60 +333,14 @@ class FrontendOrderService
                 $this->order->order_serial_no = date('dmy') . $this->order->id;
                 $this->order->save();
 
-                if ($request->order_type == OrderType::DELIVERY) {
-                    $shippingAddress = Address::find($request->shipping_id);
-                    $billingAddress  = Address::find($request->billing_id);
-
-                    // The ids come from the client. Without an ownership check
-                    // a customer could attach ANY user's saved address to their
-                    // order and read the victim's name, phone and address back
-                    // in their own order details.
-                    foreach ([$shippingAddress, $billingAddress] as $deliveryAddress) {
-                        if ($deliveryAddress && (int) $deliveryAddress->user_id !== (int) Auth::id()) {
-                            throw new Exception(trans('all.message.address_does_not_belong_to_you'), 422);
-                        }
+                if ($deliveryAddresses) {
+                    foreach ($deliveryAddresses as $type => $address) {
+                        OrderAddress::create($address->only([
+                            'user_id', 'full_name', 'email', 'country_code', 'phone', 'country',
+                            'address', 'state', 'city', 'zip_code', 'latitude', 'longitude',
+                        ]) + ['order_id' => $this->order->id, 'address_type' => $type]);
                     }
-
-                    if ($shippingAddress) {
-                        OrderAddress::create([
-                            'order_id'     => $this->order->id,
-                            'user_id'      => $shippingAddress->user_id,
-                            'address_type' => AddressType::SHIPPING,
-                            'full_name'    => $shippingAddress->full_name,
-                            'email'        => $shippingAddress->email,
-                            'country_code' => $shippingAddress->country_code,
-                            'phone'        => $shippingAddress->phone,
-                            'country'      => $shippingAddress->country,
-                            'address'      => $shippingAddress->address,
-                            'state'        => $shippingAddress->state,
-                            'city'         => $shippingAddress->city,
-                            'zip_code'     => $shippingAddress->zip_code,
-                            'latitude'     => $shippingAddress->latitude,
-                            'longitude'    => $shippingAddress->longitude,
-                        ]);
-                    }
-                    if ($billingAddress) {
-                        OrderAddress::create([
-                            'order_id'     => $this->order->id,
-                            // Was $shippingAddress->user_id: a fatal null-pointer
-                            // whenever only the billing id resolved, and the wrong
-                            // owner on the row when both existed.
-                            'user_id'      => $billingAddress->user_id,
-                            'address_type' => AddressType::BILLING,
-                            'full_name'    => $billingAddress->full_name,
-                            'email'        => $billingAddress->email,
-                            'country_code' => $billingAddress->country_code,
-                            'phone'        => $billingAddress->phone,
-                            'country'      => $billingAddress->country,
-                            'address'      => $billingAddress->address,
-                            'state'        => $billingAddress->state,
-                            'city'         => $billingAddress->city,
-                            'zip_code'     => $billingAddress->zip_code,
-                            'latitude'     => $billingAddress->latitude,
-                            'longitude'    => $billingAddress->longitude,
-                        ]);
-                    }
-                } elseif ($request->order_type === OrderType::PICK_UP) {
+                } elseif ((int) $request->order_type === OrderType::PICK_UP) {
                     $outletAddress = Outlet::find($request->outlet_id);
                     if ($outletAddress) {
                         OrderOutletAddress::create([
@@ -415,6 +398,8 @@ class FrontendOrderService
                     // checkout deleted it as an abandoned draft with the money
                     // already gone. Committed here exactly as a gateway's
                     // success() does: active, paid, stock rows counting.
+                    $this->order->payment_method = PaymentGateway::where('slug', 'credit')->value('id')
+                        ?? \App\Enums\PaymentGateway::E_WALLET;
                     $this->order->payment_status = PaymentStatus::PAID;
                     $this->order->active         = Ask::YES;
                     $this->order->save();
@@ -431,11 +416,11 @@ class FrontendOrderService
                     // its last is announced. Judged on the whole shop: a short
                     // packing branch still sells, billed beyond stock.
                     app(StockGuard::class)->settle(app(StockGuard::class)->changesOf($placed, 1, false), true, true);
+                    PlacedOrderNotifications::schedule($this->order);
                 }
             });
             return $this->order;
         } catch (Exception $exception) {
-            DB::rollBack();
             Log::info($exception->getMessage());
             throw new Exception(QueryExceptionLibrary::message($exception), 422);
         }

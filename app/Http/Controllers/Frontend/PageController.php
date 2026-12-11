@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Frontend;
 
 
+use App\Support\PublicErrorMessage;
 use Exception;
 use App\Services\PageService;
 use App\Http\Controllers\Controller;
@@ -24,7 +25,7 @@ class PageController extends Controller
         try {
             return PageResource::collection($this->pageService->list($request));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -33,7 +34,7 @@ class PageController extends Controller
         try {
             return new PageResource($this->pageService->show($page));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -42,7 +43,7 @@ class PageController extends Controller
         try {
             return new PageResource($this->pageService->show($page));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 }

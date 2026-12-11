@@ -7,6 +7,7 @@ import { parse, compileTemplate } from '@vue/compiler-sfc';
 import * as Vue from 'vue';
 import * as renderer from 'vue/server-renderer';
 import { loadStoreModule, storeContext } from './helpers/loadStoreModule.js';
+import * as cardCartLineModule from '../../resources/js/services/cardCartLine.js';
 
 // The product card is drawn on the home sections, category, brand, search and
 // campaign listings, the related-products strip and the wishlist. Buy Now on
@@ -33,6 +34,7 @@ vm.runInNewContext((await transform(descriptor.script.content, { format: 'cjs' }
             addToWishlist: () => {},
         };
         if (name.endsWith('/ProductImage')) return { render: () => null };
+        if (name.endsWith('/cardCartLine')) return cardCartLineModule;
         return {};
     },
 });

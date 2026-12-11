@@ -15,7 +15,7 @@ use Illuminate\Validation\Rule;
  *
  * Only what staff choose is taken from the form - the channel, the branch
  * that packs it, the customer and where it goes, the items and how many, the
- * order discount, the delivery charge and whether it was paid. Every price
+ * order discount, the coupon, the delivery charge and whether it was paid. Every price
  * and the tax are worked out by ManualOrderService from the catalogue; the
  * total sent is only compared with the server's figure.
  */
@@ -53,12 +53,22 @@ class ManualOrderRequest extends FormRequest
             'phone'                => ['required', 'string', 'regex:/^1[3-9][0-9]{8}$/'],
             'full_name'            => ['required', 'string', 'max:190'],
             'state'                => $delivery ? ['required', 'string', 'max:100'] : ['nullable', 'string', 'max:100'],
+            // The thana of that district: the courier sorts parcels by it.
+            'thana'                => $delivery
+                ? ['required', 'string', 'max:100', function ($attribute, $value, $fail) {
+                    if (!\App\Support\Thanas::valid($this->input('state'), $value)) {
+                        $fail('Please select a thana of the chosen district.');
+                    }
+                }]
+                : ['nullable', 'string', 'max:100'],
             'address'              => $delivery ? ['required', 'string', 'max:500'] : ['nullable', 'string', 'max:500'],
             'lines'                => ['required', 'array', 'min:1', 'max:100'],
             'lines.*.product_id'   => ['required', 'integer', 'min:1'],
             'lines.*.variation_id' => ['nullable', 'integer', 'min:0'],
             'lines.*.quantity'     => ['required', 'integer', 'min:1', 'max:10000'],
             'discount'             => ['nullable', 'numeric', 'min:0', 'max:999999999'],
+            // The coupon the form showed; 0 or missing (a page from before coupons) = none.
+            'coupon_id'            => ['nullable', 'integer', 'min:0'],
             'shipping_charge'      => ['nullable', 'numeric', 'min:0', 'max:999999'],
             'paid'                 => ['nullable', 'boolean'],
             'note'                 => ['nullable', 'string', 'max:1000'],
@@ -71,6 +81,7 @@ class ManualOrderRequest extends FormRequest
         return [
             'phone.regex'       => 'Please enter a valid mobile number.',
             'state.required'    => 'Please select the district.',
+            'thana.required'    => 'Please select the thana.',
             'address.required'  => 'The full address field is required.',
             'lines.required'    => 'Add at least one product.',
             'lines.min'         => 'Add at least one product.',

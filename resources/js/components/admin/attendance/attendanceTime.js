@@ -168,9 +168,23 @@ export function monthLabel(month, locale = "en") {
     }
 }
 
-/** A date the vuepic picker handed back, as the `Y-m-d` the server wants. */
-export function ymd(date) {
-    if (!date || typeof date.getFullYear !== "function") {
+/**
+ * The day the vuepic picker was left on, as the `Y-m-d` the server wants.
+ *
+ * With utc="false" - a truthy string, which is how every picker in this admin
+ * is written - the picker does not hand back a Date: it hands back that moment
+ * as a UTC string ("2026-11-24T23:31:00.000Z" for the 25th picked at 5:31 in
+ * the morning in Dhaka). Read back through the browser's own clock it is the
+ * day that was tapped, whatever zone the browser is in. Cutting the first ten
+ * characters off the string instead would save the day before.
+ */
+export function ymd(picked) {
+    if (!picked) {
+        return "";
+    }
+
+    const date = typeof picked.getFullYear === "function" ? picked : new Date(picked);
+    if (Number.isNaN(date.getTime())) {
         return "";
     }
 

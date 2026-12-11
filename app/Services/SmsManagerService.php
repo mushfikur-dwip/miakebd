@@ -34,4 +34,14 @@ class SmsManagerService
         return $this->gateway->status();
     }
 
+    /**
+     * Why the SMS company refused the message send() just handed it, or null
+     * when it took it - and also null for a gateway that cannot tell: only
+     * BulkSMSBD's answer is read (see Bulksmsbd::lastRefusal).
+     */
+    public function lastRefusal(): ?string
+    {
+        return method_exists($this->gateway, 'lastRefusal') ? $this->gateway->lastRefusal() : null;
+    }
+
 }

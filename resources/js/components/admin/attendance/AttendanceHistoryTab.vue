@@ -174,6 +174,12 @@ export default {
 
                 return dmy(details.date) + ": " + kind + (details.note ? " (" + details.note + ")" : "");
             }
+            if (action === "time_set") {
+                // One employee's own last time; no time means the shop's.
+                const show = (value) => (value ? at(value) : tr("shop_time"));
+
+                return show(details.from) + " → " + show(details.to);
+            }
             if (action === "settings_changed") {
                 return this.settingsLine(details);
             }
@@ -200,6 +206,7 @@ export default {
                 max_tries: "max_tries_label",
                 lock_minutes: "lock_minutes_label",
                 devices_only: "devices_only_label",
+                telegram_sign_in: "telegram_sign_in_label",
             };
 
             return labels[key] ? tr(labels[key]) : key;
@@ -214,7 +221,7 @@ export default {
             if (key === "opens_at" || key === "last_time") {
                 return at(value);
             }
-            if (key === "devices_only") {
+            if (key === "devices_only" || key === "telegram_sign_in") {
                 return value ? tr("switch_on") : tr("switch_off");
             }
 

@@ -118,6 +118,7 @@
                         <select
                             id="state"
                             v-model="props.form.state"
+                            @change="onDistrict"
                             autocomplete="address-level2"
                             :class="errors.state ? 'invalid' : ''"
                             class="w-full h-12 px-4 rounded-lg text-base bg-white border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
@@ -129,6 +130,29 @@
                         </select>
                         <small class="db-field-alert" v-if="errors.state">
                             {{ errors.state[0] }}
+                        </small>
+                    </div>
+
+                    <!-- Thana: the thanas of the chosen district. -->
+                    <div class="form-col-12 sm:form-col-6">
+                        <label
+                            class="text-sm font-medium capitalize mb-1 field-title required"
+                            for="thana"
+                            >{{ $t("label.thana") }}</label
+                        >
+                        <select
+                            id="thana"
+                            v-model="props.form.city"
+                            :disabled="!props.form.state"
+                            autocomplete="address-level3"
+                            :class="errors.city ? 'invalid' : ''"
+                            class="w-full h-12 px-4 rounded-lg text-base bg-white border border-line hover:border-primary/30 focus-within:border-primary/30 transition-all duration-500"
+                        >
+                            <option value="" disabled>{{ props.form.state ? $t("label.select_thana") : $t("label.select_district_first") }}</option>
+                            <option v-for="thana in thanaOptions" :key="thana.name" :value="thana.name">{{ thana.label }}</option>
+                        </select>
+                        <small class="db-field-alert" v-if="errors.city">
+                            {{ errors.city[0] }}
                         </small>
                     </div>
 
@@ -175,6 +199,7 @@ import targetService from "../../../../services/targetService";
 import alertService from "../../../../services/alertService";
 import phoneService from "../../../../services/phoneService";
 import bdDistricts from "../../../../data/bdDistricts";
+import { thanasOf, thanaOptions } from "../../../../data/bdThanas";
 import LoadingComponent from "../../components/LoadingComponent";
 
 export default {
@@ -204,6 +229,13 @@ export default {
         countries: function () {
             return this.$store.getters["frontendCountryStateCity/countries"];
         },
+        thanas: function () {
+            return thanasOf(this.props.form.state);
+        },
+        // The same thanas with their Bangla names, for the dropdown.
+        thanaOptions: function () {
+            return thanaOptions(this.props.form.state);
+        },
     },
     methods: {
         // Bengali digits converted, everything else dropped - the keypress
@@ -214,6 +246,12 @@ export default {
                 e.target.value = cleaned;
             }
             this.props.form.phone = cleaned;
+        },
+        // Another district has other thanas: the one picked before goes.
+        onDistrict() {
+            if (!this.thanas.includes(this.props.form.city)) {
+                this.props.form.city = "";
+            }
         },
         showTarget: function () {
             targetService.showTarget(this.targetID, this.addClass);
@@ -246,11 +284,18 @@ export default {
                 phone: "",
                 country: "Bangladesh",
                 state: null,
+                city: "",
                 address: "",
             };
             this.$props.props.states = [];
         },
         save: function () {
+            // The form requires a thana; an address opened for editing from
+            // before the box existed has none until one is picked.
+            if (this.thanas.length > 0 && !this.thanas.includes(this.props.form.city)) {
+                this.errors = { city: [this.$t("message.thana_required")] };
+                return;
+            }
             try {
                 const tempId =
                     this.$store.getters["frontendAddress/temp"].temp_id;
@@ -271,6 +316,7 @@ export default {
                             phone: "",
                             country: "Bangladesh",
                             state: null,
+                            city: "",
                             address: "",
                         };
                         this.$props.props.states = [];

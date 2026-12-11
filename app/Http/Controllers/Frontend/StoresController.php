@@ -24,6 +24,7 @@ class StoresController extends Controller
             'title'          => $page['title'],
             'description'    => $page['description'],
             'heading'        => $page['heading'],
+            'crumb'          => $page['crumb'],
             'intro'          => $page['intro'],
             'stores'         => $page['stores'],
             'brands_heading' => $page['brands_heading'],
@@ -45,6 +46,7 @@ class StoresController extends Controller
                 'path' => $path($category['url']),
             ], $page['categories'])),
             'faqs'           => $page['faqs'],
+            'bangla'         => $page['bangla'],
         ]]);
     }
 }

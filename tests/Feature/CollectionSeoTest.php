@@ -16,6 +16,7 @@ use App\Services\ProductCategoryService;
 use Dipokhalder\Settings\Facades\Settings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Route;
+use Tests\Concerns\ReadsSitemap;
 use Tests\TestCase;
 
 /**
@@ -27,6 +28,7 @@ use Tests\TestCase;
 class CollectionSeoTest extends TestCase
 {
     use RefreshDatabase;
+    use ReadsSitemap;
 
     private ProductBrand $cerave;
     private ProductCategory $skinCare;
@@ -139,15 +141,7 @@ class CollectionSeoTest extends TestCase
 
     private function sitemap(): string
     {
-        $directory = storage_path('framework/testing/sitemap-' . uniqid());
-        mkdir($directory, 0777, true);
-
-        $this->artisan('sitemap:generate', ['--path' => $directory])->assertSuccessful();
-        $xml = file_get_contents($directory . '/sitemap.xml');
-        @unlink($directory . '/sitemap.xml');
-        @rmdir($directory);
-
-        return $xml;
+        return $this->sitemapText($this->generateSitemapInto());
     }
 
     // --- brand pages ---------------------------------------------------------

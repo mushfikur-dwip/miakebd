@@ -73,7 +73,7 @@ class OrderTotals
      *
      * @throws Exception 422 when the browser's total disagrees, or the coupon is not usable.
      */
-    public static function resolve(array $attributes, array $products, int $userId): array
+    public static function resolve(array $attributes, array $products, int $userId, ?Address $shippingAddress = null): array
     {
         $decimals = (int) env('CURRENCY_DECIMAL_POINT', 2);
 
@@ -120,7 +120,11 @@ class OrderTotals
             ];
         }
 
-        $shipping = self::shipping($attributes, $lines);
+        $orderType = (int) ($attributes['order_type'] ?? 0);
+        if ($orderType === OrderType::DELIVERY && $shippingAddress === null) {
+            $shippingAddress = Address::find($attributes['shipping_id'] ?? 0);
+        }
+        $shipping = self::deliveryCharge($orderType, $shippingAddress?->country, $shippingAddress?->state, $lines, $shippingAddress?->city);
         $discount = self::discount($attributes, $subtotal, $userId);
         $total    = $subtotal - $discount + $tax + $shipping;
 
@@ -200,17 +204,6 @@ class OrderTotals
     }
 
     /**
-     * The checkout screen's shipping rules, read from the same settings and
-     * order areas it uses. Pickup orders carry no shipping.
-     */
-    private static function shipping(array $attributes, array $lines): float
-    {
-        $address = Address::find($attributes['shipping_id'] ?? 0);
-
-        return self::deliveryCharge((int) ($attributes['order_type'] ?? 0), $address?->country, $address?->state, $lines);
-    }
-
-    /**
      * The checkout's delivery charge for a country and district, without a
      * saved address - what an order staff type in (Online Orders -> Add
      * Order) is quoted. No district (or no matching area) pays the area-wise
@@ -218,10 +211,27 @@ class OrderTotals
      *
      * @param  array<int, array{product: ?Product, quantity: int}>  $lines
      */
-    public static function deliveryCharge(int $orderType, ?string $country, ?string $state, array $lines): float
+    public static function deliveryCharge(int $orderType, ?string $country, ?string $state, array $lines, ?string $thana = null): float
     {
+        return self::deliveryRule($orderType, $country, $state, $lines, $thana)['cost'];
+    }
+
+    /**
+     * The delivery charge and which rule gave it, so Add Order can say why
+     * (2026-12-11): `thana` = an area naming the address's thana (area = that
+     * thana), `district` = the district's own area (area = the district),
+     * `default` = the area-wise default, `flat` / `product` = those shipping
+     * methods, `none` = no delivery.
+     *
+     * @param  array<int, array{product: ?Product, quantity: int}>  $lines
+     * @return array{cost: float, kind: string, area: ?string}
+     */
+    public static function deliveryRule(int $orderType, ?string $country, ?string $state, array $lines, ?string $thana = null): array
+    {
+        $rule = fn(float $cost, string $kind, ?string $area = null) => ['cost' => $cost, 'kind' => $kind, 'area' => $area];
+
         if ($orderType !== OrderType::DELIVERY) {
-            return 0.0;
+            return $rule(0.0, 'none');
         }
 
         // A fresh group() for every read: the settings package forgets the
@@ -231,7 +241,7 @@ class OrderTotals
         $method  = (int) $setting('shipping_setup_method');
 
         if ($method === ShippingMethod::FLAT_WISE) {
-            return (float) $setting('shipping_setup_flat_rate_wise_cost');
+            return $rule((float) $setting('shipping_setup_flat_rate_wise_cost'), 'flat');
         }
 
         if ($method === ShippingMethod::PRODUCT_WISE) {
@@ -245,26 +255,50 @@ class OrderTotals
                 }
             }
 
-            return $cost;
+            return $rule($cost, 'product');
         }
 
         if ($method === ShippingMethod::AREA_WISE) {
-            $cost = (float) $setting('shipping_setup_area_wise_default_cost');
+            $default = (float) $setting('shipping_setup_area_wise_default_cost');
 
             if ($country !== null || $state !== null) {
-                // Same order the storefront lists them in, and the same rule:
-                // the last matching area wins.
+                // Same order the storefront lists them in, and the same rule
+                // (resources/js/services/deliveryArea.js): an area that names
+                // the address's thana beats the district's own area, which
+                // beats the default. An area's `city` holds its thanas,
+                // comma-separated; empty means the whole district. Among
+                // equals the last one wins.
+                $district = null;
+                $named    = null;
                 foreach (OrderArea::orderBy('id', 'desc')->get() as $area) {
-                    if ($area->country === $country && $area->state === $state) {
-                        $cost = (float) $area->shipping_cost;
+                    if ($area->country !== $country || $area->state !== $state) {
+                        continue;
                     }
+                    $thanas = self::areaThanas($area->city);
+                    if ($thanas === []) {
+                        $district = (float) $area->shipping_cost;
+                    } elseif (filled($thana) && in_array($thana, $thanas, true)) {
+                        $named = (float) $area->shipping_cost;
+                    }
+                }
+                if ($named !== null) {
+                    return $rule($named, 'thana', $thana);
+                }
+                if ($district !== null) {
+                    return $rule($district, 'district', $state);
                 }
             }
 
-            return $cost;
+            return $rule($default, 'default');
         }
 
-        return 0.0;
+        return $rule(0.0, 'none');
+    }
+
+    /** @return list<string> the thanas a delivery area is limited to; none = the whole district */
+    public static function areaThanas(?string $city): array
+    {
+        return array_values(array_filter(array_map('trim', explode(',', (string) $city)), fn($thana) => $thana !== ''));
     }
 
     /**
@@ -288,7 +322,13 @@ class OrderTotals
             return 0.0;
         }
 
-        $coupon = Coupon::find($couponId);
+        // Locked, not just read: the per-customer limit below is a count of
+        // order_coupons rows that this checkout only writes at the end of its
+        // own transaction, so two carts posted at the same moment both read
+        // nought and both took the discount. Holding the coupon row makes
+        // concurrent redemptions of the SAME coupon queue up. (SQLite ignores
+        // the lock, so the tests cannot show the race - only MySQL can.)
+        $coupon = Coupon::whereKey($couponId)->lockForUpdate()->first();
         if (!$coupon) {
             throw new Exception(trans('all.message.coupon_not_exist'), 422);
         }

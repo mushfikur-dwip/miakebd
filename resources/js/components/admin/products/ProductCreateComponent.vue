@@ -82,6 +82,15 @@
                         <small class="db-field-alert" v-if="errors.selling_price">{{ errors.selling_price[0] }}</small>
                     </div>
 
+                    <!-- Sizes, colours and their prices, chosen while adding
+                         the product. An edit changes them on the product's
+                         own Variations tab, as before. -->
+                    <ProductVariantBuilderComponent v-if="!editing" ref="variantBuilder"
+                        :base-price="props.form.selling_price" :product-sku="props.form.sku" :errors="errors" />
+                    <div v-else class="form-col-12">
+                        <p class="text-sm text-gray-600">{{ $t("product_variants.edit_hint") }}</p>
+                    </div>
+
                     <div class="form-col-12 sm:form-col-6">
                         <label for="tax_id" class="db-field-title">{{ $t("label.tax") }}</label>
                         <vue-select ref="tax_id" class="db-field-control f-b-custom-select" id="tax_id"
@@ -122,7 +131,7 @@
                                 </small>
                             </div>
                             <button type="button" @click="saveBrand" :disabled="brandQuickAdd.saving"
-                                class="db-btn-primary py-2 px-4 rounded-lg whitespace-nowrap disabled:opacity-60">
+                                class="db-btn py-2 text-white bg-primary whitespace-nowrap disabled:opacity-60">
                                 {{ $t("button.save") }}
                             </button>
                         </div>
@@ -365,11 +374,12 @@ import VueTagsInput from "@sipec/vue3-tags-input";
 import { quillEditor } from 'vue3-quill';
 import { useCanvas } from "../../../composables/canvas";
 import { productFormErrors } from "../../../services/productFormErrors.js";
+import ProductVariantBuilderComponent from "./ProductVariantBuilderComponent.vue";
 
 
 export default {
     name: "ProductCreateComponent",
-    components: { SmSidebarModalCreateComponent, LoadingComponent, quillEditor, VueTagsInput },
+    components: { SmSidebarModalCreateComponent, LoadingComponent, quillEditor, VueTagsInput, ProductVariantBuilderComponent },
     props: ['props'],
     data() {
         return {
@@ -476,6 +486,11 @@ export default {
         addButton: function () {
             return { title: this.$t("button.add_product") }
         },
+        // The same drawer adds and edits. Variants are chosen here only for
+        // a new product; an existing one keeps its Variations tab.
+        editing: function () {
+            return this.$store?.getters?.['product/temp']?.isEditing === true;
+        },
     },
     methods: {
         toggleBrandQuickAdd: function () {
@@ -533,6 +548,7 @@ export default {
             this.$store.dispatch('product/reset').then().catch();
             this.errors = {};
             this.saveError = "";
+            this.$refs.variantBuilder?.reset();
             this.$props.props.form = {
                 name: "",
                 sku: "",
@@ -577,25 +593,45 @@ export default {
             target.scrollIntoView({ block: 'center', behavior: 'smooth' });
             control?.focus({ preventScroll: true });
         },
-        showSaveError: function (err) {
-            const result = productFormErrors(err, this.$t('message.something_went_wrong'));
-            this.errors = result.fields;
-            this.saveError = result.message;
+        showSummary: function () {
             return this.$nextTick(() => {
                 this.$refs.errorSummary?.focus({ preventScroll: true });
                 this.$refs.errorSummary?.scrollIntoView({ block: 'start', behavior: 'smooth' });
             });
         },
+        showSaveError: function (err) {
+            const result = productFormErrors(err, this.$t('message.something_went_wrong'));
+            this.errors = result.fields;
+            this.saveError = result.message;
+            return this.showSummary();
+        },
         save: async function () {
             if (this.saving) return;
+            // Present only while adding. "Has variants" with nothing ticked,
+            // or a variant without a price, is stopped here with the same
+            // summary a server refusal gets.
+            const variants = this.$refs.variantBuilder;
+            const problem = variants ? variants.check() : null;
+            if (problem) {
+                this.errors = { variations: [problem] };
+                this.saveError = this.$t('product_form.not_saved');
+                await this.showSummary();
+                return;
+            }
             this.saving = true;
             this.saveError = "";
             this.errors = {};
             this.loading.isActive = true;
             try {
                 this.props.form.tags = JSON.stringify(this.props.form.convertTags);
+                if (variants) {
+                    this.props.form.variations = variants.payload();
+                } else {
+                    delete this.props.form.variations;
+                }
                 const tempId = this.$store.getters['product/temp'].temp_id;
                 await this.$store.dispatch('product/save', this.props);
+                variants?.reset();
                 useCanvas().closeCanvas('sidebar');
                 alertService.successFlip((tempId === null ? 0 : 1), this.$t('menu.products'));
                 this.props.form = {

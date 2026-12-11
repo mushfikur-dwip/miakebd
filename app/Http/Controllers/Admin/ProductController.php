@@ -204,10 +204,17 @@ class ProductController extends AdminController implements HasMiddleware
     public function posProduct(Product $product, Request $request): SimpleProductDetailsResource|\Illuminate\Foundation\Application|\Illuminate\Http\Response|\Illuminate\Contracts\Foundation\Application|\Illuminate\Contracts\Routing\ResponseFactory
     {
         try {
-            return new SimpleProductDetailsResource($this->productService->showWithRelation($product, $request, $request->get('outlet_id')));
+            $found = $this->productService->showWithRelation($product, $request, $request->get('outlet_id'));
         } catch (Exception $exception) {
             return response(['status' => false, 'message' => $exception->getMessage()], 422);
         }
+
+        // The service serves ACTIVE products only, so one the office has
+        // switched off resolves to null here. Outside the try: abort() throws
+        // an Exception, and the catch above would rewrite the 404 into a 422.
+        abort_if($found === null, 404);
+
+        return new SimpleProductDetailsResource($found);
     }
 
     public function downloadAttachment()

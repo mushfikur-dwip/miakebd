@@ -32,7 +32,10 @@ class LanguageRequest extends FormRequest
                 Rule::unique("languages", "name")->ignore($this->route('language.id'))
             ],
 
-            'code'         => ['required', 'string', 'max:20'],
+            // The code is a directory name: lang/<code>/ and
+            // resources/js/languages/<code>.json. Anything that could carry a
+            // path separator or a dot segment is not a language code.
+            'code'         => ['required', 'string', 'max:20', 'regex:/^[A-Za-z0-9_-]{2,10}$/'],
             'display_mode' => ['required', 'numeric', 'max:24'],
             'status'       => ['required', 'numeric', 'max:24'],
         ];

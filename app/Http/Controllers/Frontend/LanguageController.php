@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Frontend;
 
+use App\Support\PublicErrorMessage;
 use App\Http\Requests\PaginateRequest;
 use App\Http\Resources\LanguageResource;
 use App\Models\Language;
@@ -22,7 +23,7 @@ class LanguageController extends Controller
         try {
             return LanguageResource::collection($this->languageService->list($request));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -30,7 +31,7 @@ class LanguageController extends Controller
         try {
             return new LanguageResource($this->languageService->show($language));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 }

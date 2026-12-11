@@ -9,6 +9,8 @@ use App\Enums\OrderType;
 use App\Enums\Status;
 use App\Rules\ValidJsonOrder;
 use App\Enums\PosPaymentMethod;
+use App\Services\PosOrderSmsNotificationBuilder;
+use App\Support\PosRounding;
 use App\Support\PosTenders;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -60,6 +62,8 @@ class PosOrderRequest extends FormRequest
             'discount'           => ['nullable', 'numeric'],
             'tax'                => ['required', 'numeric'],
             'total'              => ['required', 'numeric'],
+            // Set by prepareForValidation(), whatever the client sent.
+            'rounding'           => ['required', 'numeric'],
             'order_type'         => ['required', 'numeric'],
             'source'             => ['required', 'numeric'],
             'products'           => ['required', 'json', new ValidJsonOrder],
@@ -76,6 +80,10 @@ class PosOrderRequest extends FormRequest
             'pos_received_amount' => $paymentMethod === PosPaymentMethod::CASH
                 ? ['required', 'numeric', 'gte:total', 'between:0,999999999999']
                 : ['nullable', 'numeric'],
+            // "E-receipt" in the payment box: this sale's receipt goes to the
+            // customer by SMS (PosOrderSmsNotificationBuilder). Who it can go
+            // to is checked in withValidator().
+            'e_receipt'           => ['nullable', 'boolean'],
         ];
 
         // Paid by several methods: each part carries its own amount and
@@ -89,19 +97,45 @@ class PosOrderRequest extends FormRequest
         return $rules;
     }
 
-    /** What the parts of a split mean together: see PosTenders::check(). */
+    /**
+     * The bill is rounded UP to a whole taka here, before anything is
+     * checked: the cash received and the split parts must cover 56, not
+     * 55.50. The till sends the exact total; `rounding` is never taken from
+     * the client.
+     */
+    protected function prepareForValidation(): void
+    {
+        // A non-numeric total fails its own rule; rounding is then 0.
+        $total = $this->input('total');
+        $this->merge(is_numeric($total) ? PosRounding::apply((float) $total) : ['rounding' => 0]);
+    }
+
     public function withValidator(Validator $validator): void
     {
-        if ((int) $this->input('pos_payment_method') !== PosPaymentMethod::SPLIT) {
-            return;
+        // An e-receipt is an SMS, so it needs somebody to send it to: a saved
+        // customer with a name and a phone, never the Walking Customer. The
+        // till does not offer it otherwise; this is for a till whose list of
+        // customers has gone stale. Refused before the sale is made, while
+        // the cashier can still pick the customer or print instead.
+        if ($this->boolean('e_receipt')) {
+            $validator->after(function (Validator $validator) {
+                $customer = is_numeric($this->input('customer_id')) ? User::find((int) $this->input('customer_id')) : null;
+
+                if (!PosOrderSmsNotificationBuilder::canReach($customer)) {
+                    $validator->errors()->add('e_receipt', trans('all.message.pos_e_receipt_needs_customer'));
+                }
+            });
         }
 
-        $validator->after(fn(Validator $validator) => PosTenders::check(
-            $validator,
-            $this->input('pos_payments'),
-            (float) $this->input('total'),
-            $this->input('pos_received_amount')
-        ));
+        // What the parts of a split mean together: see PosTenders::check().
+        if ((int) $this->input('pos_payment_method') === PosPaymentMethod::SPLIT) {
+            $validator->after(fn(Validator $validator) => PosTenders::check(
+                $validator,
+                $this->input('pos_payments'),
+                (float) $this->input('total'),
+                $this->input('pos_received_amount')
+            ));
+        }
     }
     public function messages()
     {

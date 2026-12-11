@@ -38,7 +38,7 @@
                             <picture class="hero-picture block w-full h-full">
                                 <source v-if="phoneImages" media="(max-width: 639px)" :srcset="slider.mobile_image">
                                 <img class="hero-image block w-full h-full object-cover" width="1689" height="600"
-                                    :src="slider.image" :alt="slider.title || 'Suglow'"
+                                    :src="slider.image" :alt="slideName(slider)"
                                     :loading="index === 0 ? 'eager' : 'lazy'"
                                     :fetchpriority="index === 0 ? 'high' : 'auto'" decoding="async">
                             </picture>
@@ -84,6 +84,7 @@ import 'swiper/css/pagination';
 import Swiper from 'swiper';
 import {Navigation, Pagination, Autoplay} from 'swiper/modules';
 import afterPaint from "../../../services/afterPaint";
+import whenVisitorIsHere from "../../../services/visitorHere";
 import statusEnum from "../../../enums/modules/statusEnum";
 import sliderPositionEnum from "../../../enums/modules/sliderPositionEnum";
 import LoadingComponent from "../components/LoadingComponent";
@@ -155,11 +156,29 @@ export default {
                 pagination: many ? { el: heroPagination, clickable: true } : false,
                 autoplay: many ? { delay: 2500 } : false,
             });
+            // Still until the visitor is here (services/visitorHere): a
+            // banner that turned while the page was loading kept the screen
+            // changing for PageSpeed's whole recording, and that was most of
+            // the home page's Speed Index. The arrows and dots work at once.
+            if (many && !this.visitorHere) {
+                const swiper = this.heroSwiper;
+                swiper.autoplay.stop();
+                this.cancelVisitor = whenVisitorIsHere(() => {
+                    this.visitorHere = true;
+                    if (!swiper.destroyed) {
+                        swiper.autoplay.start();
+                    }
+                });
+            }
         },
         destroyHero: function () {
             if (this.cancelHero) {
                 this.cancelHero();
                 this.cancelHero = null;
+            }
+            if (this.cancelVisitor) {
+                this.cancelVisitor();
+                this.cancelVisitor = null;
             }
             if (this.heroSwiper && !this.heroSwiper.destroyed) {
                 this.heroSwiper.destroy(true, true);
@@ -180,6 +199,40 @@ export default {
             }
 
             return target.type === 'external' ? target.href : null;
+        },
+        /**
+         * What a slide is called. Its picture is the whole link, so this alt
+         * text is the link's name: the title when the slide has one, otherwise
+         * where it leads - ".../product-category/baby-care" reads "Baby care".
+         *
+         * Every untitled slide used to be "Suglow", the name of the two logo
+         * links, which lead to the home page (PageSpeed: links with one name
+         * and different destinations).
+         */
+        slideName: function (slider) {
+            if (slider.title) {
+                return slider.title;
+            }
+
+            const link = this.safeLink(slider.link) || '';
+            let last = '';
+
+            try {
+                const path = link.startsWith('/') ? link : new URL(link).pathname;
+                last = path.split(/[?#]/)[0].split('/').filter(Boolean).pop() || '';
+            } catch (e) {
+                // No link, or not one with a path: the shop's name will do.
+            }
+
+            try {
+                last = decodeURIComponent(last);
+            } catch (e) {
+                // A stray "%": keep the words as they were typed.
+            }
+
+            const words = last.replace(/[-_+]+/g, ' ').trim();
+
+            return words ? words.charAt(0).toUpperCase() + words.slice(1) : 'Suglow';
         }
     },
     beforeUnmount() {

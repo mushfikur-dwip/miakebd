@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Frontend;
 
 
+use App\Support\PublicErrorMessage;
 use App\Http\Resources\PromotionResource;
 use App\Models\Promotion;
 use App\Services\PromotionService;
@@ -25,7 +26,7 @@ class PromotionController extends Controller
         try {
             return PromotionResource::collection($this->promotionService->list($request));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -34,7 +35,7 @@ class PromotionController extends Controller
         try {
             return new PromotionResource($this->promotionService->show($promotion));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 }

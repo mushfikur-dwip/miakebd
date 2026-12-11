@@ -74,7 +74,23 @@
                         </transition>
                     </div>
 
-                    <div class="os-actions os-in" style="--d: 3">
+                    <!-- What happens next. The card used to end at the order
+                         id, so a first-time cash-on-delivery buyer did not know
+                         to keep her phone on or how much to have ready, and
+                         asked on Messenger instead - or ordered a second time.
+                         No delivery window is claimed here: the shop's own
+                         policy text owns those figures. -->
+                    <div class="os-next os-in" style="--d: 3">
+                        <p class="os-next-title">{{ $t('label.what_happens_next') }}</p>
+                        <ul>
+                            <li>{{ $t('message.next_keep_phone_on') }}</li>
+                            <li v-if="amountDueOnDelivery">
+                                {{ $t('message.amount_due_on_delivery', { amount: amountDueOnDelivery }) }}
+                            </li>
+                        </ul>
+                    </div>
+
+                    <div class="os-actions os-in" style="--d: 4">
                         <button ref="primary" type="button" class="os-primary" @click="close">
                             {{ $t('button.see_your_order_details') }}
                         </button>
@@ -90,6 +106,8 @@
 
 <script>
 import orderBridge from "../../../../services/orderBridge";
+import paymentStatusEnum from "../../../../enums/modules/paymentStatusEnum";
+import paymentTypeEnum from "../../../../enums/modules/paymentTypeEnum";
 
 // The logo's colours: its rose first so it dominates, then gold, blush,
 // light gold and espresso.
@@ -146,6 +164,26 @@ export default {
     computed: {
         firstName: function () {
             return String(this.name || "").trim().split(/\s+/)[0] || "";
+        },
+        // A cash-on-delivery order is paid at the door, so this is the figure to
+        // have ready. Nothing is shown for an order already paid, before the
+        // order itself has answered, or for an order an online gateway left
+        // unpaid - that money is owed to the gateway, not to the rider.
+        amountDueOnDelivery: function () {
+            const order = this.order || {};
+
+            if (Number(order.payment_status) !== paymentStatusEnum.UNPAID) {
+                return null;
+            }
+
+            const cashOnDelivery = order.payment_method_slug
+                ? order.payment_method_slug === 'cashondelivery'
+                : Number(order.payment_method) === paymentTypeEnum.CASH_ON_DELIVERY;
+            if (!cashOnDelivery) {
+                return null;
+            }
+
+            return order.total_currency_price || null;
         },
     },
     watch: {
@@ -466,6 +504,34 @@ export default {
 .os-swap-enter-from,
 .os-swap-leave-to {
     opacity: 0;
+}
+
+/* What happens next: the same cream panel as the order rows above it. */
+.os-next {
+    margin-bottom: 20px;
+    padding: 14px 15px;
+    text-align: left;
+    border-radius: 14px;
+    background: rgb(var(--primary-light));
+}
+
+.os-next-title {
+    margin: 0 0 7px;
+    font-size: 13px;
+    font-weight: 700;
+    color: rgb(var(--heading));
+}
+
+.os-next ul {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+    line-height: 1.55;
+    color: rgb(var(--text));
 }
 
 .os-actions {

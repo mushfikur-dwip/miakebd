@@ -141,29 +141,37 @@ class SiteSchemaTest extends TestCase
     }
 
     /**
-     * Local data Google Maps and the answer engines cross-check: the real
-     * coordinates and a map link for each outlet, the postcode, and no
-     * opening hours until the owner supplies them (a mall shop "open 24
-     * hours" reads as spam).
+     * Local data Google Maps and the answer engines cross-check: each
+     * outlet's own Google listing (by its id) with that listing's pin, the
+     * postcode, and the opening hours the owner gave on 2026-11-23 - never
+     * the "open 24 hours" a mall shop cannot be.
      */
-    public function test_the_store_nodes_carry_location_data_and_no_invented_hours(): void
+    public function test_the_store_nodes_carry_the_google_listing_and_the_owners_hours(): void
     {
         config(['app.url' => 'https://suglow.com']);
 
         $prime = $this->storeNode('prime');
-        $this->assertSame(['@type' => 'GeoCoordinates', 'latitude' => 25.7466, 'longitude' => 89.2265], $prime['geo']);
-        $this->assertStringContainsString('google.com/maps', $prime['hasMap']);
+        $this->assertSame(['@type' => 'GeoCoordinates', 'latitude' => 25.7442186, 'longitude' => 89.2230048], $prime['geo']);
+        $this->assertSame('https://www.google.com/maps?cid=7834870936447791510', $prime['hasMap']);
         $this->assertSame('Prime Medical College Gate, Badarganj Road', $prime['address']['streetAddress']);
         $this->assertSame('5400', $prime['address']['postalCode']);
         $this->assertSame('https://suglow.com/stores#prime', $prime['url']);
-        $this->assertArrayNotHasKey('openingHoursSpecification', $prime);
+        $this->assertSame(['10:00', '23:00'], [$prime['openingHoursSpecification'][0]['opens'], $prime['openingHoursSpecification'][0]['closes']]);
+        $this->assertCount(7, $prime['openingHoursSpecification'][0]['dayOfWeek']);
 
         $ramc = $this->storeNode('ramc');
         $this->assertSame('Shop No. 52, Level 1, RAMC Shopping Complex', $ramc['address']['streetAddress']);
         $this->assertSame('Rangpur', $ramc['address']['addressLocality']);
-        $this->assertStringContainsString('google.com/maps', $ramc['hasMap']);
-        $this->assertArrayNotHasKey('geo', $ramc, 'no coordinates are known for RAMC, so none are invented');
-        $this->assertArrayNotHasKey('openingHoursSpecification', $ramc);
+        $this->assertSame('https://www.google.com/maps?cid=11244613786555417374', $ramc['hasMap']);
+        $this->assertSame(['@type' => 'GeoCoordinates', 'latitude' => 25.7623722, 'longitude' => 89.2308821], $ramc['geo']);
+        $this->assertSame(['10:00', '22:00'], [$ramc['openingHoursSpecification'][0]['opens'], $ramc['openingHoursSpecification'][0]['closes']]);
+        $this->assertNotContains('Monday', $ramc['openingHoursSpecification'][0]['dayOfWeek'], 'the RAMC shop is closed on Monday');
+
+        foreach ([$prime, $ramc] as $store) {
+            foreach ($store['openingHoursSpecification'] as $hours) {
+                $this->assertNotSame(['00:00', '23:59'], [$hours['opens'], $hours['closes']], 'no shop is declared open round the clock');
+            }
+        }
     }
 
     public function test_the_organization_states_what_it_knows_and_where_it_is(): void

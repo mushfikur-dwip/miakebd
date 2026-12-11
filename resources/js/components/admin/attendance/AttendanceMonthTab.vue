@@ -51,6 +51,8 @@
                         <th class="px-2 py-2 text-center text-emerald-700 border-s">{{ tr('total_present') }}</th>
                         <th class="px-2 py-2 text-center text-red-700">{{ tr('total_absent') }}</th>
                         <th class="px-2 py-2 text-center text-amber-700">{{ tr('total_leave') }}</th>
+                        <th class="px-2 py-2 text-center text-orange-700">{{ tr('total_late') }}</th>
+                        <th class="px-2 py-2 text-center text-orange-700 whitespace-nowrap">{{ tr('total_fine') }}</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -72,9 +74,11 @@
                         <td class="px-2 py-2 text-center font-semibold text-emerald-700 border-s">{{ row.totals.present }}</td>
                         <td class="px-2 py-2 text-center font-semibold text-red-700">{{ row.totals.absent }}</td>
                         <td class="px-2 py-2 text-center font-semibold text-amber-700">{{ row.totals.leave }}</td>
+                        <td class="px-2 py-2 text-center font-semibold text-orange-700">{{ row.totals.late || 0 }}</td>
+                        <td class="px-2 py-2 text-center font-semibold text-orange-700 whitespace-nowrap">{{ taka(row.totals.fine || 0) }}</td>
                     </tr>
                     <tr v-if="sheet.rows.length === 0">
-                        <td class="px-3 py-6 text-center text-gray-500" :colspan="sheet.days.length + 4">{{ tr('no_rows') }}</td>
+                        <td class="px-3 py-6 text-center text-gray-500" :colspan="sheet.days.length + 6">{{ tr('no_rows') }}</td>
                     </tr>
                 </tbody>
             </table>
@@ -96,6 +100,9 @@
                 </div>
                 <div class="p-4">
                     <p class="text-sm text-gray-600">{{ detailLine }}</p>
+                    <p v-if="cell.detail && cell.detail.late_minutes" class="mt-1 text-sm font-medium text-orange-700">
+                        {{ lateLine(cell.detail) }}
+                    </p>
                     <p v-if="isFuture(cell.date)" class="mt-2 rounded-md bg-sky-50 text-sky-800 p-2 text-xs">{{ tr('future_day_note') }}</p>
 
                     <div class="grid grid-cols-2 gap-2 mt-4">
@@ -190,10 +197,12 @@ export default {
                 return tr("set_by_pin", { t: at(detail.time) });
             }
             if (detail.source === "auto") {
-                return tr("set_by_auto") + " " + tr("set_at", { t: at(detail.at) });
+                return tr("set_by_auto");
             }
 
-            return tr("set_by_admin", { by: detail.by || tr("system") }) + " " + tr("set_at", { t: at(detail.at) });
+            // The day it was set as well as the time: a correction is often
+            // made days after the date it is about.
+            return tr("set_by_admin_on", { by: detail.by || tr("system"), d: dmy(detail.at), t: at(detail.at) });
         },
     },
     mounted() {
@@ -254,6 +263,10 @@ export default {
             if (detail && detail.source === "auto") {
                 return base + " italic opacity-80";
             }
+            // A late shift-in: an orange ring, so fines stand out on the grid.
+            if (detail && detail.late_minutes) {
+                return base + " ring-2 ring-inset ring-orange-400 font-semibold";
+            }
 
             return base + " font-semibold";
         },
@@ -263,13 +276,22 @@ export default {
                 return day.note || "";
             }
             if (detail.source === "pin") {
-                return tr("set_by_pin", { t: at(detail.time) });
+                return tr("set_by_pin", { t: at(detail.time) }) + (detail.late_minutes ? " — " + this.lateLine(detail) : "");
             }
             if (detail.source === "auto") {
                 return tr("set_by_auto");
             }
 
-            return tr("set_by_admin", { by: detail.by || tr("system") }) + (detail.note ? " — " + detail.note : "");
+            return tr("set_by_admin", { by: detail.by || tr("system") })
+                + (detail.late_minutes ? " — " + this.lateLine(detail) : "")
+                + (detail.note ? " — " + detail.note : "");
+        },
+        /** "Late 17 min, fine Tk 34" for a late shift-in. */
+        lateLine: function (detail) {
+            return tr("late_fine", { n: detail.late_minutes, f: this.taka(detail.fine || 0) });
+        },
+        taka: function (amount) {
+            return tr("taka", { n: amount });
         },
         isFuture: function (date) {
             return !!date && !!this.today && date > this.today;

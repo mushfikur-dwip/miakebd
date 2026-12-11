@@ -91,7 +91,8 @@ class AttendanceDayService
 
     /**
      * Closes every date that is due, oldest first. A date before today is
-     * due; today is due only once the last time has passed on a working day.
+     * due; today is due, employee by employee, once shift-in has closed for
+     * them (12:30 since 2026-12-03, or their own later last time).
      */
     public function closeDue(AttendanceRules $rules, Carbon $now): void
     {
@@ -102,8 +103,19 @@ class AttendanceDayService
 
         $today = $now->format('Y-m-d');
 
+        // Deploy day of 2026-12-03: the rule before it made people Absent at
+        // the last time (10:16). Those absences, written before shift-in now
+        // closes, are taken back while their owners can still shift in late.
+        if (Attendance::where('date', $today)->where('source', Attendance::SOURCE_AUTO)
+            ->where('recorded_at', '<=', $today . ' ' . $rules->closesAt . ':59')->exists()) {
+            $this->reopenToday($rules, $now);
+            $start = $this->firstDueDate($now) ?? $start;
+        }
+
         for ($date = $start; $date <= $today; $date = $this->nextDate($date)) {
-            if ($date === $today && !$this->todayIsDue($rules, $now)) {
+            if ($date === $today) {
+                $this->closeToday($rules, $now);
+
                 break;
             }
 
@@ -118,14 +130,31 @@ class AttendanceDayService
      */
     public function reopenToday(AttendanceRules $rules, Carbon $now): void
     {
-        $today = $now->format('Y-m-d');
-        $row   = AttendanceDay::where('date', $today)->first();
+        // Called after anything that decides who is due today has changed: the
+        // rules, one employee's own last time, or the kind of day. An automatic
+        // absence written today stands only while its owner is still due.
+        $today   = $now->format('Y-m-d');
+        $working = (int) $this->liveKind($today, $rules)['kind'] === AttendanceDay::WORKING;
+        $time    = $now->format('H:i');
+        $times   = $working ? $this->trackedLastTimes($today, $rules) : [];
+        $auto    = Attendance::where('date', $today)->where('source', Attendance::SOURCE_AUTO);
 
-        if (!$row || blank($row->closed_at) || $this->todayIsDue($rules, $now)) {
-            return;
+        if (!$working) {
+            $auto->delete();
+        } else {
+            $notDue = array_keys(array_filter($times, fn(string $last) => $time <= $last));
+
+            if ($notDue !== []) {
+                $auto->whereIn('user_id', $notDue)->delete();
+            }
         }
 
-        Attendance::where('date', $today)->where('source', Attendance::SOURCE_AUTO)->delete();
+        // The day itself is open again unless everybody is still due.
+        $row = AttendanceDay::where('date', $today)->first();
+
+        if (!$row || blank($row->closed_at) || ($working && $time > $this->closingTime($times, $rules))) {
+            return;
+        }
 
         if ($row->by_admin) {
             $row->update(['closed_at' => null]);
@@ -213,10 +242,78 @@ class AttendanceDayService
         ];
     }
 
-    private function todayIsDue(AttendanceRules $rules, Carbon $now): bool
+    /**
+     * Today, in stages. Each tracked employee becomes Absent once shift-in
+     * has closed for them - the shop's closing time (12:30), or their own
+     * last time when that is later - and the day itself is closed only when
+     * that is true of everybody. Between the last time and the closing a
+     * shift-in is late and fined, never Absent.
+     *
+     * Until the day is closed this runs on every attendance request, so an
+     * automatic absence the admin cleared today comes back while its owner is
+     * still due. A sign-in or an admin mark is never touched.
+     */
+    private function closeToday(AttendanceRules $rules, Carbon $now): void
     {
-        return (int) $this->liveKind($now->format('Y-m-d'), $rules)['kind'] === AttendanceDay::WORKING
-            && $rules->windowState($now) === AttendanceRules::AFTER;
+        $today = $now->format('Y-m-d');
+
+        if ((int) $this->liveKind($today, $rules)['kind'] !== AttendanceDay::WORKING) {
+            return;
+        }
+
+        $time  = $now->format('H:i');
+        $times = $this->trackedLastTimes($today, $rules);
+        $due   = array_keys(array_filter($times, fn(string $last) => $time > $last));
+
+        if ($due !== []) {
+            $this->writeAbsences($today, $now, $due);
+        }
+
+        if ($time > $this->closingTime($times, $rules)) {
+            $this->closeDate($today, $rules, $now);
+        }
+    }
+
+    /**
+     * [employee id => when shift-in closes for them] for every active
+     * employee who is tracked on $date.
+     *
+     * @return array<int, string>
+     */
+    private function trackedLastTimes(string $date, AttendanceRules $rules): array
+    {
+        $pins = AttendancePin::where('user_id', '!=', AttendancePinService::ADMIN_ROW)
+            ->whereNotNull('tracked_from')
+            ->where('tracked_from', '<=', $date)
+            ->get(['user_id', 'last_time']);
+
+        if ($pins->isEmpty()) {
+            return [];
+        }
+
+        $active = User::employees()
+            ->where('status', Status::ACTIVE)
+            ->whereIn('id', $pins->pluck('user_id')->all())
+            ->pluck('id')
+            ->map(fn($id) => (int) $id)
+            ->all();
+
+        $times = [];
+        foreach ($pins as $pin) {
+            if (in_array((int) $pin->user_id, $active, true)) {
+                // When shift-in closes for them (12:30, or their own later
+                // last time): until then a late shift-in is still allowed.
+                $times[(int) $pin->user_id] = $rules->closeTimeFor($rules->lastTimeFor($pin->last_time));
+            }
+        }
+
+        return $times;
+    }
+
+    /** The time after which nobody can still sign in today. */
+    private function closingTime(array $times, AttendanceRules $rules): string
+    {
+        return max([$rules->closeTimeFor(), ...array_values($times)]);
     }
 
     /**
@@ -286,11 +383,12 @@ class AttendanceDayService
      * sign-in or an admin mark is never overwritten, and two requests closing
      * at once cannot double up.
      */
-    private function writeAbsences(string $date, Carbon $now): void
+    private function writeAbsences(string $date, Carbon $now, ?array $only = null): void
     {
         $trackedIds = AttendancePin::where('user_id', '!=', AttendancePinService::ADMIN_ROW)
             ->whereNotNull('tracked_from')
             ->where('tracked_from', '<=', $date)
+            ->when($only !== null, fn($pins) => $pins->whereIn('user_id', $only))
             ->pluck('user_id')
             ->all();
 

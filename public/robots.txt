@@ -21,18 +21,38 @@
 #   ai-input=yes  feeding pages into AI models for answers (RAG, grounding)
 #   ai-train=yes  training or fine-tuning AI models
 #
+# Sorting, paging and filtering produce thousands of URLs that all
+# canonicalise to the page they came from. The pattern is /*?*sort= , not
+# /*?sort= : the listing sends sort as one of several parameters
+# (?brand=5&sort=price_low_to_high), which the old pattern never matched. And
+# it is repeated in EVERY group below, because a named group ignores "*"
+# entirely - the same hole the Bingbot block once had for /login.
+#
+# /api/frontend/ is ALLOWED, although the rest of /api/ is not (the longer rule
+# wins). The shop is a JavaScript app: once a page has loaded it asks
+# /api/frontend/... for the article, the product list, the brand. A search
+# engine that renders the page (Google, Bing) obeys this file for those requests
+# too, so with all of /api/ disallowed the page it rendered - and indexed - was
+# the app with no answer: every blog article came out as "404 Page Not Found!"
+# (130 words instead of 2,133) and every category and brand page as "0 Products
+# Found" (measured 2026-12-03). The API answers themselves carry
+# "X-Robots-Tag: noindex" (the SecurityHeaders middleware), so they are
+# read for rendering and never listed as results. In EVERY group, as above.
+
 User-agent: *
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
 Disallow: /cart
 Disallow: /checkout
 Disallow: /account/
-Disallow: /*?sort=
-Disallow: /*?filter=
+Disallow: /*?*sort=
+Disallow: /*?*per_page=
+Disallow: /*?*filter=
 Allow: /
 
 # ---- Search engines ----
@@ -41,36 +61,48 @@ User-agent: Googlebot
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
 Disallow: /cart
 Disallow: /checkout
 Disallow: /account/
+Disallow: /*?*sort=
+Disallow: /*?*per_page=
+Disallow: /*?*filter=
 Allow: /
 
 User-agent: Bingbot
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
 Disallow: /cart
 Disallow: /checkout
 Disallow: /account/
+Disallow: /*?*sort=
+Disallow: /*?*per_page=
+Disallow: /*?*filter=
 Allow: /
 
 User-agent: Applebot
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
 Disallow: /cart
 Disallow: /checkout
 Disallow: /account/
+Disallow: /*?*sort=
+Disallow: /*?*per_page=
+Disallow: /*?*filter=
 Allow: /
 
 # ---- AI answer engines (live citation) ----
@@ -79,108 +111,144 @@ User-agent: OAI-SearchBot
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
 Disallow: /cart
 Disallow: /checkout
 Disallow: /account/
+Disallow: /*?*sort=
+Disallow: /*?*per_page=
+Disallow: /*?*filter=
 Allow: /
 
 User-agent: ChatGPT-User
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
 Disallow: /cart
 Disallow: /checkout
 Disallow: /account/
+Disallow: /*?*sort=
+Disallow: /*?*per_page=
+Disallow: /*?*filter=
 Allow: /
 
 User-agent: PerplexityBot
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
 Disallow: /cart
 Disallow: /checkout
 Disallow: /account/
+Disallow: /*?*sort=
+Disallow: /*?*per_page=
+Disallow: /*?*filter=
 Allow: /
 
 User-agent: Perplexity-User
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
 Disallow: /cart
 Disallow: /checkout
 Disallow: /account/
+Disallow: /*?*sort=
+Disallow: /*?*per_page=
+Disallow: /*?*filter=
 Allow: /
 
 User-agent: ClaudeBot
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
 Disallow: /cart
 Disallow: /checkout
 Disallow: /account/
+Disallow: /*?*sort=
+Disallow: /*?*per_page=
+Disallow: /*?*filter=
 Allow: /
 
 User-agent: Claude-User
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
 Disallow: /cart
 Disallow: /checkout
 Disallow: /account/
+Disallow: /*?*sort=
+Disallow: /*?*per_page=
+Disallow: /*?*filter=
 Allow: /
 
 User-agent: DuckAssistBot
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
 Disallow: /cart
 Disallow: /checkout
 Disallow: /account/
+Disallow: /*?*sort=
+Disallow: /*?*per_page=
+Disallow: /*?*filter=
 Allow: /
 
 User-agent: Amazonbot
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
 Disallow: /cart
 Disallow: /checkout
 Disallow: /account/
+Disallow: /*?*sort=
+Disallow: /*?*per_page=
+Disallow: /*?*filter=
 Allow: /
 
 User-agent: Meta-ExternalAgent
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
 Disallow: /cart
 Disallow: /checkout
 Disallow: /account/
+Disallow: /*?*sort=
+Disallow: /*?*per_page=
+Disallow: /*?*filter=
 Allow: /
 
 # ---- AI training crawlers (opt-in) ----
@@ -189,36 +257,48 @@ User-agent: GPTBot
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
 Disallow: /cart
 Disallow: /checkout
 Disallow: /account/
+Disallow: /*?*sort=
+Disallow: /*?*per_page=
+Disallow: /*?*filter=
 Allow: /
 
 User-agent: Google-Extended
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
 Disallow: /cart
 Disallow: /checkout
 Disallow: /account/
+Disallow: /*?*sort=
+Disallow: /*?*per_page=
+Disallow: /*?*filter=
 Allow: /
 
 User-agent: Applebot-Extended
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /admin/
 Disallow: /api/
+Allow: /api/frontend/
 Disallow: /login
 Disallow: /register
 Disallow: /password/
 Disallow: /cart
 Disallow: /checkout
 Disallow: /account/
+Disallow: /*?*sort=
+Disallow: /*?*per_page=
+Disallow: /*?*filter=
 Allow: /
 
 Sitemap: https://suglow.com/sitemap.xml

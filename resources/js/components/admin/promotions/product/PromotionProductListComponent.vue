@@ -2,7 +2,7 @@
     <div class="db-card-header border-none">
         <h3 class="db-card-title">{{ $t('menu.products') }}</h3>
         <div class="db-card-filter">
-            <PromotionProductCreateComponent :props="promotionProps" />
+            <PromotionProductCreateComponent :props="promotionProps" v-if="permissionChecker('promotions_edit')" />
             <TableLimitComponent :method="list" :search="promotionProps.search" :page="paginationPage" />
         </div>
     </div>
@@ -31,7 +31,7 @@
                         </span>
                     </td>
                     <td class="db-table-body-td">
-                        <SmIconDeleteComponent @click="destroy(promotionProduct.id)" />
+                        <SmIconDeleteComponent @click="destroy(promotionProduct.id)" v-if="permissionChecker('promotions_edit')" />
                     </td>
                 </tr>
             </tbody>
@@ -110,6 +110,9 @@ export default {
         },
     },
     methods: {
+        permissionChecker: function (e) {
+            return appService.permissionChecker(e);
+        },
         statusClass: function (status) {
             return appService.statusClass(status);
         },

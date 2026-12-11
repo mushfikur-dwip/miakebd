@@ -40,8 +40,12 @@ class AdministratorController extends AdminController implements HasMiddleware
             new Middleware('permission:administrators_edit', only: ['update']),
             new Middleware('permission:administrators_delete', only: ['destroy']),
             new Middleware('permission:administrators_show', only: ['show']),
-            new Middleware('permission:administrators_show', only: ['changePassword']),
-            new Middleware('permission:administrators_show', only: ['changeImage']),
+            // Writes, so the edit permission - not the read one they used to
+            // share with show(). Resetting an administrator's password behind
+            // administrators_show let a read-only role lock the shop owner
+            // out of the panel.
+            new Middleware('permission:administrators_edit', only: ['changePassword']),
+            new Middleware('permission:administrators_edit', only: ['changeImage']),
             new Middleware('permission:administrators_show', only: ['myOrder']),
         ];
     }

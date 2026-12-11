@@ -13,13 +13,14 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 // and the questions, so what the shopper sees is what the server's crawler
 // block and FAQPage markup already said.
 const payload = {
-    title: 'Suglow Stores in Rangpur — Authentic Korean & Imported Cosmetics',
+    title: 'Cosmetics & Korean Skincare Shop in Rangpur — Suglow (2 Outlets)',
     description: 'Two cosmetics shops in Rangpur City.',
-    heading: 'Suglow stores in Rangpur',
+    heading: 'Suglow — cosmetics and Korean skincare shops in Rangpur',
+    crumb: 'Stores in Rangpur',
     intro: ['Looking for authentic Korean cosmetics in Rangpur? Suglow runs two outlets.'],
     stores: [
-        { id: 'ramc', name: 'Suglow — RAMC Shopping Complex Outlet', short: 'RAMC Shopping Complex', street: 'Shop No. 52, Level 1, RAMC Shopping Complex', landmark: 'Level 1 of the RAMC Shopping Complex, Rangpur City', locality: 'Rangpur', postal_code: '5400', maps_url: 'https://www.google.com/maps/search/?api=1&query=Suglow%2C%20RAMC', phone: '+8801709786330', phone_text: '01709786330' },
-        { id: 'prime', name: 'Suglow — Prime Medical College Gate Outlet', short: 'Prime Medical College Gate', street: 'Prime Medical College Gate, Badarganj Road', landmark: 'At the gate of Prime Medical College', locality: 'Rangpur', postal_code: '5400', maps_url: 'https://www.google.com/maps/search/?api=1&query=Suglow%2C%20Prime', phone: '+8801709786330', phone_text: '01709786330' },
+        { id: 'ramc', name: 'Suglow — RAMC Shopping Complex Outlet', short: 'RAMC Shopping Complex', street: 'Shop No. 52, Level 1, RAMC Shopping Complex', landmark: 'Level 1 of the RAMC Shopping Complex, Rangpur City', locality: 'Rangpur', postal_code: '5400', hours_text: 'Tuesday to Sunday, 10:00 AM – 10:00 PM; closed on Monday', hours_bn: 'মঙ্গলবার থেকে রবিবার সকাল ১০টা – রাত ১০টা, সোমবার বন্ধ', maps_url: 'https://maps.app.goo.gl/ncvBDqJCiZWCJb7J8', place_url: 'https://www.google.com/maps?cid=11244613786555417374', embed_url: 'https://www.google.com/maps/embed?pb=!1m18!1sRAMC', directions_url: 'https://www.google.com/maps/dir/?api=1&destination=Suglow%2C%20RAMC&destination_place_id=ChIJD6ps0mox4zkRHoMYkKnkDJw', review_url: 'https://search.google.com/local/writereview?placeid=ChIJD6ps0mox4zkRHoMYkKnkDJw', phone: '+8801709786330', phone_text: '01709786330' },
+        { id: 'prime', name: 'Suglow — Prime Medical College Gate Outlet', short: 'Prime Medical College Gate', street: 'Prime Medical College Gate, Badarganj Road', landmark: 'At the gate of Prime Medical College', locality: 'Rangpur', postal_code: '5400', hours_text: 'Every day, 10:00 AM – 11:00 PM', hours_bn: 'প্রতিদিন সকাল ১০টা – রাত ১১টা', maps_url: 'https://maps.app.goo.gl/emHbzJryL8esYD6M7', place_url: 'https://www.google.com/maps?cid=7834870936447791510', embed_url: 'https://www.google.com/maps/embed?pb=!1m18!1sPRIME', directions_url: 'https://www.google.com/maps/dir/?api=1&destination=Suglow%2C%20Prime&destination_place_id=ChIJhesIZwAz4zkRlrEAFJsNu2w', review_url: 'https://search.google.com/local/writereview?placeid=ChIJhesIZwAz4zkRlrEAFJsNu2w', phone: '+8801709786330', phone_text: '01709786330' },
     ],
     brands_heading: 'Korean skincare brands in our Rangpur stores',
     brands: [{ name: 'Cosrx', path: '/brand/cosrx', count: 2 }],
@@ -29,6 +30,11 @@ const payload = {
     japanese_path: '/japanese-skincare',
     categories: [{ name: 'Skin Care', path: '/product-category/skin-care' }],
     faqs: [{ question: 'Which is the best place to buy Korean cosmetics in Rangpur?', answer: "Suglow's two outlets in Rangpur City." }],
+    bangla: {
+        heading: 'রংপুরে Suglow-এর কসমেটিকস শপ',
+        intro: 'রংপুর শহরে Suglow-এর দুটি শোরুম আছে।',
+        faqs: [{ question: 'রংপুরে সেরা কসমেটিকস শপ কোনটি?', answer: 'রংপুর শহরে Suglow-এর দুটি শোরুম আছে।' }],
+    },
 };
 
 const axiosCalls = [];
@@ -101,10 +107,24 @@ test('the page renders both outlets, the brands, the Korean page link and the qu
     });
     const html = await serverRenderer.renderToString(app);
 
-    assert.match(html, /<h1[^>]*>\s*Suglow stores in Rangpur\s*<\/h1>/);
+    assert.match(html, /<h1[^>]*>\s*Suglow — cosmetics and Korean skincare shops in Rangpur\s*<\/h1>/);
     assert.match(html, /Shop No\. 52, Level 1, RAMC Shopping Complex/);
     assert.match(html, /Prime Medical College Gate, Badarganj Road/);
-    assert.match(html, /href="https:\/\/www\.google\.com\/maps\/search\/\?api=1&amp;query=Suglow%2C%20RAMC"/);
+    // The outlet's own Google listing: the owner's share link, directions
+    // to it, its live map and its review form.
+    assert.match(html, /href="https:\/\/maps\.app\.goo\.gl\/ncvBDqJCiZWCJb7J8"/);
+    assert.match(html, /href="https:\/\/www\.google\.com\/maps\/dir\/\?api=1&amp;destination=Suglow%2C%20RAMC&amp;destination_place_id=ChIJD6ps0mox4zkRHoMYkKnkDJw"/);
+    assert.match(html, /<iframe[^>]+src="https:\/\/www\.google\.com\/maps\/embed\?pb=!1m18!1sRAMC"[^>]*>/);
+    assert.match(html, /<iframe[^>]+src="https:\/\/www\.google\.com\/maps\/embed\?pb=!1m18!1sPRIME"[^>]*>/);
+    assert.equal((html.match(/<iframe[^>]+loading="lazy"/g) || []).length, 2, 'both maps wait until the shopper scrolls near them');
+    assert.match(html, /href="https:\/\/search\.google\.com\/local\/writereview\?placeid=ChIJhesIZwAz4zkRlrEAFJsNu2w"[^>]*rel="noopener nofollow"/);
+    assert.match(html, /Opening hours:<\/span>\s*Tuesday to Sunday, 10:00 AM – 10:00 PM; closed on Monday/);
+    assert.match(html, /Every day, 10:00 AM – 11:00 PM/);
+    assert.match(html, /প্রতিদিন সকাল ১০টা – রাত ১১টা/);
+    // The trail keeps its short name; the heading is a sentence now.
+    assert.match(html, /<span>Stores in Rangpur<\/span>/);
+    // The Bangla block, marked as Bangla.
+    assert.match(html, /<section[^>]+lang="bn"[^>]*>[\s\S]*রংপুরে Suglow-এর কসমেটিকস শপ[\s\S]*রংপুরে সেরা কসমেটিকস শপ কোনটি\?/);
     assert.match(html, /href="tel:\+8801709786330"/);
     assert.match(html, /<a[^>]+href="\/brand\/cosrx"[^>]*>/);
     assert.match(html, /<a[^>]+href="\/korean-skincare"[^>]*>/);
@@ -129,7 +149,7 @@ test('mounting asks the API once and sets the tab title from the answer', async 
     storesComponent.mounted.call(context);
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(axiosCalls, ['frontend/stores']);
-    assert.equal(context.page.heading, 'Suglow stores in Rangpur');
-    assert.equal(context.seoHead.title, 'Suglow Stores in Rangpur — Authentic Korean & Imported Cosmetics');
+    assert.equal(context.page.heading, 'Suglow — cosmetics and Korean skincare shops in Rangpur');
+    assert.equal(context.seoHead.title, 'Cosmetics & Korean Skincare Shop in Rangpur — Suglow (2 Outlets)');
     assert.equal(context.seoHead.meta[0].content, 'Two cosmetics shops in Rangpur City.');
 });

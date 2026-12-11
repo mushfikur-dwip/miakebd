@@ -52,6 +52,24 @@
                             <option value="PM">{{ tr('pm') }}</option>
                         </select>
                     </div>
+                    <p class="mt-1 text-xs text-gray-500">{{ tr('last_time_help') }}</p>
+                </div>
+                <div>
+                    <span class="db-field-title">{{ tr('closes_at_label') }}</span>
+                    <div class="flex items-center gap-1.5">
+                        <select v-model.number="closes.hour" class="db-field-control w-auto" :aria-label="tr('hour')">
+                            <option v-for="hour in HOURS" :key="hour" :value="hour">{{ hour }}</option>
+                        </select>
+                        <span class="font-semibold">:</span>
+                        <select v-model.number="closes.minute" class="db-field-control w-auto" :aria-label="tr('minute')">
+                            <option v-for="minute in MINUTES" :key="minute" :value="minute">{{ pad2(minute) }}</option>
+                        </select>
+                        <select v-model="closes.ampm" class="db-field-control w-auto" :aria-label="tr('closes_at_label')">
+                            <option value="AM">{{ tr('am') }}</option>
+                            <option value="PM">{{ tr('pm') }}</option>
+                        </select>
+                    </div>
+                    <p class="mt-1 text-xs text-gray-500">{{ tr('closes_at_help') }}</p>
                 </div>
                 <div>
                     <label for="attendanceMaxTries" class="db-field-title">{{ tr('max_tries_label') }}</label>
@@ -64,6 +82,12 @@
                     <input id="attendanceLockMinutes" v-model.number="form.lock_minutes" type="number" min="1" max="1440"
                         class="db-field-control" />
                 </div>
+                <div>
+                    <label for="attendanceFinePerMinute" class="db-field-title">{{ tr('fine_per_minute_label') }}</label>
+                    <input id="attendanceFinePerMinute" v-model.number="form.fine_per_minute" type="number" min="0" max="1000"
+                        class="db-field-control" />
+                    <p class="mt-1 text-xs text-gray-500">{{ tr('fine_per_minute_help') }}</p>
+                </div>
             </div>
 
             <label class="mt-4 flex items-start gap-2 text-sm cursor-pointer">
@@ -71,6 +95,14 @@
                 <span>
                     <span class="font-medium block">{{ tr('devices_only_label') }}</span>
                     <span class="text-xs text-gray-500">{{ tr('devices_only_help') }}</span>
+                </span>
+            </label>
+
+            <label class="mt-3 flex items-start gap-2 text-sm cursor-pointer">
+                <input v-model="form.telegram_sign_in" type="checkbox" class="mt-1 accent-primary" />
+                <span>
+                    <span class="font-medium block">{{ tr('telegram_sign_in_label') }}</span>
+                    <span class="text-xs text-gray-500">{{ tr('telegram_sign_in_help') }}</span>
                 </span>
             </label>
 
@@ -185,13 +217,11 @@
             <div class="grid gap-2 sm:grid-cols-2">
                 <div>
                     <label for="attendanceNewAdminPin" class="db-field-title">{{ tr('new_pin') }}</label>
-                    <input id="attendanceNewAdminPin" v-model="pinForm.new_pin" type="password" inputmode="numeric"
-                        autocomplete="new-password" maxlength="8" class="db-field-control" />
+                    <AttendancePinInput id="attendanceNewAdminPin" v-model="pinForm.new_pin" />
                 </div>
                 <div>
                     <label for="attendanceConfirmAdminPin" class="db-field-title">{{ tr('confirm_pin') }}</label>
-                    <input id="attendanceConfirmAdminPin" v-model="pinForm.confirm" type="password" inputmode="numeric"
-                        autocomplete="new-password" maxlength="8" class="db-field-control" />
+                    <AttendancePinInput id="attendanceConfirmAdminPin" v-model="pinForm.confirm" />
                 </div>
             </div>
             <p v-if="pinMessage" class="mt-3 rounded-md bg-red-50 text-red-700 p-2 text-sm" role="alert">{{ pinMessage }}</p>
@@ -206,11 +236,35 @@
 <script>
 import Datepicker from "@vuepic/vue-datepicker";
 import "@vuepic/vue-datepicker/dist/main.css";
+import AttendancePinInput from "./AttendancePinInput";
 import { tr, at, weekday, reasonText } from "./attendanceText";
 import { HOURS, MINUTES, pad2, toParts, fromParts, ymd, parseYmd, dmy } from "./attendanceTime";
 import { post } from "./attendanceHttp";
 
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7];
+
+/** The rules form as the server's State holds it. */
+function readRules(state) {
+    const settings = (state && state.settings) || {};
+
+    return {
+        form: {
+            off_days: [].concat(settings.off_days || []),
+            max_tries: settings.max_tries || 2,
+            lock_minutes: settings.lock_minutes || 15,
+            devices_only: !!settings.devices_only,
+            // On unless the shop turned it off (and on for a server that
+            // does not send it yet).
+            telegram_sign_in: settings.telegram_sign_in !== false,
+            // Taka per late minute; 0 is a real answer (no fine).
+            fine_per_minute: settings.fine_per_minute ?? 2,
+        },
+        opens: toParts(settings.opens_at || "06:00"),
+        last: toParts(settings.last_time || "10:15"),
+        // When shift-in shuts; late (fined) between the last time and this.
+        closes: toParts(settings.closes_at || "12:30"),
+    };
+}
 
 /**
  * The Settings tab: the weekly rule, the two times of day, the try and lock
@@ -224,7 +278,7 @@ const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7];
  */
 export default {
     name: "AttendanceSettingsTab",
-    components: { Datepicker },
+    components: { Datepicker, AttendancePinInput },
     props: {
         pin: { type: String, required: true },
         state: { type: Object, required: true },
@@ -232,20 +286,16 @@ export default {
     },
     emits: ["state", "refused", "touched", "pin-changed"],
     data() {
-        const settings = (this.state && this.state.settings) || {};
+        const stored = readRules(this.state);
 
         return {
             HOURS: HOURS,
             MINUTES: MINUTES,
             weekdays: WEEKDAYS,
-            form: {
-                off_days: [].concat(settings.off_days || []),
-                max_tries: settings.max_tries || 2,
-                lock_minutes: settings.lock_minutes || 15,
-                devices_only: !!settings.devices_only,
-            },
-            opens: toParts(settings.opens_at || "06:00"),
-            last: toParts(settings.last_time || "10:15"),
+            form: stored.form,
+            opens: stored.opens,
+            last: stored.last,
+            closes: stored.closes,
             special: { picked: null, kind: "closed", note: "" },
             deviceName: "",
             pinForm: { new_pin: "", confirm: "" },
@@ -262,6 +312,10 @@ export default {
         },
         specialDays: function () {
             return (this.state && this.state.special_days) || [];
+        },
+        // The stored rules as one string: it changes only when the rules do.
+        rulesKey: function () {
+            return JSON.stringify((this.state && this.state.settings) || {});
         },
     },
     methods: {
@@ -296,9 +350,12 @@ export default {
                 off_days: this.form.off_days.slice().sort(),
                 opens_at: fromParts(this.opens),
                 last_time: fromParts(this.last),
+                closes_at: fromParts(this.closes),
                 max_tries: this.form.max_tries,
                 lock_minutes: this.form.lock_minutes,
                 devices_only: this.form.devices_only,
+                telegram_sign_in: this.form.telegram_sign_in,
+                fine_per_minute: this.form.fine_per_minute,
             }).then((result) => this.took(result, tr("settings_saved"), "settingsMessage"));
         },
         /**
@@ -385,14 +442,16 @@ export default {
         },
     },
     watch: {
-        state: function () {
-            const settings = (this.state && this.state.settings) || {};
-            this.form.off_days = [].concat(settings.off_days || []);
-            this.form.max_tries = settings.max_tries || 2;
-            this.form.lock_minutes = settings.lock_minutes || 15;
-            this.form.devices_only = !!settings.devices_only;
-            this.opens = toParts(settings.opens_at || "06:00");
-            this.last = toParts(settings.last_time || "10:15");
+        // Only when the stored rules themselves change. Every answer on this
+        // tab brings a whole State back, and re-reading the form on each one
+        // threw away a rule that was typed but not saved yet whenever a device
+        // or a special day was saved first.
+        rulesKey: function () {
+            const stored = readRules(this.state);
+            this.form = stored.form;
+            this.opens = stored.opens;
+            this.last = stored.last;
+            this.closes = stored.closes;
         },
     },
 };

@@ -24,6 +24,7 @@ class Order extends Model
         'sales_by_id',
         'tax',
         'discount',
+        'rounding',
         'subtotal',
         'total',
         'total_amount_for_cashback',
@@ -53,6 +54,7 @@ class Order extends Model
         'outlet_id'                   => 'integer',
         'tax'                         => 'decimal:6',
         'discount'                    => 'decimal:6',
+        'rounding'                    => 'decimal:6',
         'subtotal'                    => 'decimal:6',
         'total'                       => 'decimal:6',
         'total_amount_for_cashback'   => 'decimal:6',
@@ -139,6 +141,27 @@ class Order extends Model
     public function isTillOrder(): bool
     {
         return (int) $this->source === Source::POS || (int) $this->order_type === OrderType::POS;
+    }
+
+    /** The payment cleared, or a cash-on-delivery order finished confirmation. */
+    public function isConfirmedPurchase(): bool
+    {
+        if (in_array((int) $this->status, [OrderStatus::CANCELED, OrderStatus::REJECTED], true)) {
+            return false;
+        }
+
+        if ((int) $this->payment_status === PaymentStatus::PAID) {
+            return true;
+        }
+
+        if ((int) $this->active !== Ask::YES) {
+            return false;
+        }
+
+        $gateway = $this->paymentMethod;
+
+        return $gateway ? $gateway->slug === 'cashondelivery'
+            : (int) $this->payment_method === \App\Enums\PaymentGateway::CASH_ON_DELIVERY;
     }
 
     /**
@@ -233,6 +256,12 @@ class Order extends Model
     public function outletAddress(): \Illuminate\Database\Eloquent\Relations\HasOne
     {
         return $this->hasOne(OrderOutletAddress::class);
+    }
+
+    /** The order's parcel at Steadfast Courier, if it was ever sent or tried. */
+    public function steadfastParcel(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(SteadfastParcel::class);
     }
 
     public function paymentMethod(): \Illuminate\Database\Eloquent\Relations\BelongsTo

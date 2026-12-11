@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Frontend;
 
+use App\Support\PublicErrorMessage;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\BlogCardResource;
 use App\Http\Resources\BlogCategoryNavResource;
@@ -46,7 +47,7 @@ class BlogController extends Controller
 
             return BlogCardResource::collection($posts);
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -84,7 +85,7 @@ class BlogController extends Controller
 
             return new BlogDetailsResource($post);
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -124,7 +125,7 @@ class BlogController extends Controller
 
             return BlogCardResource::collection($related);
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -144,7 +145,7 @@ class BlogController extends Controller
 
             return BlogCategoryNavResource::collection($categories);
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -183,7 +184,7 @@ class BlogController extends Controller
 
             return BlogTagResource::collection($tags);
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -262,7 +263,7 @@ class BlogController extends Controller
 
             return response(['sections' => $sections]);
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -300,7 +301,7 @@ class BlogController extends Controller
                 'popular'  => BlogCardResource::collection($popular),
             ]);
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 }

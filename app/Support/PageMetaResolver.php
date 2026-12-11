@@ -45,6 +45,9 @@ class PageMetaResolver
             // Admin-authored HTML from the page editor, printed raw in the
             // noscript block - the same trust level as blog bodies.
             'body'        => $body,
+            // The questions a policy page really answers on screen, for its
+            // FAQPage data (seo-ai-9). Empty for every other page.
+            'faqs'        => TrustPages::visibleFaqs((string) $page->slug, $body),
         ];
     }
 
@@ -70,7 +73,7 @@ class PageMetaResolver
             $page['about'] = ['@id' => $siteUrl . '/#organization'];
         }
 
-        return ['@context' => 'https://schema.org', '@graph' => [
+        $graph = [
             $page,
             [
                 '@type'           => 'BreadcrumbList',
@@ -80,7 +83,29 @@ class PageMetaResolver
                     ['@type' => 'ListItem', 'position' => 2, 'name' => $meta['name'], 'item' => $meta['url']],
                 ],
             ],
-        ]];
+        ];
+
+        // A policy page's own questions, exactly as the page prints them
+        // (TrustPages::visibleFaqs checks that before handing them over), so
+        // "what is Suglow's return policy" has one citable answer.
+        if (!empty($meta['faqs'])) {
+            $graph[] = [
+                '@type'      => 'FAQPage',
+                '@id'        => $meta['url'] . '#faq',
+                'url'        => $meta['url'],
+                'name'       => $meta['name'],
+                'inLanguage' => 'en',
+                'isPartOf'   => ['@id' => $siteUrl . '/#website'],
+                'publisher'  => ['@id' => $siteUrl . '/#organization'],
+                'mainEntity' => array_map(fn (array $faq) => [
+                    '@type'          => 'Question',
+                    'name'           => $faq['question'],
+                    'acceptedAnswer' => ['@type' => 'Answer', 'text' => $faq['answer']],
+                ], $meta['faqs']),
+            ];
+        }
+
+        return ['@context' => 'https://schema.org', '@graph' => $graph];
     }
 
     /**

@@ -108,52 +108,7 @@ export default {
     max-width: 860px;
 }
 
-.cseo-q {
-    border-bottom: 1px solid rgb(var(--cream-deep));
-}
-
-.cseo-q summary {
-    position: relative;
-    padding: 14px 32px 14px 0;
-    font-size: 15px;
-    font-weight: 600;
-    line-height: 1.45;
-    color: rgb(var(--heading));
-    list-style: none;
-    cursor: pointer;
-}
-
-.cseo-q summary::-webkit-details-marker {
-    display: none;
-}
-
-/* A plus that turns into a minus. */
-.cseo-q summary::before,
-.cseo-q summary::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    right: 6px;
-    width: 12px;
-    height: 2px;
-    border-radius: 2px;
-    background: rgb(var(--primary));
-    transition: transform 0.25s ease;
-}
-
-.cseo-q summary::after {
-    transform: rotate(90deg);
-}
-
-.cseo-q[open] summary::after {
-    transform: rotate(0deg);
-}
-
-.cseo-q p {
-    max-width: 820px;
-    margin: 0 0 14px;
-    font-size: 14.5px;
-    line-height: 1.7;
-    color: rgb(var(--text));
-}
+/* The .cseo-q FAQ rows are styled in resources/css/app.css now: the home page
+   and the collection pages show the same block, and each page had its own
+   scoped copy of these rules. */
 </style>

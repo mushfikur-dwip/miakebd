@@ -31,7 +31,7 @@
                     <article>
                         <header class="mb-6">
                             <span v-if="post.category"
-                                class="mb-3 inline-block rounded-full bg-primary-slate px-3 py-1 text-xs font-semibold text-primary">
+                                class="mb-3 inline-block rounded-full bg-primary-slate px-3 py-1 text-xs font-semibold text-primary-dark">
                                 {{ post.category.name }}
                             </span>
 
@@ -78,7 +78,7 @@
                             <span class="text-sm font-semibold text-heading">{{ $t("label.concerns") }}:</span>
                             <router-link v-for="tag in post.tags" :key="tag.slug"
                                 :to="{ name: 'frontend.blog.tag', params: { slug: tag.slug } }"
-                                class="rounded-full bg-primary-slate px-3 py-1 text-xs font-semibold text-primary
+                                class="rounded-full bg-primary-slate px-3 py-1 text-xs font-semibold text-primary-dark
                                        transition-colors hover:bg-primary hover:text-white">
                                 {{ tag.name }}
                             </router-link>

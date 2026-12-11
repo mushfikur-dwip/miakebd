@@ -19,6 +19,13 @@ use App\Support\CustomerPhoto;
 
 class ProductReviewService
 {
+    /**
+     * Photos one review may carry. ProductReviewRequest's 'images' => max:5
+     * says the same for the write-review form; the add-a-photo endpoint
+     * beside it counted nothing at all.
+     */
+    public const MAX_PHOTOS = 5;
+
     public object $productReview;
 
     /**
@@ -172,6 +179,14 @@ class ProductReviewService
     public function uploadImage(ChangeImageRequest $request, ProductReview $productReview): ProductReview
     {
         try {
+            // The write-review form stops at five; this endpoint takes one file
+            // at a time and counted nothing, so the same review id in a loop
+            // filled the shared disk. Live media is counted, not a stored
+            // number, so deleting a photo makes room again.
+            if ($productReview->getMedia('product-review')->count() >= self::MAX_PHOTOS) {
+                throw new Exception(trans('all.message.review_photo_limit', ['count' => self::MAX_PHOTOS]), 422);
+            }
+
             // As in storeFor().
             CustomerPhoto::add($productReview, $request->file('image'), 'product-review');
             return $productReview;

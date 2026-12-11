@@ -1,4 +1,5 @@
 import axios from "axios";
+import pixelService from "../../services/pixelService";
 
 export const auth = {
     state: {
@@ -85,6 +86,9 @@ export const auth = {
                         // in until loginOtp succeeds.
                         if (!res.data.mfa_required) {
                             context.commit("authLogin", res.data);
+                            // Earlier anonymous checkout events can carry this
+                            // customer now (App\Support\AnonymousEventHold).
+                            pixelService.identify();
                         }
                         resolve(res);
                     })
@@ -99,6 +103,7 @@ export const auth = {
                     .post("auth/login/otp", payload)
                     .then((res) => {
                         context.commit("authLogin", res.data);
+                        pixelService.identify();
                         resolve(res);
                     })
                     .catch((err) => {
@@ -264,6 +269,7 @@ export const auth = {
                     .post("auth/signup/login-verify", payload)
                     .then((res) => {
                         context.commit("authLogin", res.data);
+                        pixelService.identify();
                         resolve(res);
                     })
                     .catch((err) => {

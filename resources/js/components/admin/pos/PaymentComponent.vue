@@ -232,6 +232,21 @@
                         </button>
                     </div>
                 </div>
+                <!-- How the customer gets the bill, chosen sale by sale: printed,
+                     or - ticked - as an SMS with the total and a private link
+                     to the whole bill. E-receipt needs somebody to send it to:
+                     a saved customer with a mobile number, never the Walking
+                     Customer. Every sale starts unticked again. One line, like
+                     Split payment: anything taller pushes Confirm off the screen. -->
+                <label class="pos-e-receipt-toggle mb-4 flex select-none flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium"
+                    :class="recipient ? 'cursor-pointer text-heading' : 'cursor-not-allowed text-gray-400'">
+                    <input type="checkbox" :checked="eReceipt" :disabled="!recipient" @change="chooseReceipt($event.target.checked ? 'e' : 'print')"
+                        class="h-4 w-4 rounded border-[#D9DBE9] text-primary focus:ring-primary disabled:cursor-not-allowed disabled:bg-[#F7F7FC]">
+                    <i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i>
+                    <span>{{ saleTr('receipt_e') }}</span>
+                    <span class="pos-receipt-hint text-xs" :class="eReceipt ? 'font-semibold text-emerald-800' : 'font-normal text-gray-500'"
+                        aria-live="polite">{{ receiptHint }}</span>
+                </label>
                 <!-- Disabled until the payment is complete - cash short of the
                      total, a card without its four digits, a transfer without
                      its reference - instead of a validation error after the tap. -->
@@ -239,8 +254,7 @@
                     @click.prevent="confirm"
                     data-modal="#receipt" :disabled="!canConfirm"
                     class="pos-confirm rounded-3xl text-base py-2 px-3 font-medium w-full text-white transition"
-                    :class="canConfirm ? 'bg-primary' : 'bg-gray-300 cursor-not-allowed'">{{
-                        $t("button.confirm_and_print_receipt") }}</button>
+                    :class="canConfirm ? 'bg-primary' : 'bg-gray-300 cursor-not-allowed'">{{ confirmLabel }}</button>
             </div>
         </div>
     </div>
@@ -250,6 +264,7 @@
 import appService from "../../../services/appService";
 import posPaymentMethodEnum from "../../../enums/modules/posPaymentMethodEnum";
 import PosSplitEditorComponent from "./PosSplitEditorComponent";
+import { tr as saleTr } from "../posOrders/posSaleText";
 import { ref } from "vue";
 
 export default {
@@ -259,6 +274,9 @@ export default {
         // The total as text, for the header - and as a number, for the change.
         total: String,
         amount: { type: Number, default: 0 },
+        // Who an e-receipt of this sale would go to - { name, phone } - or
+        // null when the till's customer cannot be reached (posEReceipt.js).
+        recipient: { type: Object, default: null },
     },
     data() {
         return {
@@ -272,6 +290,8 @@ export default {
             // Paid by more than one method: the editor's verdict and payload.
             split: false,
             splitState: { valid: false, payload: null },
+            // How the customer gets the bill: 'print', or 'e' for an SMS.
+            receipt: 'print',
             splitKeys: [
                 { value: '1', label: '1' }, { value: '2', label: '2' }, { value: '3', label: '3' }, { value: 'back', label: '', span: true },
                 { value: '4', label: '4' }, { value: '5', label: '5' }, { value: '6', label: '6' },
@@ -332,11 +352,41 @@ export default {
             });
             return options;
         },
+        // E-receipt is on only while there is somebody to send it to.
+        eReceipt: function () {
+            return this.receipt === 'e' && !!this.recipient;
+        },
+        confirmLabel: function () {
+            return this.eReceipt ? saleTr('confirm_send_e_receipt') : this.$t('button.confirm_and_print_receipt');
+        },
+        // Beside the tick-box: why E-receipt cannot be chosen, or the number
+        // it would go to - on show before the tick, so a wrong one is seen
+        // in time.
+        receiptHint: function () {
+            return this.recipient
+                ? saleTr('receipt_e_goes_to', { phone: this.recipient.phone, name: this.recipient.name })
+                : saleTr('receipt_e_needs_customer');
+        },
+    },
+    watch: {
+        // The till's customer was changed: back to Print. E-receipt was
+        // chosen for one number and must not go to another, and it does not
+        // come back by itself after a customer who cannot be reached. The
+        // customer list loading again hands over the same number: no change.
+        recipient: function (value, before) {
+            if (!value || !before || value.phone !== before.phone) {
+                this.receipt = 'print';
+            }
+        },
     },
     mounted() {
         this.$store.dispatch("company/lists").then().catch();
     },
     methods: {
+        saleTr: saleTr,
+        chooseReceipt: function (kind) {
+            this.receipt = kind === 'e' && this.recipient ? 'e' : 'print';
+        },
         money: function (amount) {
             return appService.currencyFormat(Number(amount) || 0, this.setting.site_digit_after_decimal_point,
                 this.setting.site_default_currency_symbol, this.setting.site_currency_position);
@@ -369,14 +419,18 @@ export default {
             }
             // Split: the editor's payload is the payment (one used row goes
             // as that single method, two or more as a split with its parts).
-            this.$emit('orderSubmit', this.split ? this.splitState.payload : {
+            const payment = this.split ? this.splitState.payload : {
                 pos_payment_note: this.pos_payment_note,
                 pos_payment_method: this.pos_payment_method,
                 pos_received_amount: this.pos_received_amount,
-            });
+            };
+            // E-receipt rides along only when chosen: a printed sale is sent
+            // exactly as it always was.
+            this.$emit('orderSubmit', this.eReceipt ? { ...payment, e_receipt: true } : payment);
             this.reset();
         },
         reset: function () {
+            this.receipt = 'print';
             this.split = false;
             this.splitState = { valid: false, payload: null };
             this.pos_payment_note = '';

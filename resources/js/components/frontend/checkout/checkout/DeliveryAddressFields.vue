@@ -54,7 +54,7 @@
                     v-model="form.state"
                     autocomplete="address-level2"
                     class="daf-input"
-                    @change="clear('state')"
+                    @change="onDistrict"
                 >
                     <option value="" disabled>{{ $t('label.select_district') }}</option>
                     <option v-for="district in districts" :key="district.name" :value="district.name">
@@ -67,6 +67,31 @@
                 </svg>
             </div>
             <small v-if="errors.state" class="daf-error">{{ first(errors.state) }}</small>
+        </div>
+
+        <div class="daf-field">
+            <label :for="uid + '-thana'" class="daf-label required">{{ $t('label.thana') }}</label>
+            <!-- The thanas of the chosen district; waits for the district. -->
+            <div class="daf-select" :class="{ invalid: errors.city, empty: !form.city }">
+                <select
+                    :id="uid + '-thana'"
+                    v-model="form.city"
+                    autocomplete="address-level3"
+                    class="daf-input"
+                    :disabled="!form.state"
+                    @change="clear('city')"
+                >
+                    <option value="" disabled>{{ form.state ? $t('label.select_thana') : $t('label.select_district_first') }}</option>
+                    <!-- English and Bangla, like the district; the English
+                         name is what is saved. -->
+                    <option v-for="thana in thanaOptions" :key="thana.name" :value="thana.name">{{ thana.label }}</option>
+                </select>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m6 9 6 6 6-6" />
+                </svg>
+            </div>
+            <small v-if="errors.city" class="daf-error">{{ first(errors.city) }}</small>
         </div>
 
         <div class="daf-field daf-field--email">
@@ -108,6 +133,7 @@
 
 <script>
 import bdDistricts from "../../../../data/bdDistricts";
+import { thanasOf, thanaOptions } from "../../../../data/bdThanas";
 import phoneService from "../../../../services/phoneService";
 
 let instance = 0;
@@ -115,7 +141,7 @@ let instance = 0;
 export default {
     name: "DeliveryAddressFields",
     props: {
-        // { full_name, phone, state, address, email } - mutated in place, like
+        // { full_name, phone, state, city (the thana), address, email } - mutated in place, like
         // every other form object in this app.
         form: { type: Object, required: true },
         errors: { type: Object, default: () => ({}) },
@@ -131,7 +157,23 @@ export default {
             districts: bdDistricts,
         };
     },
+    computed: {
+        thanas: function () {
+            return thanasOf(this.form.state);
+        },
+        // The same thanas with their Bangla names, for the dropdown.
+        thanaOptions: function () {
+            return thanaOptions(this.form.state);
+        },
+    },
     methods: {
+        // Another district has other thanas: the one picked before goes.
+        onDistrict: function () {
+            this.clear("state");
+            if (!this.thanas.includes(this.form.city)) {
+                this.form.city = "";
+            }
+        },
         first: function (error) {
             return Array.isArray(error) ? error[0] : error;
         },
@@ -177,8 +219,13 @@ export default {
 /* On a phone the optional field goes last, after everything the order needs. */
 @media (max-width: 639px) {
     .daf-field--email {
-        order: 5;
+        order: 6;
     }
+}
+
+.daf-select select:disabled {
+    cursor: not-allowed;
+    background: rgb(var(--cream-deep) / 0.35);
 }
 
 .daf-label {
@@ -233,6 +280,39 @@ export default {
 .daf-select.invalid .daf-input {
     border-color: #e93c3c;
     box-shadow: 0 0 0 3px rgb(233 60 60 / 0.08);
+}
+
+/* The site-wide `.invalid` rule (app.css) styles a ::before, and styling one
+   creates it: an empty inline box. Inside a dropdown's frame it took a whole
+   line (24px), so the box dropped and its arrow was left at the top; in the
+   phone row it pushed +880 sideways. */
+.daf-select.invalid::before,
+.daf-input--group.invalid::before {
+    /* !important: the site-wide rule sets `content` that way. */
+    content: none !important;
+}
+
+/* These fields show focus with their own border and ring. The storefront's
+   outer focus outline on top of that read as a second frame around the box,
+   red on red when the field was also marked missing. */
+.daf .daf-input:focus-visible,
+.daf .daf-bare:focus-visible {
+    outline: none;
+}
+
+.daf .daf-input:focus-visible,
+.daf .daf-input:focus-within {
+    border-color: rgb(var(--primary) / 0.8);
+    box-shadow: 0 0 0 3px rgb(var(--primary) / 0.22);
+}
+
+/* Missing and focused: still red, with a ring that can be seen. */
+.daf .daf-input.invalid:focus-visible,
+.daf .daf-input.invalid:focus-within,
+.daf .daf-select.invalid .daf-input:focus-visible,
+.daf .daf-select.invalid .daf-input:focus-within {
+    border-color: #e93c3c;
+    box-shadow: 0 0 0 3px rgb(233 60 60 / 0.25);
 }
 
 .daf-input--group {

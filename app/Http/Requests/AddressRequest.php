@@ -61,7 +61,14 @@ class AddressRequest extends FormRequest
                 : ['required', 'string', 'max:20'],
             'country'      => ['required', 'string', 'max:100'],
             'state'        => ['required', 'string', 'max:100'],
-            'city'         => ['nullable', 'string', 'max:100'],
+            // The thana. The forms require it; here it is only checked against
+            // the district when given, so a page still open from before the
+            // thana box existed can keep saving addresses.
+            'city'         => ['nullable', 'string', 'max:100', function ($attribute, $value, $fail) {
+                if ($this->isBangladeshi() && !\App\Support\Thanas::valid($this->input('state'), $value)) {
+                    $fail('Please select a thana of the chosen district.');
+                }
+            }],
             'zip_code'     => ['nullable', 'string'],
             'address'      => ['required', 'string', 'max:500'],
         ];

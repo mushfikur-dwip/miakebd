@@ -88,6 +88,19 @@ class AdministratorService
      */
     public function update(AdministratorRequest $request, User $administrator)
     {
+        // The route binds a plain User, so {administrator} is any user id -
+        // a shopper or the shop owner. Every other method here already
+        // refuses a target that is not an Admin, and destroy() also refuses
+        // the owner's row; update() did not, which made administrators_edit
+        // a licence to rewrite anybody's email, phone and password (and so,
+        // because the staff sign-in code goes to the account's own phone or
+        // email, to take the owner's account over).
+        //
+        // Checked before the try block on purpose: throwing inside it would
+        // run the catch, whose DB::rollBack() unwinds the caller's own
+        // transaction.
+        $this->assertEditableAdministrator($administrator);
+
         try {
             DB::transaction(function () use ($administrator, $request) {
                 $this->user               = $administrator;
@@ -120,6 +133,23 @@ class AdministratorService
             Log::info($exception->getMessage());
             DB::rollBack();
             throw new Exception(QueryExceptionLibrary::message($exception), 422);
+        }
+    }
+
+    /**
+     * The target must be an administrator, and the owner's row (id 1) may
+     * only be edited by the owner - as destroy() has always required.
+     *
+     * @throws Exception
+     */
+    private function assertEditableAdministrator(User $administrator): void
+    {
+        if (!$administrator->hasRole(EnumRole::ADMIN)) {
+            throw new Exception(trans('The permission is denied.'), 422);
+        }
+
+        if ((int) $administrator->id === 1 && (int) Auth::id() !== 1) {
+            throw new Exception(trans('The permission is denied.'), 422);
         }
     }
 
@@ -175,10 +205,16 @@ class AdministratorService
      */
     public function changePassword(UserChangePasswordRequest $request, User $administrator): User
     {
+        $this->assertEditableAdministrator($administrator);
+
         try {
             if ($administrator->hasRole(EnumRole::ADMIN)) {
                 $administrator->password = Hash::make($request->password);
                 $administrator->save();
+                // As in update(): a password reset that leaves the old
+                // sessions working cuts nothing off, and this is the action
+                // taken when a credential is believed compromised.
+                $administrator->tokens()->delete();
                 return $administrator;
             } else {
                 throw new Exception(trans('The permission is denied.'), 422);
@@ -194,6 +230,8 @@ class AdministratorService
      */
     public function changeImage(ChangeImageRequest $request, User $administrator): User
     {
+        $this->assertEditableAdministrator($administrator);
+
         try {
             if ($administrator->hasRole(EnumRole::ADMIN)) {
                 // As CustomerService::changeImage.

@@ -244,9 +244,23 @@ class CategoryMetaResolver
         // A category-specific title is what turns nine identical pages into
         // nine separate ranking opportunities. Under 65 chars so Google does
         // not truncate it. The admin's own title wins.
+        // Inside the fashion department (App\Support\Fashion) the page speaks
+        // of fashion: no "authentic", no import claims, its own keywords and
+        // questions.
+        $fashion = Fashion::has($category->id);
+        // "Women's Fashion", "Men's Fashion": a department named for who it
+        // dresses is searched as a shop section, not by price. One named for
+        // what it sells (Bags) is searched by price like any category.
+        $section = $fashion
+            && (Fashion::departmentOf($category->id)['id'] ?? null) === (int) $category->id
+            && Fashion::audienceOf($category->id) !== null;
+        $heading = $section ? "{$name} in Bangladesh" : "{$name} Price in Bangladesh";
+
         $title = filled($category->seo_title)
             ? SeoSchema::cleanName($category->seo_title)
-            : self::limit("{$name} Price in Bangladesh | Buy Online — Suglow", 65);
+            : self::limit($section
+                ? "{$name} in Bangladesh — Shop Online | Suglow"
+                : "{$name} Price in Bangladesh | Buy Online — Suglow", 65);
 
         $ownDescription = self::clean($category->description);
 
@@ -256,7 +270,9 @@ class CategoryMetaResolver
             $description = self::limit($ownDescription, 158);
         } elseif ($count > 0) {
             // The price range leads: "price in Bangladesh" is the search.
-            $description = CollectionSeo::description($name, $count, CollectionSeo::range($min, $max));
+            $description = CollectionSeo::description($name, $count, CollectionSeo::range($min, $max), $fashion);
+        } elseif ($fashion) {
+            $description = self::limit("Shop {$name} at Suglow Fashion. Cash on delivery across Bangladesh. Call " . self::PHONE . '.', 158);
         } else {
             // Kept short enough that the phone number survives the 158-char
             // limit — it is the call to action, and the longer wording pushed
@@ -280,8 +296,10 @@ class CategoryMetaResolver
             'name' => $name,
             'slug' => $slug,
             'title' => $title,
+            // The crawler block's heading (master.blade.php).
+            'h1' => $heading,
             'description' => $description,
-            'keywords' => self::buildKeywords($name),
+            'keywords' => $fashion ? self::fashionKeywords($name) : self::buildKeywords($name),
             'image' => self::resolveImage($category),
             // The canonical is the clean path. It must NOT be built with
             // url()->current(): that strips the query string, so on the legacy
@@ -292,6 +310,9 @@ class CategoryMetaResolver
             'url' => self::url($slug),
             'count' => $count,
             'price_range' => CollectionSeo::range($min, $max),
+            // When anything on this page last changed, for the CollectionPage
+            // dateModified. One aggregate query, behind the 30-minute cache.
+            'updated_at' => $count > 0 ? SeoSchema::highWaterMark($products) : null,
             'products' => $sample,
             'parents' => self::parents($category),
             'content' => CollectionSeo::content([
@@ -304,9 +325,13 @@ class CategoryMetaResolver
                 'dearest'      => $dearest,
                 'best_sellers' => $count > 0 ? CollectionSeo::bestSellers($products) : [],
                 'related'      => $count > 0 ? self::brandsOf($products) : [],
-                'types'        => $count > 0 ? CollectionMetaResolver::typesIn($categoryIds) : [],
+                // Product types are cosmetic kinds (serum, face wash): a
+                // fashion page has none to link.
+                'types'        => $count > 0 && !$fashion ? CollectionMetaResolver::typesIn($categoryIds) : [],
                 'own_text'     => $category->description,
                 'admin_text'   => $category->seo_content,
+                'fashion'      => $fashion,
+                'synonyms'     => $fashion ? FashionTerms::for($name)['synonyms'] : [],
             ]),
             // An empty category still answers, so a menu link never 404s,
             // but it is a thin page and stays out of the index - like an
@@ -355,6 +380,9 @@ class CategoryMetaResolver
             ->whereNotNull('slug')
             ->where('slug', '<>', '')
             ->where('slug', '<>', self::ALL_PRODUCT_SLUG)
+            // The fashion department's root is /fashion, not a category
+            // page: its own address is a 301 (RootController::category).
+            ->where('slug', '<>', Fashion::ROOT_SLUG)
             ->orderBy('name')
             ->get();
 
@@ -372,10 +400,27 @@ class CategoryMetaResolver
                 'url'        => self::url($category->slug),
                 'count'      => $count,
                 'updated_at' => $category->updated_at,
+                // llms.txt lists the fashion department's pages in a section
+                // of their own, away from the lines about imports.
+                'fashion'    => Fashion::has($category->id),
             ];
         }
 
         return $list;
+    }
+
+    /**
+     * When the category's page last changed: its newest product on sale,
+     * subcategories included - the date build() gives the page as its
+     * dateModified, worked out now instead of read from the 30-minute cache.
+     * For the sitemap, which used the category row's own date (months old
+     * while the products in it changed every week).
+     */
+    public static function lastModified(string $slug): ?\Illuminate\Support\Carbon
+    {
+        $category = ProductCategory::query()->where('slug', $slug)->first();
+
+        return $category ? SeoSchema::highWaterMark(self::onSale(self::descendantIds($category))) : null;
     }
 
     /** What the listing sells: active, on the website, in these categories. */
@@ -398,9 +443,13 @@ class CategoryMetaResolver
         try {
             return $category->ancestors()->get()
                 ->sortBy('depth')
-                ->map(fn ($parent) => $parent->slug === self::ALL_PRODUCT_SLUG
-                    ? ['name' => 'All products', 'url' => self::siteUrl() . '/product']
-                    : ['name' => self::displayName($parent->name), 'url' => self::url($parent->slug)])
+                ->map(fn ($parent) => match (true) {
+                    $parent->slug === self::ALL_PRODUCT_SLUG => ['name' => 'All products', 'url' => self::siteUrl() . '/product'],
+                    // The fashion root's page is /fashion: every fashion
+                    // category's trail links the department's front page.
+                    Fashion::isRootSlug($parent->slug) => ['name' => self::displayName($parent->name), 'url' => Fashion::url()],
+                    default => ['name' => self::displayName($parent->name), 'url' => self::url($parent->slug)],
+                })
                 ->filter(fn ($parent) => $parent['name'] !== '')
                 ->values()
                 ->all();
@@ -474,6 +523,13 @@ class CategoryMetaResolver
             'breadcrumb' => ['@id' => $meta['url'] . '#breadcrumb'],
         ];
 
+        // When a product on this page last changed - the same timestamp the
+        // sitemap publishes for it. An answer engine will not quote a price
+        // from a page it cannot date.
+        if ($modified = SeoSchema::isoDate($meta['updated_at'] ?? null)) {
+            $collection['dateModified'] = $modified;
+        }
+
         if (!empty($meta['products'])) {
             $collection['mainEntity'] = ['@id' => $meta['url'] . '#products'];
         }
@@ -501,12 +557,7 @@ class CategoryMetaResolver
                 'name' => $meta['name'],
                 'numberOfItems' => $meta['count'],
                 'itemListElement' => array_values(array_map(
-                    fn($product, $index) => [
-                        '@type' => 'ListItem',
-                        'position' => $index + 1,
-                        'name' => $product['name'],
-                        'url' => $product['url'],
-                    ],
+                    fn($product, $index) => SeoSchema::listItem($product, $index + 1),
                     $meta['products'],
                     array_keys($meta['products'])
                 )),
@@ -545,6 +596,24 @@ class CategoryMetaResolver
         }
 
         return implode(', ', array_unique($terms));
+    }
+
+    /**
+     * A fashion category's keywords: how its name is searched here, plus the
+     * phrases App\Support\FashionTerms knows for it. Nothing about cosmetics.
+     */
+    private static function fashionKeywords(string $name): string
+    {
+        $lower = mb_strtolower($name);
+
+        return implode(', ', array_unique(array_merge([
+            "{$lower} bangladesh",
+            "{$lower} price in bangladesh",
+            "buy {$lower} online bd",
+            "{$lower} bd",
+            'online fashion shop bangladesh',
+            'suglow fashion',
+        ], FashionTerms::for($name)['keywords'])));
     }
 
     /**
@@ -601,7 +670,14 @@ class CategoryMetaResolver
     {
         try {
             return Product::query()
-                ->select(['id', 'name', 'slug'])
+                // The columns SeoSchema::sampleRow reads: the price the page
+                // shows, and the two flags StorefrontStock::reported needs.
+                // The eager loads are three queries for the whole page, not
+                // one per product, and the result is cached for 30 minutes.
+                ->select(['id', 'name', 'slug', 'selling_price', 'variation_price', 'discount',
+                    'offer_start_date', 'offer_end_date', 'product_brand_id', 'can_purchasable', 'show_stock_out'])
+                ->with(['media', 'brand', 'variations'])
+                ->withSum('stockItems', 'quantity')
                 ->whereIn('product_category_id', $categoryIds)
                 ->where('status', Status::ACTIVE)
                 // POS-only products 404 on the website; listing them sent
@@ -612,12 +688,7 @@ class CategoryMetaResolver
                 ->orderByDesc('id')
                 ->limit(self::SAMPLE_PRODUCTS)
                 ->get()
-                ->map(fn($product) => [
-                    'name' => SeoSchema::cleanName($product->name),
-                    // Config-derived for the same reason as siteUrl(): route()
-                    // resolves against the requesting host and this is cached.
-                    'url' => self::siteUrl() . '/product/' . rawurlencode($product->slug),
-                ])
+                ->map(fn($product) => SeoSchema::sampleRow($product))
                 ->all();
         } catch (\Throwable $e) {
             return [];

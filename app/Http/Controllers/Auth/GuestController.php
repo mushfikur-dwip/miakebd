@@ -26,6 +26,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use App\Support\OtpSendLimitException;
+use App\Support\StaffLoginOtp;
 
 /**
  * Guest checkout.
@@ -223,6 +224,18 @@ class GuestController extends Controller
         // Prefer an existing real account, so a customer who already signed up
         // absorbs their guest orders rather than getting a second account.
         $target = $registered ?: $guests->first();
+
+        // Shoppers only. This writes a password, hands back a token and adds
+        // the Customer role, and it never reaches the staff second step - so a
+        // staff number with a guest order (or just an account) on it was a way
+        // to take over an administrator with one SMS code. A staff member who
+        // genuinely shops here has their guest orders merged by hand.
+        if (StaffLoginOtp::isStaff($target) || $target->getDirectPermissions()->isNotEmpty()) {
+            return new JsonResponse([
+                'status'  => false,
+                'message' => trans('all.message.permission_denied'),
+            ], 403);
+        }
 
         $mergedOrders = 0;
 

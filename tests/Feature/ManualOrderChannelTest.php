@@ -26,10 +26,11 @@ use Tests\TestCase;
 
 /**
  * Orders staff type in from Facebook, Messenger, WhatsApp and the like
- * (2026-11-10). They are stored with their channel in orders.source, carry
- * the staff member who entered them and a note, and are never reported to
- * Meta or TikTok: the browser that creates one is the admin's own, so the
- * ad platforms would credit - and retarget - the shop's staff.
+ * (2026-11-10). They are stored with their channel in orders.source and
+ * carry the staff member who entered them and a note. Since 2026-11-21 Meta
+ * hears of them as chat or phone sales, with the customer's details only -
+ * never the admin browser's, which would credit and retarget the shop's
+ * staff (ManualOrderMetaTest). TikTok still never does.
  */
 class ManualOrderChannelTest extends TestCase
 {
@@ -114,21 +115,23 @@ class ManualOrderChannelTest extends TestCase
         $this->assertFalse((new Order())->isManual());
     }
 
-    public function test_a_manual_order_is_not_reported_to_meta_or_tiktok(): void
+    public function test_a_manual_order_reaches_meta_as_a_chat_sale_and_never_tiktok(): void
     {
         $this->order(Source::MESSENGER);
 
-        $this->assertSame(0, DB::table('meta_events')->count());
+        $this->assertSame(1, DB::table('meta_events')->count());
+        $this->assertSame('chat', json_decode(DB::table('meta_events')->value('payload'), true)['action_source']);
         $this->assertSame(0, DB::table('tiktok_events')->count());
     }
 
     public function test_a_website_order_still_is(): void
     {
-        // The control: the same order from the website is reported, so the
-        // test above proves the channel - not a broken setup - kept it out.
+        // The control: the same order from the website is a website sale, so
+        // the test above proves the channel decided it.
         $this->order(Source::WEB);
 
         $this->assertSame(1, DB::table('meta_events')->count());
+        $this->assertSame('website', json_decode(DB::table('meta_events')->value('payload'), true)['action_source']);
     }
 
     public function test_the_admin_order_names_its_channel_and_who_entered_it(): void

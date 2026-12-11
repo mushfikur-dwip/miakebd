@@ -134,6 +134,16 @@ export default {
     watch: {
         $route(to, from) {
             this.currentRoute = to.path;
+
+            // mounted() checks the cart once, when the wrapper first appears.
+            // Stepping forward to the address or payment step after emptying
+            // the cart used to walk straight into Confirm Order with nothing
+            // in it. Named steps only: this watcher also fires on the way OUT
+            // of checkout (to the order page, where the cart is legitimately
+            // empty), and sending that to the cart step would hijack it.
+            if ((to.name === 'frontend.checkout.checkout' || to.name === 'frontend.checkout.payment') && this.cartEmpty) {
+                this.toEmptyCart();
+            }
         },
         isList: {
             deep: true,

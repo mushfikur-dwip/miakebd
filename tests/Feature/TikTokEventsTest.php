@@ -17,11 +17,13 @@ use App\Models\Stock;
 use App\Models\User;
 use App\Services\TikTokEventsService;
 use App\Support\ScheduleFallback;
+use Dipokhalder\Settings\Facades\Settings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -351,6 +353,76 @@ class TikTokEventsTest extends TestCase
         Http::assertSentCount(3);
     }
 
+    /** The live server writes nothing below error, so the log alone would never say it. */
+    public function test_a_wrong_token_tells_the_shop_on_telegram_and_in_the_log(): void
+    {
+        $this->telegramOn();
+        Log::spy();
+        $this->viewEvent('a-1');
+        $this->viewEvent('a-2');
+
+        Http::fake([
+            'business-api.tiktok.com/*' => Http::response(['code' => 40105, 'message' => 'Access token is invalid']),
+            'api.telegram.org/*'        => Http::response(['ok' => true]),
+        ]);
+
+        $tiktok = app(TikTokEventsService::class);
+        $tiktok->sendPending();
+        $tiktok->sendPending();
+
+        $messages = $this->telegramMessages();
+        $this->assertCount(1, $messages, 'one message, not one a minute');
+        $this->assertStringContainsString('TikTok', $messages[0]);
+        $this->assertStringContainsString('Access token is invalid', $messages[0], "TikTok's own reason");
+        $this->assertStringContainsString('TIKTOK_EVENTS_TOKEN', $messages[0], 'says what to fix');
+
+        Log::shouldHaveReceived('error')
+            ->withArgs(fn ($message) => str_contains($message, 'TikTok') && str_contains($message, 'Access token is invalid'))
+            ->once();
+    }
+
+    public function test_the_shop_is_told_when_tiktok_accepts_again(): void
+    {
+        $this->telegramOn();
+        $this->viewEvent('b-1');
+        $this->viewEvent('b-2');
+
+        Http::fake([
+            'business-api.tiktok.com/*' => Http::sequence()
+                ->push(['code' => 40105, 'message' => 'Access token is invalid'])
+                ->push(['code' => 40105, 'message' => 'Access token is invalid'])
+                ->push(['code' => 40105, 'message' => 'Access token is invalid'])
+                ->push(['code' => 0, 'message' => 'OK']),
+            'api.telegram.org/*'        => Http::response(['ok' => true]),
+        ]);
+
+        $tiktok = app(TikTokEventsService::class);
+        $tiktok->sendPending();
+        $this->assertSame(2, $tiktok->sendPending(), 'the new token sends what waited');
+
+        $messages = $this->telegramMessages();
+        $this->assertCount(2, $messages);
+        $this->assertStringContainsString('again', $messages[1]);
+    }
+
+    private function telegramOn(): void
+    {
+        Settings::group('telegram')->set([
+            'telegram_status'    => Ask::YES,
+            'telegram_bot_token' => 'TEST-TOKEN',
+            'telegram_chat_id'   => '-100123',
+        ]);
+    }
+
+    /** @return array<int,string> texts sent to Telegram, oldest first */
+    private function telegramMessages(): array
+    {
+        return Http::recorded(fn (HttpRequest $request) => str_contains($request->url(), 'api.telegram.org'))
+            ->map(fn ($pair) => (string) $pair[0]['text'])
+            ->values()
+            ->all();
+    }
+
     public function test_old_events_are_pruned(): void
     {
         $this->viewEvent('old-unsent');
@@ -367,6 +439,10 @@ class TikTokEventsTest extends TestCase
 
     public function test_the_storefront_sends_them_when_the_cron_is_silent(): void
     {
+        // One request runs ONE overdue task (ScheduleFallback::runDue), and the
+        // Meta sender is ahead of this one, so its slot is claimed here too -
+        // otherwise the request's single turn never reaches TikTok.
+        Cache::put('schedule-fallback:meta-events', time(), 3600);
         // These would write into public/ from here.
         Cache::put('schedule-fallback:product-feed', time(), 3600);
         Cache::put('schedule-fallback:sitemap', time(), 3600);

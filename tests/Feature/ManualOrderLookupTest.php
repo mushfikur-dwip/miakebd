@@ -283,4 +283,35 @@ class ManualOrderLookupTest extends TestCase
         // No branch named: their own, never the company-wide figure.
         $this->assertSame(9, collect($this->getJson('/api/admin/online-order/items?q=rose')->assertOk()->json('data'))->sole()['stock']);
     }
+
+    /** Thana (2026-11-15): Rangpur city is quoted its own charge; a number's earlier addresses bring their thana. */
+    public function test_the_quote_follows_the_thana(): void
+    {
+        OrderArea::create(['country' => 'Bangladesh', 'state' => 'Rangpur', 'city' => 'Kotwali, Rangpur Sadar', 'shipping_cost' => 50, 'status' => Status::ACTIVE]);
+        $lines = [['product_id' => $this->toner->id, 'variation_id' => null, 'quantity' => 1]];
+        $quote = fn(array $where) => $this->postJson('/api/admin/online-order/quote', ['order_type' => OrderType::DELIVERY, 'lines' => $lines] + $where)
+            ->assertOk()->json('data.shipping_charge');
+
+        $this->assertEquals(50, $quote(['state' => 'Rangpur', 'thana' => 'Kotwali']));
+        $this->assertEquals(60, $quote(['state' => 'Rangpur', 'thana' => 'Pirganj']));
+        $this->assertEquals(60, $quote(['state' => 'Rangpur']));
+        $this->assertEquals(120, $quote(['state' => 'Sylhet', 'thana' => 'Kotwali']));
+    }
+
+    public function test_a_previous_address_brings_its_thana(): void
+    {
+        $guest = User::create([
+            'name' => 'Rima Akter', 'username' => 'rima' . uniqid(), 'phone' => '1798765432', 'country_code' => '+880',
+            'is_guest' => Ask::YES, 'status' => Status::ACTIVE, 'password' => bcrypt('x'),
+        ]);
+        $guest->assignRole(EnumRole::CUSTOMER);
+        \App\Models\Address::create([
+            'user_id' => $guest->id, 'full_name' => 'Rima Akter', 'phone' => '1798765432', 'country_code' => '+880',
+            'country' => 'Bangladesh', 'state' => 'Rangpur', 'city' => 'Tajhat', 'address' => 'House 4, Tajhat Road',
+        ]);
+
+        $addresses = $this->getJson('/api/admin/online-order/customer?phone=01798765432')->assertOk()->json('data.addresses');
+
+        $this->assertSame([['full_name' => 'Rima Akter', 'state' => 'Rangpur', 'thana' => 'Tajhat', 'address' => 'House 4, Tajhat Road']], $addresses);
+    }
 }

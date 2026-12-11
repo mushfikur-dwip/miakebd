@@ -20,10 +20,15 @@ class AttachCategoryArtTest extends TestCase
 {
     use RefreshDatabase;
 
-    /** Every category on the live shop on 2026-11-03, by slug. */
+    /**
+     * Every category on the live shop, by slug: the 13 of 2026-11-03, the
+     * fashion department of 2026-11-15 and its Jewellery department of
+     * 2026-11-23 (fashion:setup).
+     */
     private const LIVE_SLUGS = [
         'all-product', 'skin-care', 'sunscreen', 'mask', 'men-care', 'hair-care', 'personal-care',
         'accessories', 'make-up', 'lip-care', 'baby-care', 'fragrance', 'moisturizer',
+        'fashion', 'womens-fashion', 'mens-fashion', 'bags', 'jewellery',
     ];
 
     protected function setUp(): void

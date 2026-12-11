@@ -19,6 +19,9 @@ import { customer } from "./modules/customer";
 import { customerAddress } from "./modules/customerAddress";
 import { customerFollowUp } from "./modules/customerFollowUp";
 import { searchLog } from "./modules/searchLog";
+import { adviser } from "./modules/adviser";
+import { priceSheet } from "./modules/priceSheet";
+import { wishlistBox } from "./modules/wishlistBox";
 import { customerWallet } from "./modules/customerWallet";
 import { damage } from "./modules/damage";
 import { dashboard } from "./modules/dashboard";
@@ -78,6 +81,7 @@ import { subscriber } from "./modules/subscriber";
 import { supplier } from "./modules/supplier";
 import { tax } from "./modules/tax";
 import { telegram } from "./modules/telegram";
+import { steadfast } from "./modules/steadfast";
 import { theme } from "./modules/theme";
 import { timezone } from "./modules/timezone";
 import { transaction } from "./modules/transaction";
@@ -112,6 +116,9 @@ export const adminModules = {
     customerAddress,
     customerFollowUp,
     searchLog,
+    adviser,
+    priceSheet,
+    wishlistBox,
     customerWallet,
     damage,
     dashboard,
@@ -171,6 +178,7 @@ export const adminModules = {
     supplier,
     tax,
     telegram,
+    steadfast,
     theme,
     timezone,
     transaction,

@@ -23,7 +23,11 @@ import creditBalanceReportRoutes from "./modules/creditBalanceReportRoutes";
 import customerRoutes from "./modules/customerRoutes";
 import customerMessageRoutes from "./modules/customerMessageRoutes";
 import customerFollowUpRoutes from "./modules/customerFollowUpRoutes";
+import incompleteOrderRoutes from "./modules/incompleteOrderRoutes";
 import searchLogRoutes from "./modules/searchLogRoutes";
+import adviserRoutes from "./modules/adviserRoutes";
+import priceSheetRoutes from "./modules/priceSheetRoutes";
+import wishlistBoxRoutes from "./modules/wishlistBoxRoutes";
 import damageRoutes from "./modules/damageRoutes";
 import employeeRoutes from "./modules/employeeRoutes";
 import frontendRoutes from "./modules/frontendRoutes";
@@ -89,7 +93,11 @@ const routes = baseRoutes.concat(
     customerRoutes,
     customerMessageRoutes,
     customerFollowUpRoutes,
+    incompleteOrderRoutes,
     searchLogRoutes,
+    adviserRoutes,
+    priceSheetRoutes,
+    wishlistBoxRoutes,
     employeeRoutes,
     attendanceRoutes,
     transactionRoutes,
@@ -204,8 +212,11 @@ router.beforeEach(async (to, from, next) => {
  * `from.name` is null only for that first navigation, which the base code has
  * already counted - counting it again would double every landing.
  */
-router.afterEach((to, from) => {
-    if (from.name) {
+router.afterEach((to, from, failure) => {
+    if (failure) return;
+    const cleanedReceipt = from.name === 'frontend.account.orderDetails' && from.path === to.path
+        && from.query.status === 'success' && to.query.status === undefined;
+    if (from.name && !cleanedReceipt) {
         pixelService.pageView();
     }
 

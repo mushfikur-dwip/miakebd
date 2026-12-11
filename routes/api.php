@@ -14,6 +14,8 @@ use App\Http\Controllers\Admin\CampaignProductController;
 use App\Http\Controllers\Admin\CityController;
 use App\Http\Controllers\Admin\CompanyController;
 use App\Http\Controllers\Admin\CookiesController;
+use App\Http\Controllers\Admin\AdviserAiController;
+use App\Http\Controllers\Admin\AdviserController;
 use App\Http\Controllers\Admin\CountryCodeController;
 use App\Http\Controllers\Admin\CountryController;
 use App\Http\Controllers\Admin\CouponController;
@@ -27,6 +29,7 @@ use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\EmployeeAddressController;
 use App\Http\Controllers\Admin\EmployeeController;
 use App\Http\Controllers\Admin\AttendanceController;
+use App\Http\Controllers\Admin\IncompleteOrderController;
 use App\Http\Controllers\Admin\LanguageController;
 use App\Http\Controllers\Admin\LicenseController;
 use App\Http\Controllers\Admin\MailController;
@@ -66,6 +69,9 @@ use App\Http\Controllers\Admin\ReviewController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\SalesReportController;
 use App\Http\Controllers\Admin\SearchLogController;
+use App\Http\Controllers\Admin\PriceSheetController;
+use App\Http\Controllers\Admin\PriceChangeController;
+use App\Http\Controllers\Admin\WishlistBoxController;
 use App\Http\Controllers\Admin\ShippingSetupController;
 use App\Http\Controllers\Admin\SimpleUserController;
 use App\Http\Controllers\Admin\SiteController;
@@ -83,6 +89,7 @@ use App\Http\Controllers\Admin\SubscriberController;
 use App\Http\Controllers\Admin\SupplierController;
 use App\Http\Controllers\Admin\TaxController;
 use App\Http\Controllers\Admin\TelegramController;
+use App\Http\Controllers\Admin\SteadfastController;
 use App\Http\Controllers\Admin\ThemeController;
 use App\Http\Controllers\Admin\TimezoneController;
 use App\Http\Controllers\Admin\TransactionController;
@@ -98,7 +105,10 @@ use App\Http\Controllers\Frontend\AddressController as FrontendAddressController
 use App\Http\Controllers\Frontend\BenefitController as FrontendBenefitController;
 use App\Http\Controllers\Frontend\BlogController as FrontendBlogController;
 use App\Http\Controllers\Frontend\CampaignController as FrontendCampaignController;
+use App\Http\Controllers\Frontend\CheckoutLeadController;
 use App\Http\Controllers\Frontend\CookiesController as FrontendCookiesController;
+use App\Http\Controllers\Frontend\AdviserController as FrontendAdviserController;
+use App\Http\Controllers\Frontend\AdviserChatController as FrontendAdviserChatController;
 use App\Http\Controllers\Frontend\CountryCodeController as FrontendCountryCodeController;
 use App\Http\Controllers\Frontend\CountryStateCityController as FrontendCountryStateCityController;
 use App\Http\Controllers\Frontend\CouponController as FrontendCouponController;
@@ -107,6 +117,7 @@ use App\Http\Controllers\Frontend\OrderAreaController as FrontendOrderAreaContro
 use App\Http\Controllers\Frontend\OrderController as FrontendOrderController;
 use App\Http\Controllers\Frontend\OutletController as FrontendOutletController;
 use App\Http\Controllers\Frontend\StoresController as FrontendStoresController;
+use App\Http\Controllers\Frontend\FashionController as FrontendFashionController;
 use App\Http\Controllers\Frontend\OverviewController;
 use App\Http\Controllers\Frontend\PageController as FrontendPageController;
 use App\Http\Controllers\Frontend\PaymentGatewayController as FrontendPaymentGatewayController;
@@ -161,6 +172,10 @@ Route::match(['get', 'post'], '/login', function () {
 // a free oracle for guessing them.
 Route::match(['get', 'post'], '/refresh-token', [RefreshTokenController::class, 'refreshToken'])->middleware(['installed', 'throttle:10,1,refresh-token']);
 
+// Steadfast Courier tells the shop each parcel status change here (its
+// webhook); checked by the Bearer token shown on Settings -> Steadfast Courier.
+Route::post('/steadfast/webhook', \App\Http\Controllers\SteadfastWebhookController::class)->middleware(['installed', 'throttle:240,1,steadfast-webhook']);
+
 Route::prefix('auth')->middleware(['installed', 'apiKey', 'localization'])->namespace('Auth')->group(function () {
     // Throttled against password spraying — nothing in this group was rate
     // limited, and the app registers no global API limiter.
@@ -193,7 +208,11 @@ Route::prefix('auth')->middleware(['installed', 'apiKey', 'localization'])->name
         Route::post('/verify-email', [SignupController::class, 'verifyEmail'])->middleware('throttle:6,1,signup-verify-email');
         Route::post('/register', [SignupController::class, 'register']);
         Route::post('/login-verify', [SignupController::class, 'signupLoginVerify'])->middleware('throttle:6,1,signup-login-verify');
-        Route::post('/register-validation', [SignupController::class, 'validateRegister']);
+        // Its own bucket: the reply says whether a number already has an
+        // account, and the signup screen needs that wording. 30 a minute is far
+        // above a real registration (the form validates a field at a time) and
+        // low enough that nobody walks a range of numbers through it.
+        Route::post('/register-validation', [SignupController::class, 'validateRegister'])->middleware('throttle:30,1,signup-validate');
     });
 
     // Guest checkout. The rate limits are deliberate: send-otp costs a real
@@ -314,6 +333,14 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'branch',
         Route::prefix('telegram')->group(function () {
             Route::get('/', [TelegramController::class, 'index']);
             Route::match(['put', 'patch'], '/', [TelegramController::class, 'update']);
+        });
+
+        // Steadfast Courier: the switch and keys that book a confirmed
+        // online order's parcel. The keys go in, never come back out.
+        Route::prefix('steadfast')->group(function () {
+            Route::get('/', [SteadfastController::class, 'index']);
+            Route::match(['put', 'patch'], '/', [SteadfastController::class, 'update']);
+            Route::post('/check', [SteadfastController::class, 'check'])->middleware('throttle:20,1,steadfast-check');
         });
 
         Route::prefix('shipping-setup')->group(function () {
@@ -685,9 +712,79 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'branch',
         Route::post('/notes/{customer}', [CustomerFollowUpController::class, 'storeNote']);
     });
 
+    // The Incomplete Orders worklist: abandoned checkouts saved by the
+    // storefront's autosave (CheckoutLead). Sits beside customer-follow-up
+    // for the same reason - the page calls /api/admin/incomplete-orders.
+    Route::prefix('incomplete-orders')->group(function () {
+        Route::get('/', [IncompleteOrderController::class, 'index']);
+        Route::get('/summary', [IncompleteOrderController::class, 'summary']);
+        Route::patch('/{lead}', [IncompleteOrderController::class, 'update']);
+    });
+
+    // Admin -> AI Helper: the storefront mascot's switch, name, greeting and
+    // daily counters (`settings` permission, set in the controller). The
+    // probe holds a request open to measure the host's ceiling; it stays
+    // until the owner has run it once on the live host.
+    Route::prefix('adviser')->group(function () {
+        Route::get('/', [AdviserController::class, 'index']);
+        Route::match(['put', 'patch'], '/', [AdviserController::class, 'update']);
+        Route::get('/probe', [AdviserController::class, 'probe'])->middleware('throttle:6,1,adviser-probe');
+
+        // Her AI (2026-12-06): the Claude API key the owner pastes, the
+        // model, the daily cap and the notes that teach her. The key has its
+        // own two addresses, so saving the settings can never change it.
+        Route::prefix('ai')->group(function () {
+            Route::get('/', [AdviserAiController::class, 'index']);
+            Route::match(['put', 'patch'], '/', [AdviserAiController::class, 'update']);
+            Route::put('/key', [AdviserAiController::class, 'key']);
+            Route::delete('/key', [AdviserAiController::class, 'forget']);
+            // Asks the API which models the key can use. Spends nothing.
+            Route::post('/check', [AdviserAiController::class, 'check'])->middleware('throttle:6,1,adviser-check');
+            // Improve her brain: the lessons.
+            Route::post('/lessons', [AdviserAiController::class, 'teach']);
+            Route::match(['put', 'patch'], '/lessons/{lesson}', [AdviserAiController::class, 'reteach']);
+            Route::delete('/lessons/{lesson}', [AdviserAiController::class, 'unteach']);
+            // "Ask her": the owner's try-box. Each question costs a little
+            // on the owner's key, so it has its own, tighter, limit.
+            Route::post('/ask', [AdviserAiController::class, 'ask'])->middleware('throttle:20,1,adviser-ask-staff');
+            Route::post('/ask/more', [AdviserAiController::class, 'askMore'])->middleware('throttle:60,1,adviser-ask-staff-more');
+            // The chat log.
+            Route::get('/chats', [AdviserAiController::class, 'chats']);
+            Route::get('/chats/{token}', [AdviserAiController::class, 'chat']);
+        });
+    });
+
     Route::prefix('search-log')->group(function () {
         Route::get('/', [SearchLogController::class, 'index']);
         Route::delete('/{searchLog}', [SearchLogController::class, 'destroy']);
+    });
+
+    // The Price Sheet: every product with one special price box, for the
+    // whole shop or for one campaign. A box is saved the moment it is left,
+    // so `special` takes rows and answers row by row.
+    Route::prefix('price-sheet')->group(function () {
+        Route::get('/', [PriceSheetController::class, 'index']);
+        Route::get('/options', [PriceSheetController::class, 'options']);
+        Route::post('/special', [PriceSheetController::class, 'special']);
+
+        // "Increase / decrease all prices". The preview is a GET: it writes
+        // nothing, and a POST here would empty the storefront's cache each
+        // time the dialog recalculated.
+        Route::get('/change', [PriceChangeController::class, 'index']);
+        Route::get('/change/preview', [PriceChangeController::class, 'preview']);
+        Route::post('/change', [PriceChangeController::class, 'store']);
+        Route::post('/change/{priceChange}/undo', [PriceChangeController::class, 'undo']);
+    });
+
+    // The Wishlist Box: what customers saved on the website, together with
+    // the wishes staff note down by hand. The two literal paths sit before
+    // the {manualWish} one so neither can be read as an id.
+    Route::prefix('wishlist-box')->group(function () {
+        Route::get('/', [WishlistBoxController::class, 'index']);
+        Route::get('/customers', [WishlistBoxController::class, 'customers']);
+        Route::get('/products', [WishlistBoxController::class, 'products']);
+        Route::post('/', [WishlistBoxController::class, 'store']);
+        Route::delete('/{manualWish}', [WishlistBoxController::class, 'destroy']);
     });
 
     // The Attendance page, opened from the Employees screen. Everything is a
@@ -906,6 +1003,8 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'branch',
             Route::post('/mfs-toggle', [CashCalculationController::class, 'mfsToggle']);
             Route::post('/reset', [CashCalculationController::class, 'reset']);
         });
+        // The branch PIN opens the page's figures for a few minutes.
+        Route::post('/unlock', [CashCalculationController::class, 'unlock']);
         Route::post('/pin', [CashCalculationController::class, 'changePin']);
         Route::post('/method-pin', [CashCalculationController::class, 'methodPin']);
     });
@@ -953,6 +1052,16 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'active', 'staff', 'branch',
         Route::get('/export', [OnlineOrderController::class, 'export']);
         Route::post('/change-status/{order}', [OnlineOrderController::class, 'changeStatus']);
         Route::post('/change-payment-status/{order}', [OnlineOrderController::class, 'changePaymentStatus']);
+        // Sends a confirmed order's parcel to Steadfast by hand: one that was
+        // refused, or one confirmed before Steadfast was switched on.
+        Route::post('/steadfast/{order}', [OnlineOrderController::class, 'steadfast'])->middleware('throttle:30,1,steadfast-send');
+        // The list's parcel status refresh and the customer's Steadfast
+        // record (fraud check). Steadfast rate-limits the check per merchant.
+        Route::post('/steadfast-status/{order}', [OnlineOrderController::class, 'steadfastStatus'])->middleware('throttle:60,1,steadfast-status');
+        // The rows on screen, brought up to date when the list opens and
+        // every few minutes while it stays open.
+        Route::post('/steadfast-statuses', [OnlineOrderController::class, 'steadfastStatuses'])->middleware('throttle:30,1,steadfast-statuses');
+        Route::get('/fraud-check/{order}', [OnlineOrderController::class, 'fraudCheck'])->middleware('throttle:60,1,steadfast-fraud');
     });
 
     Route::prefix('products-report')->group(function () {
@@ -1057,7 +1166,9 @@ Route::group(['prefix' => 'frontend'], function () {
 
     Route::prefix('product')->group(function () {
         Route::get('/', [FrontendProductController::class, 'index'])->middleware('cache.public:60');
-        Route::get('/show/{product:slug}', [FrontendProductController::class, 'show'])->middleware('cache.public:60');
+        Route::get('/show/{product:slug}', [FrontendProductController::class, 'show'])->middleware('cache.public:60')
+            // A slug a browser kept from before the product was renamed (a saved cart).
+            ->missing(fn ($request, $missing) => \App\Support\MovedProduct::api($request, $missing));
         Route::get('/popular-products', [FrontendProductController::class, 'mostPopularProducts'])->middleware('cache.public:60');
         Route::get('/flash-sale-products', [FrontendProductController::class, 'flashSaleProducts'])->middleware('cache.public:60');
         Route::post('/category-wise-products', [FrontendProductController::class, 'categoryWiseProducts'])->middleware('cache.public:60');
@@ -1069,6 +1180,33 @@ Route::group(['prefix' => 'frontend'], function () {
         Route::get('/variation/ancestors-and-self/{productVariation}', [FrontendProductVariationController::class, 'ancestorsToString'])->middleware('cache.public:60');
         Route::get('/all-variation/{product:slug}', [FrontendProductVariationController::class, 'allVariation'])->middleware('cache.public:60');
         Route::get('/show-with-trashed/{product:slug}', [FrontendProductController::class, 'showWithTrashed'])->withTrashed();
+    });
+
+    // The storefront adviser (the mascot's chat panel, 2026-12-05). Its
+    // answers hold products, so they are cached per anonymous visitor class
+    // like every listing above and never `,shared`; nothing in them is about
+    // the visitor. No route here may answer 401.
+    //
+    // The two questions share one limit, and it sits in front of the cache:
+    // an answer is worked out from whole product types, and the question's
+    // words are the cache key, so without a limit anyone could make the
+    // server work one out again and again by changing a letter. Sixty a
+    // minute is far above a shopper (one question per quiz), also where a
+    // mobile carrier puts many shoppers behind one address.
+    Route::prefix('adviser')->group(function () {
+        Route::get('/routine', [FrontendAdviserController::class, 'routine'])->middleware(['throttle:60,1,adviser-ask', 'cache.public:120']);
+        Route::get('/find', [FrontendAdviserController::class, 'find'])->middleware(['throttle:60,1,adviser-ask', 'cache.public:120']);
+        // Counters only: reads the event's name and always answers 204.
+        Route::post('/event', [FrontendAdviserController::class, 'event'])->middleware('throttle:60,1,adviser-event');
+        // The frequent questions: the same list for everybody, so cached.
+        Route::get('/faq', [FrontendAdviserController::class, 'faq'])->middleware(['throttle:60,1,adviser-faq', 'cache.public:300']);
+
+        // The AI chat (2026-12-06). An answer belongs to one customer, so
+        // these are never cached. Both always answer 200 with a `state`
+        // (AdviserChatController). A new message may cost money, so it has
+        // the tighter limit; `more` only carries an open message on.
+        Route::post('/chat', [FrontendAdviserChatController::class, 'say'])->middleware('throttle:20,1,adviser-chat');
+        Route::post('/chat/more', [FrontendAdviserChatController::class, 'more'])->middleware('throttle:60,1,adviser-chat-more');
     });
 
     Route::prefix('page')->middleware('cache.public:300,shared')->group(function () {
@@ -1117,7 +1255,7 @@ Route::group(['prefix' => 'frontend'], function () {
     // A brand or category page's intro, questions and related links - the
     // same words as its crawler fallback and FAQPage markup.
     Route::get('/collection-seo/{type}/{slug}', [FrontendCollectionSeoController::class, 'show'])
-        ->where(['type' => 'brand|category|type|concern|origin', 'slug' => '[A-Za-z0-9\-_.]{1,200}'])
+        ->where(['type' => 'brand|category|type|concern|origin|best', 'slug' => '[A-Za-z0-9\-_.]{1,200}'])
         ->middleware('cache.public:300,shared');
 
     // The published /product-type, /concern or origin (/korean-skincare) pages, for navigation.
@@ -1135,7 +1273,12 @@ Route::group(['prefix' => 'frontend'], function () {
     });
 
     Route::prefix('coupon')->group(function () {
-        Route::get('/', [FrontendCouponController::class, 'index']);
+        // Asked on every cart visit of a shopper with no session yet (the box
+        // is shown to them so they can see what is on offer) and the answer
+        // reads no user: today's coupons, the same for every anonymous
+        // visitor. Not ",shared": a signed-in customer's list may differ, so
+        // theirs goes to the database and is never stored.
+        Route::get('/', [FrontendCouponController::class, 'index'])->middleware('cache.public:60');
         // Throttled: coupon codes are short and guessable.
         Route::post('/coupon-checking', [FrontendCouponController::class, 'couponChecking'])->middleware('throttle:10,1,coupon-check');
     });
@@ -1211,6 +1354,17 @@ Route::group(['prefix' => 'frontend'], function () {
     // outbound request; the controller prices everything from the database, so
     // nothing here can inflate what ads are optimised on.
     Route::post('/track', [TrackingController::class, 'store'])->middleware('throttle:60,1,track');
+    // The guest form or a sign-in naming the anonymous checkout events it
+    // came after, so they carry the customer (App\Support\AnonymousEventHold).
+    Route::post('/track/identify', [TrackingController::class, 'identify'])->middleware('throttle:20,1,track-identify');
+    // The checkout form's autosave - saves the shopper's details and basket
+    // as they type, so staff can call about it if they never finish (App\Services\CheckoutLeadCapture).
+    Route::post('/checkout-lead', [CheckoutLeadController::class, 'store'])->middleware('throttle:120,1,checkout-lead');
+    // The link in the "your order is waiting" text: the shopper's products as
+    // they can be bought now, for the /c/{code} page to put back in the basket
+    // (App\Services\CheckoutLeadBasket). Never cache.public: the same address
+    // answers "expired" once the shopper has ordered.
+    Route::get('/checkout-lead/basket/{code}', [CheckoutLeadController::class, 'basket'])->middleware('throttle:30,1,checkout-lead-basket');
 
     Route::prefix('country-state-city')->group(function () {
         Route::get('/countries', [FrontendCountryStateCityController::class, 'countries']);
@@ -1225,4 +1379,11 @@ Route::group(['prefix' => 'frontend'], function () {
     // The Rangpur store page (App\Support\StoresPage) for the app's /stores
     // screen: the same words the server renders for crawlers.
     Route::get('/stores', [FrontendStoresController::class, 'index'])->middleware('cache.public:300,shared');
+
+    // The fashion department's page (App\Support\FashionPage) for the app's
+    // /fashion screen. The structure - banner, departments, categories,
+    // questions - is the same for everyone. The product rows carry wishlist
+    // flags, so they are never "shared": a signed-in shopper gets their own.
+    Route::get('/fashion', [FrontendFashionController::class, 'index'])->middleware('cache.public:300,shared');
+    Route::get('/fashion/products', [FrontendFashionController::class, 'products'])->middleware('cache.public:60');
 });

@@ -375,6 +375,16 @@ export default {
         );
     },
 
+    // Accepting an online order: it can still be cancelled afterwards (the
+    // Cancel button), so the old "You will not be able to cancel" is not said.
+    acceptOnlineOrder: function (message, title, confirm, cancel) {
+        return confirmDialog(message, title, "question", {
+            confirmButtonText: confirm,
+            cancelButtonText: cancel,
+            confirmButtonColor: "#2AC769",
+            cancelButtonColor: "#8592a3",
+        });
+    },
     acceptOrder: function () {
         return confirmDialog(
             "You will not be able to cancel the order!",

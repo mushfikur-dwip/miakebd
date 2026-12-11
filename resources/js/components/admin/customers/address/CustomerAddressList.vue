@@ -5,7 +5,7 @@
       <h3 class="db-card-title">{{ $t("label.address") }}</h3>
       <div class="db-card-filter">
         <TableLimitComponent :method="list" :search="address.search" :page="paginationPage" />
-        <CustomerAddressCreateComponent :props="address" />
+        <CustomerAddressCreateComponent :props="address" v-if="permissionChecker('customers_edit')" />
       </div>
     </div>
 
@@ -70,8 +70,8 @@
             </td>
             <td class="db-table-body-td">
               <div class="flex justify-start items-center sm:items-start sm:justify-start gap-1.5">
-                <SmIconSidebarModalEditComponent @click="edit(address)" />
-                <SmIconDeleteComponent @click="destroy(address.id)" />
+                <SmIconSidebarModalEditComponent @click="edit(address)" v-if="permissionChecker('customers_edit')" />
+                <SmIconDeleteComponent @click="destroy(address.id)" v-if="permissionChecker('customers_delete')" />
               </div>
             </td>
           </tr>
@@ -174,6 +174,9 @@ export default {
     },
   },
   methods: {
+    permissionChecker: function (e) {
+      return appService.permissionChecker(e);
+    },
     list: function (page = 1) {
       this.loading.isActive = true;
       this.address.search.page = page;

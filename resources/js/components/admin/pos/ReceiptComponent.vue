@@ -13,6 +13,16 @@
                     <span class="text-xs leading-5 capitalize text-white">{{ $t('button.print_invoice') }}</span>
                 </button>
             </div>
+            <!-- E-receipt chosen in the payment box: whether the SMS with the
+                 bill's link has gone, and why not when it has not. For the
+                 cashier - it is never printed. -->
+            <div v-if="eReceiptNotice" class="pos-e-receipt hidden-print mx-4 mb-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-xs leading-4" :class="eReceiptNotice.tone" role="status" aria-live="polite">
+                <i class="mt-0.5 text-sm" :class="eReceiptNotice.icon" aria-hidden="true"></i>
+                <div class="min-w-0">
+                    <p class="font-semibold">{{ eReceiptNotice.title }}</p>
+                    <p v-for="line in eReceiptNotice.lines" :key="line" class="mt-0.5 break-words">{{ line }}</p>
+                </div>
+            </div>
             <div class="modal-body text-heading">
                 <div class="text-center">
                     <h3 class="text-[26px] leading-none font-extrabold tracking-[0.3em] ps-[0.3em] text-heading">
@@ -117,7 +127,17 @@
                                     {{ $t('label.discount') }}
                                 </td>
                                 <td class="py-[3px] text-end text-[11px] font-semibold tabular-nums text-heading">
-                                    {{ order.discount_currency_price }}
+                                    <!-- Taken off the bill: printed with a minus, as the adjustment is with a plus. -->
+                                    {{ order.discount > 0 ? '−' : '' }}{{ order.discount_currency_price }}
+                                </td>
+                            </tr>
+                            <!-- Added to round the bill up to a whole taka (PosRounding). -->
+                            <tr v-if="order.rounding > 0" data-test="receipt-rounding">
+                                <td class="py-[3px] text-start text-[10px] font-semibold uppercase tracking-[0.12em] text-paragraph">
+                                    {{ $t('label.rounding_adjustment') }}
+                                </td>
+                                <td class="py-[3px] text-end text-[11px] font-semibold tabular-nums text-heading">
+                                    +{{ order.rounding_currency_price }}
                                 </td>
                             </tr>
                         </tbody>
@@ -197,11 +217,16 @@
 <script>
 import print from "vue3-print-nb";
 import appService from "../../../services/appService";
+import { notice } from "./posEReceipt";
+import { tr as saleTr } from "../posOrders/posSaleText";
 
 export default {
     name: "ReceiptComponent",
     props: {
-        order: Object
+        order: Object,
+        // What became of this sale's e-receipt - { state, phone, reason } -
+        // or null for a sale that did not ask for one (PosComponent).
+        eReceipt: { type: Object, default: null },
     },
     data() {
         return {
@@ -237,6 +262,10 @@ export default {
         // handed over are "Received" rather than "Cash".
         isSplit: function () {
             return Array.isArray(this.order.pos_payments) && this.order.pos_payments.length > 0;
+        },
+        // The line above the bill: sending, sent, not sent (and why), or not known.
+        eReceiptNotice: function () {
+            return this.eReceipt ? notice(this.eReceipt, saleTr) : null;
         },
     },
     mounted() {

@@ -63,13 +63,39 @@ class ScheduleFallback
         return [
             'meta-events' => [60, fn () => self::sendMetaEvents()],
             'tiktok-events' => [60, fn () => self::sendTikTokEvents()],
+            'placed-order-notifications' => [60, fn () => \App\Services\PlacedOrderNotifications::deliver()],
+            // The text to a shopper who left checkout unfinished five minutes
+            // ago. Up here with the per-minute jobs: it is worth nothing late.
+            'checkout-lead-sms' => [60, fn () => Artisan::call('checkout-leads:sms')],
+            // Steadfast parcel statuses for the Online Orders list (and the
+            // order turning Delivered when Steadfast delivered it).
+            'steadfast-status' => [600, fn () => Artisan::call('steadfast:sync-status', ['--limit' => 40])],
             'product-feed' => [3600, fn () => Artisan::call('feeds:products')],
-            'sitemap' => [86400, fn () => Artisan::call('sitemap:generate')],
+            // The same quarter-hourly check the cron runs: a few aggregate
+            // queries, and the build only when something listed changed or a
+            // new day began (GenerateSitemap --if-changed).
+            'sitemap' => [900, fn () => Artisan::call('sitemap:generate', ['--if-changed' => true])],
             'llms' => [86400, fn () => Artisan::call('seo:llms')],
             'seo-generate' => [86400, fn () => Artisan::call('seo:generate')],
             'indexnow' => [3600, fn () => Artisan::call('indexnow:submit')],
             'search-log-prune' => [86400, fn () => Artisan::call('search-log:prune')],
             'review-reminders' => [3600, fn () => Artisan::call('reviews:remind')],
+            // Till receipt links past their three days. They already refuse
+            // to open; this erases them. One indexed UPDATE.
+            'receipt-links' => [3600, fn () => PosReceipt::destroyExpired()],
+            // "Incomplete order" Telegram alert for a checkout saved mid-way.
+            'checkout-lead-alerts' => [300, fn () => Artisan::call('checkout-leads:notify')],
+            // Clears out checkout_leads rows not seen in 90 days.
+            'checkout-lead-prune' => [86400, fn () => Artisan::call('checkout-leads:prune')],
+            // The AI adviser's chats older than 60 days (never what she was taught).
+            'adviser-prune' => [86400, fn () => Artisan::call('adviser:prune')],
+            // Last on purpose: the MySQL cache table growing for ever matters,
+            // but never before an ad event, the feed or a review reminder.
+            'cache-prune' => [86400, fn () => CachePrune::expired()],
+            // After the cache prune, so this is the very last thing a page
+            // view ever pays for: nothing breaks while an abandoned draft sits
+            // in the orders table for one more day.
+            'orders-sweep-drafts' => [86400, fn () => Artisan::call('orders:sweep-drafts')],
         ];
     }
 
@@ -98,6 +124,15 @@ class ScheduleFallback
                 } catch (\Throwable $e) {
                     Log::warning("Scheduled task fallback '{$name}' failed: " . $e->getMessage());
                 }
+
+                // One job per request. Claiming all nine at once held a single
+                // PHP worker for minutes - the feed, the sitemap, seo:generate
+                // over the whole catalogue and the review SMS back to back -
+                // on a plan with sixty of them. The rest get the next page
+                // view, which is why the per-minute event senders are first in
+                // tasks(): they must not queue behind the daily SEO jobs.
+                // Outside the try: a task that failed still used up its turn.
+                break;
             }
         } catch (\Throwable $e) {
             Log::warning('Scheduled task fallback skipped: ' . $e->getMessage());

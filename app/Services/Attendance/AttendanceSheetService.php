@@ -101,7 +101,7 @@ class AttendanceSheetService
 
         $cells   = [];
         $details = [];
-        $totals  = ['present' => 0, 'absent' => 0, 'leave' => 0];
+        $totals  = ['present' => 0, 'absent' => 0, 'leave' => 0, 'late' => 0, 'fine' => 0];
 
         foreach ($kinds as $date => $kind) {
             $record = $records->get($date);
@@ -109,9 +109,15 @@ class AttendanceSheetService
             if ($record) {
                 $cells[] = self::MARKS[(int) $record->status] ?? self::BLANK;
                 $totals[$record->state()] = ($totals[$record->state()] ?? 0) + 1;
+                if ((int) $record->fine > 0 || (int) $record->late_minutes > 0) {
+                    $totals['late']++;
+                    $totals['fine'] += (int) $record->fine;
+                }
                 $details[$date] = [
                     'source' => $record->sourceName(),
                     'time'   => $record->signed_in_time,
+                    'late_minutes' => $record->late_minutes,
+                    'fine'         => $record->fine,
                     'note'   => $record->note,
                     'by'     => $record->recorded_by ? ($actors[$record->recorded_by] ?? null) : null,
                     'at'     => $record->recorded_at,

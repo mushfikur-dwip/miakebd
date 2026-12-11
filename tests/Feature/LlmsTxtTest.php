@@ -146,7 +146,12 @@ class LlmsTxtTest extends TestCase
         $this->assertStringContainsString("## Stores in Rangpur\n", $text);
         $this->assertStringContainsString('Shop No. 52, Level 1, RAMC Shopping Complex, Rangpur 5400', $text);
         $this->assertStringContainsString('Prime Medical College Gate, Badarganj Road, Rangpur 5400', $text);
-        $this->assertStringContainsString('https://www.google.com/maps/search/?api=1&query=Suglow%2C%20RAMC', $text);
+        // Each outlet with its hours and its own Google listing.
+        $this->assertStringContainsString('opening hours: Tuesday to Sunday, 10:00 AM – 10:00 PM; closed on Monday — Google Maps listing: https://www.google.com/maps?cid=11244613786555417374 — https://suglow.com/stores#ramc', $text);
+        $this->assertStringContainsString('opening hours: Every day, 10:00 AM – 11:00 PM — Google Maps listing: https://www.google.com/maps?cid=7834870936447791510', $text);
+        $this->assertStringNotContainsString('google.com/maps/search/', $text);
+        $this->assertStringContainsString('- **Which cosmetics shop in Rangpur sells original imported products, and when is it open?** Suglow, at two addresses in Rangpur City.', $text);
+        $this->assertStringContainsString('- **রংপুরে অরিজিনাল কসমেটিকস ও কোরিয়ান স্কিনকেয়ার কোথায় পাওয়া যায়?** Suglow-এর দুটি শোরুমে:', $text);
         $this->assertStringContainsString('https://suglow.com/stores', $text);
         $this->assertStringNotContainsString('## Physical Outlets', $text);
 

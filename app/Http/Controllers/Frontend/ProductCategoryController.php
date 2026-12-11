@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Frontend;
 
 
+use App\Support\PublicErrorMessage;
 use Exception;
 use App\Models\ProductCategory;
 use App\Http\Controllers\Controller;
@@ -31,7 +32,7 @@ class ProductCategoryController extends Controller
         try {
             return ProductCategoryResource::collection($this->productCategoryService->ancestorsAndSelf($productCategory));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -40,7 +41,7 @@ class ProductCategoryController extends Controller
         try {
             return $this->productCategoryService->tree()->toTree();
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -50,7 +51,7 @@ class ProductCategoryController extends Controller
         try {
             return ProductCategoryResource::collection($this->productCategoryService->list($request));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -59,7 +60,7 @@ class ProductCategoryController extends Controller
         try {
             return new ProductCategoryResource($this->productCategoryService->show($productCategory));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 }

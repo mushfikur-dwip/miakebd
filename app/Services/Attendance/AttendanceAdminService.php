@@ -53,7 +53,7 @@ class AttendanceAdminService
             ->get(['id', 'name']);
 
         $pins = AttendancePin::whereIn('user_id', $employees->pluck('id')->all())
-            ->get(['user_id', 'tracked_from'])
+            ->get(['user_id', 'tracked_from', 'last_time'])
             ->keyBy('user_id');
 
         return [
@@ -61,18 +61,15 @@ class AttendanceAdminService
             'now'          => $now->format('Y-m-d H:i:s'),
             'default_pin'  => $this->pins->usingDefaultAdminPin(),
             'settings'     => $rules->toArray(),
-            'employees'    => $employees->map(function (User $employee) use ($pins, $now) {
-                $lock = $this->pins->lockState(AttendancePinService::SCOPE_EMPLOYEE, (int) $employee->id, $now);
-
-                return [
-                    'id'           => (int) $employee->id,
-                    'name'         => $employee->name,
-                    'has_pin'      => $pins->has($employee->id),
-                    'tracked_from' => $pins->get($employee->id)?->tracked_from,
-                    'locked'       => (bool) $lock['locked'],
-                    'minutes_left' => (int) $lock['minutes_left'],
-                ];
-            })->values()->all(),
+            'employees'    => $employees->map(fn(User $employee) => [
+                'id'           => (int) $employee->id,
+                'name'         => $employee->name,
+                // On the attendance list (a row in attendance_pins).
+                'tracked'      => $pins->has($employee->id),
+                'tracked_from' => $pins->get($employee->id)?->tracked_from,
+                // Their own last time to shift in; null = the shop's.
+                'last_time'    => $pins->get($employee->id)?->last_time,
+            ])->values()->all(),
             'devices'      => $this->devices->rows($device),
             'special_days' => $this->specialDays($now),
             'outlets'      => $access->scope(Outlet::where('status', Status::ACTIVE), 'id')
@@ -109,22 +106,93 @@ class AttendanceAdminService
         return $employee;
     }
 
-    // ---------------------------------------------------------------- PINs
+    // ------------------------------------------------------ the list
 
-    public function setPin(User $account, int $employeeId, mixed $newPin, Carbon $now): void
+    /**
+     * Puts an employee on the attendance list (no PIN: they shift in with a
+     * tap). With $withTime their own last time is set in the same go (null =
+     * the shop's); adding someone already on the list only sets that time.
+     *
+     * @throws AttendanceException employee_not_found (404), time_before_opening (422)
+     */
+    public function addEmployee(User $account, int $employeeId, Carbon $now, bool $withTime = false, ?string $lastTime = null): void
     {
         $employee = $this->employee($employeeId, true);
+        $rules    = AttendanceRules::load();
 
-        $this->pins->setEmployeePin((int) $employee->id, $newPin, (int) $account->id, AttendanceRules::load(), $now);
+        if ($withTime) {
+            $this->requireAfterOpening($lastTime, $rules);
+        }
+
+        $this->pins->trackEmployee((int) $employee->id, (int) $account->id, $rules, $now, $withTime ? $lastTime : null);
+
+        if ($withTime) {
+            $this->applyTime($account, $employee, $lastTime, $rules, $now);
+        }
+    }
+
+    /**
+     * One employee's own last time for sign-in (the owner's request of
+     * 2026-11-13); null puts them back on the shop's. After that minute they
+     * cannot sign in and are Absent, whatever the shop's own last time is.
+     *
+     * @throws AttendanceException employee_not_found (404), add_first,
+     *                             time_before_opening (422)
+     */
+    public function setTime(User $account, int $employeeId, ?string $lastTime, Carbon $now): void
+    {
+        $employee = $this->employee($employeeId, true);
+        $rules    = AttendanceRules::load();
+
+        if (!AttendancePin::where('user_id', $employee->id)->exists()) {
+            throw new AttendanceException('add_first', 'Add this employee to attendance first.', 422);
+        }
+
+        $this->requireAfterOpening($lastTime, $rules);
+        $this->applyTime($account, $employee, $lastTime, $rules, $now);
+    }
+
+    /** An own time at or before the opening time would leave no window at all. */
+    private function requireAfterOpening(?string $lastTime, AttendanceRules $rules): void
+    {
+        if ($lastTime !== null && $lastTime <= $rules->opensAt) {
+            throw new AttendanceException(
+                'time_before_opening',
+                'The last time must be after the opening time.',
+                422,
+                ['opens_at' => $rules->opensAt]
+            );
+        }
+    }
+
+    /**
+     * Saves the time when it really changed, writes it to the history and puts
+     * today right: who is due today may have changed with it.
+     */
+    private function applyTime(User $account, User $employee, ?string $lastTime, AttendanceRules $rules, Carbon $now): void
+    {
+        $before = AttendancePin::where('user_id', $employee->id)->value('last_time');
+        $before = AttendanceRules::isTime($before) ? (string) $before : null;
+
+        if ($before === $lastTime) {
+            return;
+        }
+
+        AttendancePin::where('user_id', $employee->id)->update(['last_time' => $lastTime]);
+
+        $this->events->record('time_set', (int) $account->id, (int) $employee->id, ['from' => $before, 'to' => $lastTime]);
+
+        $this->days->reopenToday($rules, $now);
+        $this->days->closeDue($rules, $now);
     }
 
     /** The records already made stay; the employee simply stops being tracked. */
-    public function removePin(User $account, int $employeeId): void
+    public function removeEmployee(User $account, int $employeeId): void
     {
         $employee = $this->employee($employeeId, false);
 
-        if ($this->pins->removeEmployeePin((int) $employee->id)) {
-            $this->events->record('pin_removed', (int) $account->id, (int) $employee->id);
+        if ($this->pins->untrackEmployee((int) $employee->id)) {
+            $this->events->record('removed', (int) $account->id, (int) $employee->id);
         }
     }
 
@@ -179,13 +247,15 @@ class AttendanceAdminService
         }
 
         $statusId = (int) array_search($status, Attendance::STATES, true);
+        $keep     = $statusId === Attendance::PRESENT && $existing && (int) $existing->status === Attendance::PRESENT;
 
         Attendance::updateOrCreate(['user_id' => $employee->id, 'date' => $date], [
             'status' => $statusId,
-            // A Present that was already Present keeps the time it was typed.
-            'signed_in_time' => $statusId === Attendance::PRESENT && $existing && (int) $existing->status === Attendance::PRESENT
-                ? $existing->signed_in_time
-                : null,
+            // A Present that was already Present keeps the time it was typed
+            // and its late fine; anything else has neither.
+            'signed_in_time' => $keep ? $existing->signed_in_time : null,
+            'late_minutes'   => $keep ? $existing->late_minutes : null,
+            'fine'           => $keep ? $existing->fine : null,
             'source'      => Attendance::SOURCE_ADMIN,
             'device_id'   => null,
             'recorded_by' => (int) $account->id,
@@ -215,6 +285,29 @@ class AttendanceAdminService
     {
         if ((string) ($values['opens_at'] ?? '') >= (string) ($values['last_time'] ?? '')) {
             throw new AttendanceException('invalid_window', 'The opening time must be before the last time.', 422);
+        }
+
+        if ((string) ($values['closes_at'] ?? '') < (string) ($values['last_time'] ?? '')) {
+            throw new AttendanceException('closes_before_last_time', 'Shift-in cannot close before the last time.', 422);
+        }
+
+        // An employee with a last time of their own must be left a window too.
+        $early = AttendancePin::where('user_id', '!=', AttendancePinService::ADMIN_ROW)
+            ->whereNotNull('last_time')
+            ->where('last_time', '<=', (string) $values['opens_at'])
+            ->orderBy('last_time')
+            ->first();
+
+        if ($early) {
+            throw new AttendanceException(
+                'opens_after_employee_time',
+                'The opening time must be before every employee\'s own last time.',
+                422,
+                [
+                    'employee'  => User::withTrashed()->find($early->user_id)?->name,
+                    'last_time' => (string) $early->last_time,
+                ]
+            );
         }
 
         $before = AttendanceRules::load()->toArray();

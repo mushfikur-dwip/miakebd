@@ -42,7 +42,7 @@
                 </button>
             </form>
             <small class="db-field-alert" v-if="couponError">{{ couponError }}</small>
-            <p v-else-if="isGuest && pendingCode" class="co-cpn-note" role="status">
+            <p v-else-if="needsAccount && pendingCode" class="co-cpn-note" role="status">
                 {{ $t('message.coupon_after_account', { code: pendingCode }) }}
             </p>
 
@@ -64,6 +64,7 @@ import alertService from "../../../services/alertService";
 import LoadingComponent from "../components/LoadingComponent.vue";
 import askEnum from "../../../enums/modules/askEnum";
 import GuestAccountComponent from "./GuestAccountComponent.vue";
+import couponHold from "../../../composables/couponHold";
 
 export default {
     name: "ExtraComponent",
@@ -84,6 +85,12 @@ export default {
             const user = this.$store.getters.authInfo;
             return !!user && parseInt(user.is_guest, 10) === askEnum.YES;
         },
+        // Who cannot USE a code yet: a guest session, and also a visitor who
+        // has no session at all (the cart and address steps used to hide the
+        // whole panel from them, which is most of the ads' traffic).
+        needsAccount: function () {
+            return this.isGuest || !this.$store.getters.authStatus;
+        },
         coupons: function () {
             return this.$store.getters['frontendCoupon/lists'];
         },
@@ -102,22 +109,31 @@ export default {
         // show as applied to a guest, who cannot use it: PaymentComponent sends
         // no coupon_id for a guest, and the order would then carry a discount
         // with no coupon behind it and be refused. Dropped here.
-        if (this.isGuest && this.hasCoupon) {
+        if (this.needsAccount && this.hasCoupon) {
             this.$store.dispatch("frontendCart/destroyCoupon").then().catch();
+        }
+
+        // A code typed on the step before: this panel is on both the cart and
+        // the address step and is destroyed in between, so the code waits in
+        // couponHold rather than in this component.
+        if (this.needsAccount) {
+            this.pendingCode = couponHold.held();
         }
 
         // The codes are public; guests see them too.
         this.loadCoupons();
     },
     watch: {
-        // The guest's account was just created in the panel below: use the
-        // code they tried. A watcher, not an event from the panel - the panel
-        // is removed in the same update that turns them into a customer, and
-        // an unmounted component's events are dropped.
-        isGuest: function (value, before) {
+        // The account now exists (the one-click panel below, or the guest form
+        // on the address step started a session): use the code they tried. A
+        // watcher, not an event from the panel - the panel is removed in the
+        // same update that turns them into a customer, and an unmounted
+        // component's events are dropped.
+        needsAccount: function (value, before) {
             if (before && !value && this.pendingCode) {
                 this.code = this.pendingCode;
                 this.pendingCode = null;
+                couponHold.release();
                 this.applyCoupon();
             }
         }
@@ -144,9 +160,10 @@ export default {
             // Coupons are used from an account. Keep the code, say so, and
             // bring the one-click account panel into view; the watcher above
             // applies the code once the account exists.
-            if (this.isGuest) {
+            if (this.needsAccount) {
                 this.couponError = "";
                 this.pendingCode = this.code;
+                couponHold.hold(this.code);
                 this.$nextTick(() => {
                     if (this.$refs.account) {
                         this.$refs.account.attention();
@@ -161,6 +178,7 @@ export default {
                 code: this.code
             }).then(res => {
                 this.couponError = "";
+                couponHold.release();
                 this.$store.dispatch("frontendCart/coupon", res.data.data);
                 this.loading.isActive = false;
                 alertService.success(this.$t('message.coupon_add'));
@@ -176,6 +194,7 @@ export default {
             this.loading.isActive = true;
             this.$store.dispatch("frontendCart/destroyCoupon").then(() => {
                 this.code = null;
+                couponHold.release();
                 this.loading.isActive = false;
                 alertService.success(this.$t('message.coupon_delete'));
             }).catch(() => {

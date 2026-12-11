@@ -60,6 +60,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // QueueLandingEvents reports the landing page's PageView/ViewContent
         // from the server, after the response - see App\Support\LandingEvents.
         $middleware->web(append: [
+            // /public/product/x -> /product/x, 301. See the class.
+            \App\Http\Middleware\RedirectPublicPrefix::class,
             CaptureMetaClickIds::class,
             CaptureTikTokClickId::class,
             \App\Http\Middleware\QueueLandingEvents::class,

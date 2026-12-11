@@ -144,26 +144,24 @@ class BrandMetaResolver
         // itself as a separate page.
         $slug = $brand->slug;
 
-        $products = Product::query()
-            ->where('product_brand_id', $brand->id)
-            ->where('status', Status::ACTIVE)
-            ->storefront()
-            ->whereNotNull('slug')
-            ->where('slug', '<>', '');
+        $products = self::onSale()->where('product_brand_id', $brand->id);
 
         $count = (clone $products)->count();
 
         $sample = (clone $products)
-            ->with('variations')
-            ->select(['id', 'name', 'slug', 'selling_price', 'variation_price', 'discount', 'offer_start_date', 'offer_end_date'])
+            // select() BEFORE withSum(): select() replaces the column list,
+            // so the stock sum's subquery would be thrown away the other way
+            // round and every row would report "out of stock".
+            ->select(['id', 'name', 'slug', 'selling_price', 'variation_price', 'discount', 'offer_start_date',
+                'offer_end_date', 'product_brand_id', 'can_purchasable', 'show_stock_out'])
+            // media/brand and the stock sum for SeoSchema::sampleRow: three
+            // queries for the page, none per product, cached for 30 minutes.
+            ->with(['media', 'brand', 'variations'])
+            ->withSum('stockItems', 'quantity')
             ->orderByDesc('id')
             ->limit(self::SAMPLE_PRODUCTS)
             ->get()
-            ->map(fn ($product) => [
-                'name'  => SeoSchema::cleanName($product->name),
-                'url'   => rtrim((string) config('app.url'), '/') . '/product/' . rawurlencode($product->slug),
-                'price' => SeoSchema::pricing($product)['current'],
-            ])
+            ->map(fn ($product) => SeoSchema::sampleRow($product))
             ->all();
 
         [$min, $max, $cheapest, $dearest] = CollectionSeo::prices($products);
@@ -209,6 +207,9 @@ class BrandMetaResolver
             'url'         => self::url($slug),
             'count'       => $count,
             'price_range' => CollectionSeo::range($min, $max),
+            // When anything on this page last changed, for the CollectionPage
+            // dateModified. One aggregate query, behind the 30-minute cache.
+            'updated_at'  => $count > 0 ? SeoSchema::highWaterMark($products) : null,
             'products'    => $sample,
             'content'     => $content,
             // The owner's first paragraph about the brand, for llms.txt.
@@ -217,6 +218,44 @@ class BrandMetaResolver
             // never 404s - but it is kept out of the index as a thin page.
             'robots'      => $count > 0 ? 'index, follow, max-image-preview:large' : 'noindex, follow',
         ];
+    }
+
+    /** What a brand page lists: active, on the website, with a slug to link to. */
+    private static function onSale(): \Illuminate\Database\Eloquent\Builder
+    {
+        return Product::query()
+            ->where('status', Status::ACTIVE)
+            ->storefront()
+            ->whereNotNull('slug')
+            ->where('slug', '<>', '');
+    }
+
+    /**
+     * Each brand page's newest product, keyed by brand slug: the date the
+     * page states as its dateModified (build() above), worked out now in one
+     * grouped query rather than read from 118 half-hour caches. For the
+     * sitemap, which used the brand row's own date - 2026-08-01 for brands
+     * whose products had changed that week.
+     *
+     * @return array<string, \Illuminate\Support\Carbon>
+     */
+    public static function lastModifiedBySlug(): array
+    {
+        $dates = self::onSale()
+            ->whereNotNull('product_brand_id')
+            ->groupBy('product_brand_id')
+            ->toBase()
+            ->selectRaw('product_brand_id, max(updated_at) as last_modified')
+            ->pluck('last_modified', 'product_brand_id');
+
+        $result = [];
+        foreach (ProductBrand::query()->whereIn('id', $dates->keys()->all())->pluck('slug', 'id') as $id => $slug) {
+            if (filled($slug) && filled($dates[$id] ?? null)) {
+                $result[(string) $slug] = \Illuminate\Support\Carbon::parse($dates[$id]);
+            }
+        }
+
+        return $result;
     }
 
     public static function forget(?string $slug): void
@@ -285,6 +324,12 @@ class BrandMetaResolver
             'breadcrumb'  => ['@id' => $meta['url'] . '#breadcrumb'],
         ];
 
+        // When a product on this page last changed - the same timestamp the
+        // sitemap publishes for it.
+        if ($modified = SeoSchema::isoDate($meta['updated_at'] ?? null)) {
+            $collection['dateModified'] = $modified;
+        }
+
         if (!empty($meta['products'])) {
             $collection['mainEntity'] = ['@id' => $meta['url'] . '#products'];
         }
@@ -324,12 +369,7 @@ class BrandMetaResolver
                 'name'            => $meta['name'] . ' products',
                 'numberOfItems'   => $meta['count'],
                 'itemListElement' => array_values(array_map(
-                    fn ($product, $index) => [
-                        '@type'    => 'ListItem',
-                        'position' => $index + 1,
-                        'name'     => $product['name'],
-                        'url'      => $product['url'],
-                    ],
+                    fn ($product, $index) => SeoSchema::listItem($product, $index + 1),
                     $meta['products'],
                     array_keys($meta['products'])
                 )),

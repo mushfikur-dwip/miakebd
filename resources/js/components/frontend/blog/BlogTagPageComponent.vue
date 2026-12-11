@@ -18,7 +18,7 @@
                     </nav>
 
                     <header class="mb-6 sm:mb-8">
-                        <span class="mb-2 inline-block rounded-full bg-primary-slate px-3 py-1 text-xs font-semibold text-primary">
+                        <span class="mb-2 inline-block rounded-full bg-primary-slate px-3 py-1 text-xs font-semibold text-primary-dark">
                             {{ $t("label.concern") }}
                         </span>
                         <h1 class="mb-1 text-2xl sm:text-4xl font-bold capitalize text-heading">{{ tag.name }}</h1>

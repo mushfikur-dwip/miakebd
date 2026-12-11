@@ -35,8 +35,11 @@ class EmployeeController extends AdminController implements HasMiddleware
         return [
             new Middleware('permission:employees', only: ['index']),
             new Middleware('permission:employees', only: ['export']),
-            new Middleware('permission:employees', only: ['changePassword']),
-            new Middleware('permission:employees', only: ['changeImage']),
+            // Writes, so the edit permission - not `employees`, the list
+            // permission they used to share with index() and export(). A
+            // staff-list viewer could reset every colleague's password.
+            new Middleware('permission:employees_edit', only: ['changePassword']),
+            new Middleware('permission:employees_edit', only: ['changeImage']),
             new Middleware('permission:employees', only: ['myOrder']),
             new Middleware('permission:employees_create', only: ['store']),
             new Middleware('permission:employees_edit', only: ['update']),

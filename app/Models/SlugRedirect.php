@@ -15,6 +15,8 @@ class SlugRedirect extends Model
 {
     public const PRODUCT_CATEGORY = 'product_category';
     public const PRODUCT_BRAND = 'product_brand';
+    /** A product whose name was corrected (App\Support\MovedProduct). */
+    public const PRODUCT = 'product';
 
     protected $fillable = ['type', 'from_slug', 'to_slug'];
 

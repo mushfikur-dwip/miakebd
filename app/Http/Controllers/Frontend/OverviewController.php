@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Frontend;
 
+use App\Support\PublicErrorMessage;
 use Exception;
 use App\Services\OverviewService;
 use App\Http\Controllers\Controller;
@@ -20,7 +21,7 @@ class OverviewController extends Controller
         try {
             return ['data' => ['total_orders' => $this->overviewService->totalOrders()]];
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -29,7 +30,7 @@ class OverviewController extends Controller
         try {
             return ['data' => ['total_completed_orders' => $this->overviewService->totalCompletedOrders()]];
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -38,7 +39,7 @@ class OverviewController extends Controller
         try {
             return ['data' => ['total_returned_orders' => $this->overviewService->totalReturnedOrders()]];
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -47,7 +48,7 @@ class OverviewController extends Controller
         try {
             return ['data' => ['wallet_balance' => $this->overviewService->walletBalance()]];
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 }

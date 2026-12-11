@@ -452,6 +452,14 @@ export default {
                     this.$emit("saved", false);
                     return;
                 }
+                if (res.replayed) {
+                    // The first try had reached the server and this one saved
+                    // nothing: no tick, so an entry meant as another one is
+                    // not taken as added.
+                    alertService.info(tr("already_saved"));
+                    this.$emit("saved", true);
+                    return;
+                }
                 if (this.action.type === "add") {
                     // The page shows the big green tick for this one.
                     this.$emit("saved", true, { kind: "add", account: this.form.account, amount: Number(this.form.amount) });

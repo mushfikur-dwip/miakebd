@@ -33,6 +33,7 @@ use App\Libraries\QueryExceptionLibrary;
 use App\Http\Requests\OrderStatusRequest;
 use App\Http\Requests\PaymentStatusRequest;
 use App\Support\BranchAccess;
+use App\Support\OrderTotals;
 
 class OrderService
 {
@@ -197,8 +198,14 @@ class OrderService
     public function posOrderStore(PosOrderRequest $request): object
     {
         try {
+            // "E-receipt" in the payment box. It is this sale's message, not
+            // something the sale keeps: it travels to the SMS below and is
+            // left out of what is saved.
+            $eReceipt = $request->boolean('e_receipt');
+
             DB::transaction(function () use ($request) {
                 $validated = $request->validated();
+                unset($validated['e_receipt']);
                 $tenders   = [];
                 if ((int) $validated['pos_payment_method'] === PosPaymentMethod::SPLIT) {
                     // Paid by several methods: the parts become rows of their
@@ -234,6 +241,13 @@ class OrderService
                 $products = json_decode($request->products);
                 $changes  = [];
                 if (!blank($products)) {
+                    // The guard the storefront lines already go through: a
+                    // whole quantity of at least one. -quantity is written
+                    // straight into the stock row below and StockGuard only
+                    // refuses movements that end below zero, so a negative line
+                    // used to ADD stock with no entry and no PIN.
+                    OrderTotals::assertQuantities((array) $products);
+
                     foreach ($products as $product) {
                         $stockId = Stock::create([
                             'product_id'      => $product->product_id,
@@ -301,7 +315,7 @@ class OrderService
             // on the spinner for all of it.
             $orderId = $this->order->id;
             app()->terminating(fn() => SendPosOrderTelegram::dispatch(['order_id' => $orderId]));
-            app()->terminating(fn() => SendPosOrderSms::dispatch(['order_id' => $orderId]));
+            app()->terminating(fn() => SendPosOrderSms::dispatch(['order_id' => $orderId, 'e_receipt' => $eReceipt]));
             return $this->order;
         } catch (Exception $exception) {
             DB::rollBack();

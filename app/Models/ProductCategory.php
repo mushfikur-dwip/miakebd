@@ -35,6 +35,27 @@ class ProductCategory extends Model implements HasMedia
     ];
     protected $appends = array('cover');
 
+    protected static function booted(): void
+    {
+        // The fashion department is read from this table and remembered
+        // (App\Support\Fashion): a category that is added, renamed, moved,
+        // switched off or removed must show on /fashion on the next request.
+        static::saved(fn () => \App\Support\Fashion::forget());
+        static::deleted(fn () => \App\Support\Fashion::forget());
+    }
+
+    /**
+     * The wide picture across the top of the category's page - and, on the
+     * Fashion category, the banner of /fashion. Null until one is uploaded:
+     * unlike the square picture it has no placeholder to fall back on.
+     */
+    public function getBannerAttribute(): ?string
+    {
+        $media = $this->getMedia('product-category-banner')->last();
+
+        return $media ? $this->conversionUrl($media, 'banner', 'images/default/category/cover.png') : null;
+    }
+
     public function getThumbAttribute(): string
     {
         return $this->conversionUrl(
@@ -62,8 +83,14 @@ class ProductCategory extends Model implements HasMedia
      */
     public function registerMediaConversions(?Media $media = null): void
     {
-        $this->addMediaConversion('thumb')->fit(Fit::Crop, 400, 400)->keepOriginalImageFormat()->sharpen(10);
-        $this->addMediaConversion('cover')->fit(Fit::Crop, 720, 720)->keepOriginalImageFormat()->sharpen(10);
+        $this->addMediaConversion('thumb')->fit(Fit::Crop, 400, 400)->keepOriginalImageFormat()->sharpen(10)
+            ->performOnCollections('product-category');
+        $this->addMediaConversion('cover')->fit(Fit::Crop, 720, 720)->keepOriginalImageFormat()->sharpen(10)
+            ->performOnCollections('product-category');
+        // The banner is shown whole, never cropped: only made smaller when
+        // the upload is wider than any screen needs.
+        $this->addMediaConversion('banner')->fit(Fit::Max, 1920, 1920)->keepOriginalImageFormat()
+            ->performOnCollections('product-category-banner');
     }
 
     public function products(): \Illuminate\Database\Eloquent\Relations\HasMany

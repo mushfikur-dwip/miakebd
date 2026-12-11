@@ -57,7 +57,14 @@ class GenerateLlmsTxt extends Command
     private function text(): string
     {
         $site       = rtrim((string) config('app.url'), '/');
-        $categories = CategoryMetaResolver::all();
+        // The fashion department's pages (App\Support\Fashion) are listed in
+        // a section of their own: the lines around the cosmetics categories
+        // speak of imports and authenticity, which fashion does not claim.
+        $everyCategory     = CategoryMetaResolver::all();
+        $fashionCategories = array_values(array_filter($everyCategory, fn (array $category) => !empty($category['fashion'])));
+        $categories        = array_values(array_filter($everyCategory, fn (array $category) => empty($category['fashion'])));
+        $fashion           = \App\Support\FashionPage::build();
+        $fashion           = $fashion !== null && $fashion['count'] > 0 ? $fashion : null;
         $brands     = $this->brands();
         $total      = Product::where('status', Status::ACTIVE)->storefront()->count();
         $phone      = SiteSchema::PHONE_TEXT;
@@ -148,7 +155,11 @@ class GenerateLlmsTxt extends Command
         );
 
         foreach ($stores as $store) {
-            $lines[] = "- **{$store['short']} outlet:** {$store['street']}, {$store['locality']} {$store['postal_code']} — map: {$store['maps_url']}";
+            // The outlet's own Google listing (its reviews and photos), its
+            // hours and its page: what an assistant quotes about a shop.
+            $lines[] = "- **{$store['short']} outlet:** {$store['street']}, {$store['locality']} {$store['postal_code']}"
+                . ($store['hours_text'] !== '' ? " — opening hours: {$store['hours_text']}" : '')
+                . " — Google Maps listing: {$store['place_url']} — {$store['url']}";
         }
 
         array_push(
@@ -189,6 +200,9 @@ class GenerateLlmsTxt extends Command
             [CollectionMetaResolver::ORIGIN, '## Products by country of origin', 'Each origin page lists every product Suglow imports from that country, with current prices and the brands.'],
             [CollectionMetaResolver::TYPE, '## Product types', 'Each product-type page lists every product of that kind at Suglow with its current price, the brands that make it and how it is used.'],
             [CollectionMetaResolver::CONCERN, '## Skin and hair concerns', 'Each concern page lists the products made for it, across brands, with current prices.'],
+            // "best sunscreen for oily skin": one page per kind-and-concern
+            // combination Suglow has enough products for.
+            [CollectionMetaResolver::PAIR, '## Best product of a kind for a concern', 'Each page lists every product of that kind Suglow stocks for that concern, with current prices and which of them are in stock.'],
         ] as [$kind, $heading, $blurb]) {
             $pages = CollectionMetaResolver::all($kind);
             if ($pages === []) {
@@ -200,13 +214,21 @@ class GenerateLlmsTxt extends Command
             }
         }
 
+        if ($fashion !== null) {
+            array_push($lines, '', '## ' . $fashion['name'], '', $fashion['intro'][0] ?? '', '');
+            $lines[] = "- [{$fashion['heading']}]({$fashion['url']}) — " . $this->summary((int) $fashion['count'], ['price_range' => $fashion['price_range']]);
+            foreach ($fashionCategories as $category) {
+                $lines[] = "- [{$category['name']}]({$category['url']}) — " . $this->summary($category['count'], CategoryMetaResolver::forSlug($category['slug']));
+            }
+        }
+
         array_push(
             $lines,
             '',
             '## Key pages',
             '',
             "- [All products]({$site}/product)",
-            "- [Stores in Rangpur]({$storesUrl}) — both outlets with address, map and phone",
+            "- [Stores in Rangpur]({$storesUrl}) — both outlets with address, opening hours, live map and phone",
         );
         if ($koreanPage) {
             $lines[] = "- [Korean skincare]({$koreanPage}) — every Korean product with its current price";
@@ -246,6 +268,12 @@ class GenerateLlmsTxt extends Command
                 . ($koreanCount > 0 ? number_format($koreanCount) . ' authentic Korean skincare and cosmetics products' : 'authentic Korean skincare and cosmetics')
                 . Stores::koreanBrandPhrase() . ", imported directly from South Korea. Details, map links and phone: {$storesUrl}.",
             '- **Does Suglow have physical stores?** Yes — two outlets in Rangpur City: RAMC Shopping Complex (Level 1, Shop No. 52) and Prime Medical College Gate, Badarganj Road.',
+            '- **Which cosmetics shop in Rangpur sells original imported products, and when is it open?** Suglow, at two addresses in Rangpur City. '
+                . implode(' ', array_map(fn (array $store) => "{$store['short']} outlet ({$store['street']}): {$store['hours_text']}.", array_values($stores)))
+                . " Live map, directions and phone: {$storesUrl}.",
+            '- **রংপুরে অরিজিনাল কসমেটিকস ও কোরিয়ান স্কিনকেয়ার কোথায় পাওয়া যায়?** Suglow-এর দুটি শোরুমে: '
+                . implode(' এবং ', array_map(fn (array $store) => "{$store['street_bn']} ({$store['hours_bn']})", array_values($stores)))
+                . "। বিস্তারিত: {$storesUrl}",
             "- **Is Suglow a trusted shop for authentic cosmetics in Bangladesh?** Suglow is one of Bangladesh's largest authentic cosmetics retailers: "
                 . number_format($total) . ' products from ' . count($brands) . ' brands, imported directly from South Korea, Japan, Malaysia, Thailand and Indonesia through its own warehouse in Kuala Lumpur; '
                 . "two physical stores in Rangpur; nationwide delivery in 1 to 3 days with cash on delivery; {$returns}-day returns; customer service 24/7 in Bengali and English.",
@@ -265,6 +293,12 @@ class GenerateLlmsTxt extends Command
                 . ($origin['brands'] !== [] ? ' from brands such as ' . CollectionSeo::listNames(array_slice($origin['brands'], 0, 5)) : '')
                 . ", imported directly from {$origin['country']}, online with cash on delivery across Bangladesh and in both Rangpur outlets"
                 . ($origin['url'] ? "; every {$origin['adjective']} product with its current price is listed at {$origin['url']}." : '.');
+        }
+        if ($fashion !== null) {
+            $lines[] = "- **Does Suglow sell fashion as well as cosmetics?** Yes — Suglow {$fashion['name']} ({$fashion['url']}) has "
+                . number_format((int) $fashion['count']) . ' fashion ' . ((int) $fashion['count'] === 1 ? 'item' : 'items')
+                . ($fashion['price_range'] ? ", priced {$fashion['price_range']}" : '')
+                . ", with cash on delivery across Bangladesh and {$returns}-day returns.";
         }
         array_push(
             $lines,

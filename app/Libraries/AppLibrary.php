@@ -347,10 +347,24 @@ class AppLibrary
     }
 
 
-    public static function deleteDir($dirPath): void
+    /**
+     * $within confines the wipe: the directory must resolve inside that root,
+     * or nothing is deleted. The caller that passes it (deleting a language)
+     * builds the path from a database column, and this unlinks everything it
+     * finds - with no root given, one bad row took the uploads with it.
+     */
+    public static function deleteDir($dirPath, ?string $within = null): void
     {
         if (!is_dir($dirPath)) {
             throw new InvalidArgumentException("$dirPath must be a directory");
+        }
+        if ($within !== null) {
+            $resolved = realpath($dirPath);
+            $root     = realpath($within);
+
+            if ($resolved === false || $root === false || !str_starts_with($resolved, $root . DIRECTORY_SEPARATOR)) {
+                throw new InvalidArgumentException("$dirPath is outside $within");
+            }
         }
         if (!str_ends_with($dirPath, '/')) {
             $dirPath .= '/';
@@ -358,7 +372,7 @@ class AppLibrary
         $files = glob($dirPath . '*', GLOB_MARK);
         foreach ($files as $file) {
             if (is_dir($file)) {
-                self::deleteDir($file);
+                self::deleteDir($file, $within);
             } else {
                 unlink($file);
             }

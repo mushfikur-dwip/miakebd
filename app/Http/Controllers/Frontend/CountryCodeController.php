@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Frontend;
 
+use App\Support\PublicErrorMessage;
 use Exception;
 use App\Http\Controllers\Controller;
 use App\Services\CountryCodeService;
@@ -21,7 +22,7 @@ class CountryCodeController extends Controller
         try {
             return $this->countryCodeService->list();
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -31,7 +32,7 @@ class CountryCodeController extends Controller
         try {
             return new CountryCodeResource($this->countryCodeService->show($country));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
     public function callingCode($callingCode)
@@ -39,7 +40,7 @@ class CountryCodeController extends Controller
         try {
             return $this->countryCodeService->callingCode($callingCode);
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 }

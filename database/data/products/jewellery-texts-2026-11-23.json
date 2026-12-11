@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "about": "Jewellery department, 2026-11-23: new page text for the three products moving into Fashion > Jewellery whose own description and SEO text still called them a 100% authentic, imported personal care or hair care product. Written from the shop photo (Premium Ring, Baby Butterfly Hair Clips Set) and from the name alone (Mini Hair Claw Clips Jar: its photo shows a 'Cute Dino Toothpick Holder' advert). Applied with: php artisan products:apply-content --file=database/data/products/jewellery-texts-2026-11-23.json. A row is skipped when its description is no longer the one that was read (the replaces fingerprint).",
+  "products": [
+    {
+      "id": 2523,
+      "replaces": ["856e3a4589046fdc96f24d1e104e745bb05454ce"],
+      "description": "<p>🔥 A premium fashion ring for party, office and everyday wear</p><p><br></p><p>⭐ Highlights:</p><p>✔ Fashion ring, as pictured</p><p>✔ Gold-toned and silver-toned designs</p><p>✔ Small clear stones, some with a larger sky-blue or dark-blue stone</p><p>✔ Heart, flower and crown shapes in the range</p><p>✔ Cash on Delivery 💵 | Delivery All Over Bangladesh 🚚</p><p><br></p><p>📝 Description:</p><p>Premium Ring is a fashion ring. The shop photo shows the range of designs worn together on one hand: gold-toned and silver-toned bands set with small clear stones, some with a larger sky-blue or dark-blue stone, in shapes such as a heart, a flower and a crown. Premium Ring can be ordered from Suglow across Bangladesh with cash on delivery, along with the rest of your order.</p><p><br></p><p>🧴 How to use:</p><p>Slide the ring onto a finger to wear it.</p><p><br></p><p>🇧🇩 Premium Ring অর্ডার করুন Suglow থেকে — সারা বাংলাদেশে হোম ডেলিভারি, পণ্য হাতে পেয়ে টাকা দিন।</p>",
+      "seo": {
+        "title": "Premium Ring Price in Bangladesh | Suglow",
+        "description": "Buy this Premium Ring online in Bangladesh from Suglow. A fashion ring in gold-toned and silver-toned designs with clear or coloured stones, cash on delivery to every district.\n\nQ: What does Premium Ring look like?\nIt is a fashion ring. The photo shows gold-toned and silver-toned bands set with small clear stones, some with a larger sky-blue or dark-blue stone, in shapes such as a heart, a flower and a crown. Suglow delivers it across Bangladesh with cash on delivery.\n\nHow to use — Slide the ring onto a finger to wear it.\n\nProduct details — Suitable for: Worn on one finger",
+        "keywords": ["premium ring price in bangladesh", "premium ring", "ring price in bangladesh", "fashion ring bangladesh", "ladies ring price in bangladesh", "finger ring bd", "angti price bd", "আংটি দাম", "ring dam koto", "buy ring online bangladesh"]
+      }
+    },
+    {
+      "id": 2537,
+      "replaces": ["7a0b87aca23b39c55e8cbb8f1bce86957d68e6bf"],
+      "description": "<p>🔥 Soft bow-shaped hair clips with pearl drops for little girls</p><p><br></p><p>⭐ Highlights:</p><p>✔ Plush bow (butterfly) shape</p><p>✔ Brown and cream colours, as pictured</p><p>✔ White pearl beads and small gold-toned heart charms</p><p>✔ Metal clip at the back</p><p>✔ Cash on Delivery 💵 | Delivery All Over Bangladesh 🚚</p><p><br></p><p>📝 Description:</p><p>Baby Butterfly Hair Clips Set is a set of soft hair clips for little girls. The shop photo shows plush bows shaped like a butterfly's wings, in brown and in cream, each with white pearl beads at the centre or hanging below and small gold-toned heart charms, fixed on metal clips and sold on a card. Suglow delivers it across Bangladesh with cash on delivery.</p><p><br></p><p>🧴 How to use:</p><p>Open the clip, slide it into a small section of hair and press it shut.</p><p><br></p><p>🇧🇩 Baby Butterfly Hair Clips Set কিনুন Suglow থেকে — ক্যাশ অন ডেলিভারি, সারা বাংলাদেশে ফাস্ট হোম ডেলিভারি।</p>",
+      "seo": {
+        "title": "Baby Butterfly Hair Clips Set Price in Bangladesh | Suglow",
+        "description": "Baby Butterfly Hair Clips Set: plush bow-shaped clips in brown and cream with pearl beads and heart charms. Order online in Bangladesh from Suglow with cash on delivery nationwide.\n\nQ: What is Baby Butterfly Hair Clips Set?\nIt is a set of soft hair clips for little girls: plush bows shaped like butterfly wings, in brown and cream, with white pearl beads and small gold-toned heart charms on metal clips. People use them to hold a small section of hair in place.\n\nHow to use — Open the clip, slide it into a small section of hair and press it shut.\n\nProduct details — Suitable for: Little girls' hair",
+        "keywords": ["baby butterfly hair clips set price in bangladesh", "baby butterfly hair clips set", "butterfly hair clip price in bangladesh", "baby hair clip bd", "kids hair clips bd", "bow hair clip bangladesh", "hair clip price in bangladesh", "চুলের ক্লিপ দাম", "baby clip dam koto"]
+      }
+    },
+    {
+      "id": 2559,
+      "replaces": ["403d9256c1e0e7f3e56165323cc485a4c077c330"],
+      "description": "<p>🔥 A whole jar of mini claw clips in mixed colours</p><p><br></p><p>⭐ Highlights:</p><p>✔ Mini kakra (claw clips)</p><p>✔ Mixed pastel colours</p><p>✔ Many clips packed in one jar</p><p>✔ For small sections, front pieces and fine hair</p><p>✔ Cash on Delivery 💵 | Delivery All Over Bangladesh 🚚</p><p><br></p><p>📝 Description:</p><p>Mini Hair Claw Clips Jar is a jar of mini claw clips, called kakra, in mixed pastel colours such as pink, orange, purple and yellow. Each small clip opens like a claw to hold a section of hair, which suits front pieces, small sections and fine or children's hair. Suglow delivers it across Bangladesh with cash on delivery.</p><p><br></p><p>🧴 How to use:</p><p>Open the claw, place it over a small section of hair, and close to hold it.</p><p><br></p><p>🇧🇩 Mini Hair Claw Clips Jar কিনুন Suglow থেকে — ক্যাশ অন ডেলিভারি, সারা বাংলাদেশে ফাস্ট হোম ডেলিভারি।</p>",
+      "seo": {
+        "title": "Mini Hair Claw Clips Jar Price in Bangladesh | Suglow",
+        "description": "Mini Hair Claw Clips Jar: a jar of mini kakra (claw clips) in mixed pastel colours. Order online in Bangladesh from Suglow with cash on delivery nationwide.\n\nQ: What is Mini Hair Claw Clips Jar used for?\nIt is a jar of mini claw clips, called kakra, in mixed pastel colours. Each clip opens like a claw. People use them to hold small sections of hair, such as front pieces.\n\nHow to use — Open the claw, place it over a small section of hair, and close to hold it.\n\nProduct details — Suitable for: Small sections of hair",
+        "keywords": ["mini hair claw clips jar price in bangladesh", "mini hair claw clips jar", "mini kakra clip", "mini claw clip price in bd", "kakra jar bangladesh", "kakra dam", "hair claw clips bd", "কাকড়া দাম", "claw clip price in bangladesh"]
+      }
+    }
+  ]
+}

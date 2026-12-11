@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Frontend;
 
+use App\Support\PublicErrorMessage;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\PaginateRequest;
 use App\Http\Resources\CampaignProductResource;
@@ -31,7 +32,7 @@ class CampaignController extends Controller
         try {
             return CampaignResource::collection($this->campaignService->running($request));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -42,7 +43,7 @@ class CampaignController extends Controller
 
             return new CampaignResource($campaign);
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], $exception->getCode() ?: 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], $exception->getCode() ?: 422);
         }
     }
 
@@ -55,7 +56,7 @@ class CampaignController extends Controller
                 $this->campaignProductService->productWithPagination($request, $campaign)
             );
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], $exception->getCode() ?: 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], $exception->getCode() ?: 422);
         }
     }
 

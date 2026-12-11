@@ -19,6 +19,7 @@ use App\Models\PosPayment;
 use App\Models\PosSaleChange;
 use App\Models\Stock;
 use App\Support\CashException;
+use App\Support\CashViewLock;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -122,9 +123,24 @@ class CashLedgerService
         return $accounts;
     }
 
-    public function canSeeBalance(): bool
+    /**
+     * May open the branch's figures (cash-calculation_balance) - with the
+     * branch PIN; until then they see the drawer's available cash only.
+     */
+    public function mayUnlock(): bool
     {
         return (bool) Auth::user()?->checkPermissionTo('cash-calculation_balance');
+    }
+
+    /**
+     * The figures of a branch - its statement, sales, counts' results, history
+     * with running balances and the watch list - for a balance viewer who has
+     * typed that branch's PIN in this tab a few minutes ago (CashViewLock).
+     * Never without naming the branch.
+     */
+    public function canSeeBalance(?int $outletId = null): bool
+    {
+        return $outletId !== null && $this->mayUnlock() && CashViewLock::unlocked($outletId);
     }
 
     /**
@@ -858,7 +874,7 @@ class CashLedgerService
                 $after   = round($current + $amount, 2);
 
                 if (($line['guard'] ?? false) && $after < 0) {
-                    throw $this->notEnough($line['account'], $current);
+                    throw $this->notEnough($outletId, $line['account'], $current);
                 }
 
                 $rows->push(CashEntry::create(array_merge($details, $line['details'] ?? [], [
@@ -892,11 +908,11 @@ class CashLedgerService
 
     // Only balance viewers learn the figure; anyone else could otherwise find
     // the drawer's total by asking to withdraw ever smaller amounts.
-    private function notEnough(int $account, float $available): CashException
+    private function notEnough(int $outletId, int $account, float $available): CashException
     {
         $name = self::ACCOUNT_NAMES[$account];
 
-        return new CashException($this->canSeeBalance()
+        return new CashException($this->canSeeBalance($outletId)
             ? trans('all.message.cash_not_enough_detail', ['account' => $name, 'available' => number_format($available, 2)])
             : trans('all.message.cash_not_enough', ['account' => $name]));
     }

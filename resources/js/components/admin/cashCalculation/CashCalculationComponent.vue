@@ -57,7 +57,23 @@
         <template v-if="summary">
             <!-- Cashier: record only, no figures -->
             <div v-if="!canSeeBalance" class="db-card p-4 mb-6">
-                <p class="text-sm text-gray-500 mb-4">{{ tr('cashier_help') }}</p>
+                <!-- What the drawer holds now, and nothing else - no sales,
+                     profit, agent balances or totals. A balance viewer can open
+                     the rest with the branch PIN; a cashier cannot. -->
+                <div class="cash-locked mb-5 rounded-xl border border-gray-100 bg-gray-50 p-4 flex flex-wrap items-center justify-between gap-4">
+                    <div class="min-w-0">
+                        <div class="text-sm font-medium text-gray-500">{{ tr('shop_cash') }} · {{ tr('available_cash') }}</div>
+                        <div class="cash-available text-4xl sm:text-5xl font-extrabold text-primary tabular-nums leading-tight break-all">{{ money(summary.available_cash) }}</div>
+                        <p class="text-xs text-gray-500 mt-2 max-w-xl">
+                            <i class="fa-solid fa-lock mr-1" aria-hidden="true"></i>{{ summary.can_unlock ? tr('locked_help', { n: summary.unlock_minutes || 10 }) : tr('cashier_help') }}
+                        </p>
+                    </div>
+                    <button v-if="summary.can_unlock" type="button" class="cash-unlock-btn db-btn py-3 px-4 text-white bg-primary shadow-md disabled:opacity-50"
+                        :disabled="summary.pin_locked_minutes > 0" @click="unlocking = true">
+                        <i class="fa-solid fa-lock-open" aria-hidden="true"></i>
+                        <span>{{ tr('unlock_figures') }}</span>
+                    </button>
+                </div>
                 <!-- The one count: every note in the drawer, the shop's and the agent cash together. -->
                 <button type="button" class="cash-count-btn db-btn w-full sm:w-auto mb-4 justify-center py-3 text-base font-semibold text-white bg-emerald-600 hover:bg-emerald-700 shadow-md ring-4 ring-emerald-100"
                     @click="open({ type: 'count', account: ACCOUNT.DRAWER })">
@@ -109,6 +125,15 @@
 
             <!-- Owner / manager: the statements -->
             <template v-else>
+                <!-- Opened with the branch PIN, for a few minutes. -->
+                <div v-if="summary.can_unlock" class="cash-unlocked mb-4 rounded-lg bg-emerald-50 text-emerald-800 px-3 py-2 text-sm flex flex-wrap items-center justify-between gap-2" role="status">
+                    <span class="flex items-center gap-2"><i class="fa-solid fa-lock-open" aria-hidden="true"></i>{{ unlockedUntilText }}</span>
+                    <button type="button" class="cash-lock-btn db-btn py-1.5 text-white bg-emerald-700" @click="lock()">
+                        <i class="fa-solid fa-lock" aria-hidden="true"></i>
+                        <span>{{ tr('lock_now') }}</span>
+                    </button>
+                </div>
+
                 <!-- The day's till sale, big, with its profit; and the month so far. -->
                 <div v-if="sales" class="cash-sale-hero db-card p-4 sm:p-5 mb-6">
                     <div class="grid gap-5 lg:grid-cols-5">
@@ -409,8 +434,9 @@
 
             <!-- The chosen day's transactions (owner) / my entries today (cashier).
                  The day is the one picked at the top, so changing the date
-                 shows that day's statement, counts and transactions together. -->
-            <div class="db-card">
+                 shows that day's statement, counts and transactions together.
+                 Locked, a balance viewer has none: the server sends none. -->
+            <div class="db-card" v-if="canSeeBalance || !summary.can_unlock">
                 <div class="db-card-header border-none flex-wrap gap-3">
                     <h3 class="db-card-title">{{ canSeeBalance ? tr('transactions_on', { d: shownDate }) : tr('my_entries_today') }}</h3>
                     <div class="db-card-filter flex-wrap gap-2" v-if="canSeeBalance">
@@ -477,6 +503,8 @@
         <CashActionModalComponent v-if="action && summary" :action="action" :outlet="summary.outlet"
             :denominations="summary.denominations" :money="money" :employees="branchEmployees"
             :uses-default-pin="!!summary.uses_default_pin" @close="action = null" @saved="saved" />
+        <CashUnlockModalComponent v-if="unlocking && summary" :outlet="summary.outlet" :minutes="summary.unlock_minutes || 10"
+            @close="unlocking = false" @unlocked="unlocked" />
         <CashSuccessBurst ref="burst" />
     </div>
 </template>
@@ -490,12 +518,14 @@ import PaginationSMBox from "../components/pagination/PaginationSMBox";
 import CashActionModalComponent from "./CashActionModalComponent";
 import CashMfsQuickComponent from "./CashMfsQuickComponent";
 import CashSuccessBurst from "./CashSuccessBurst";
+import CashUnlockModalComponent from "./CashUnlockModalComponent";
 import Datepicker from "@vuepic/vue-datepicker";
 import "@vuepic/vue-datepicker/dist/main.css";
 import appService from "../../../services/appService";
 import currencyPositionEnum from "../../../enums/modules/currencyPositionEnum";
 import { tr, ACCOUNT, ALL_ACCOUNTS, MFS, PROVIDERS, KINDS, THEME } from "./cashCalculationText";
 import { READ_TIMEOUT } from "./cashHttp";
+import { setUnlock, clearUnlock, activeUnlock, unlockHeaders } from "./cashUnlock";
 
 const STORAGE_KEY = "cash_calculation_outlet";
 const PERIOD_KEY = "cash_calculation_watch_period";
@@ -512,9 +542,26 @@ const METHODS = ["cash", "card", "mfs", "other"];
 // instead of behind a spinner. In memory for this visit (back from another
 // admin screen) and in sessionStorage for a reload of this tab; never in
 // localStorage, so nothing stays on a shared computer after the tab closes.
-const CACHE_PREFIX = "cash_page:";
+// Only locked answers are kept: figures opened with the branch PIN are never
+// shown from a copy or written to one. "v2": copies made before the lock held
+// the figures, and are dropped below.
+const CACHE_PREFIX = "cash_page_v2:";
+const OLD_CACHE_PREFIX = "cash_page:";
 const CACHE_LIMIT = 30;
 const memory = new Map();
+
+try {
+    Object.keys(window.sessionStorage)
+        .filter((name) => name.startsWith(OLD_CACHE_PREFIX))
+        .forEach((name) => window.sessionStorage.removeItem(name));
+} catch (e) {
+    // Storage refused: there is nothing of ours in it either.
+}
+
+// An answer that carries the figures.
+function opened(data) {
+    return !!(data && data.summary && data.summary.can_see_balance);
+}
 
 function readCache(key) {
     if (memory.has(key)) {
@@ -524,6 +571,9 @@ function readCache(key) {
         const raw = window.sessionStorage.getItem(CACHE_PREFIX + key);
         if (raw) {
             const value = JSON.parse(raw);
+            if (opened(value && value.data)) {
+                return null;
+            }
             memory.set(key, value);
             return value;
         }
@@ -534,6 +584,9 @@ function readCache(key) {
 }
 
 function writeCache(key, data) {
+    if (opened(data)) {
+        return;
+    }
     const value = { at: Date.now(), data };
     memory.delete(key);
     memory.set(key, value);
@@ -591,7 +644,7 @@ export default {
     name: "CashCalculationComponent",
     components: {
         LoadingComponent, PaginationTextComponent, PaginationBox, PaginationSMBox,
-        CashActionModalComponent, CashMfsQuickComponent, CashSuccessBurst, Datepicker,
+        CashActionModalComponent, CashMfsQuickComponent, CashSuccessBurst, CashUnlockModalComponent, Datepicker,
     },
     data() {
         return {
@@ -627,6 +680,9 @@ export default {
             pagination: {},
             filters: { account: "", type: "" },
             action: null,
+            // The branch PIN box, and until when its unlock lasts (ms).
+            unlocking: false,
+            unlockedUntil: null,
         };
     },
     computed: {
@@ -650,6 +706,9 @@ export default {
         },
         shownTime: function () {
             return this.shownAt ? clock(this.shownAt) : "";
+        },
+        unlockedUntilText: function () {
+            return this.unlockedUntil ? tr("unlocked_until", { t: clock(this.unlockedUntil) }) : "";
         },
         // The statement date as the picker wants it (a Date), kept in `date`
         // as YYYY-MM-DD for the API.
@@ -704,6 +763,12 @@ export default {
             return (this.summary && this.summary.sales) || null;
         },
     },
+    created() {
+        // Bumped whenever the page locks or unlocks, so an answer asked for
+        // in the other state is dropped (not reactive: nothing shows it).
+        this.lockEpoch = 0;
+        this.relockTimer = null;
+    },
     mounted() {
         window.addEventListener("online", this.wentOnline);
         window.addEventListener("offline", this.wentOffline);
@@ -712,6 +777,9 @@ export default {
     },
     beforeUnmount() {
         clearTimeout(this.flashTimer);
+        // Leaving the page locks it: back here means the PIN again.
+        clearTimeout(this.relockTimer);
+        clearUnlock();
         window.removeEventListener("online", this.wentOnline);
         window.removeEventListener("offline", this.wentOffline);
         document.removeEventListener("visibilitychange", this.cameBack);
@@ -824,6 +892,11 @@ export default {
             if (id === this.outletId && this.summary) {
                 return;
             }
+            // One branch open at a time: each opens with its own PIN.
+            const unlock = activeUnlock();
+            if (unlock && unlock.outletId !== id) {
+                this.lock(false);
+            }
             this.outletId = id;
             try {
                 window.localStorage.setItem(STORAGE_KEY, String(id));
@@ -864,7 +937,8 @@ export default {
         load: function (quiet = false) {
             const params = this.pageParams();
             const key = this.cacheKey(params);
-            const cached = readCache(key);
+            // Unlocked, a locked copy would only flash the wrong view first.
+            const cached = activeUnlock() ? null : readCache(key);
 
             if (cached) {
                 this.apply(cached.data);
@@ -879,11 +953,18 @@ export default {
             const request = new AbortController();
             this.request = request;
 
-            axios.get("admin/cash-calculation/page", { params, timeout: READ_TIMEOUT, signal: request.signal }).then((res) => {
+            axios.get("admin/cash-calculation/page", {
+                params, timeout: READ_TIMEOUT, signal: request.signal, headers: unlockHeaders(params.outlet_id),
+            }).then((res) => {
                 if (this.request !== request) {
                     return;
                 }
                 const data = res.data.data;
+                // The server no longer takes the unlock (run out, or another
+                // branch answered): the page is locked.
+                if (!opened(data) && activeUnlock()) {
+                    this.forgetUnlock();
+                }
                 this.apply(data);
                 this.shownAt = Date.now();
                 this.failed = false;
@@ -952,15 +1033,69 @@ export default {
         },
         // Back to a tab left open for a while: bring the figures up to date.
         cameBack: function () {
-            if (document.visibilityState === "visible" && this.shownAt && Date.now() - this.shownAt > 60000 && !this.action) {
+            if (document.visibilityState !== "visible") {
+                return;
+            }
+            // The unlock ran out while the tab was hidden (timers sleep there).
+            if (this.unlockedUntil && !activeUnlock()) {
+                this.lock();
+                return;
+            }
+            if (this.shownAt && Date.now() - this.shownAt > 60000 && !this.action) {
                 this.load(true);
             }
         },
+        // The branch PIN was right: this branch's figures, for a few minutes.
+        unlocked: function (data) {
+            setUnlock(this.summary ? this.summary.outlet.id : this.outletId, data.token, data.expires_in);
+            this.lockEpoch++;
+            this.unlocking = false;
+            const unlock = activeUnlock();
+            this.unlockedUntil = unlock ? unlock.expiresAt : null;
+            clearTimeout(this.relockTimer);
+            if (unlock) {
+                this.relockTimer = setTimeout(() => this.lock(), Math.max(0, unlock.expiresAt - Date.now()));
+            }
+            this.load(true);
+        },
+        forgetUnlock: function () {
+            clearUnlock();
+            clearTimeout(this.relockTimer);
+            this.lockEpoch++;
+            this.unlockedUntil = null;
+        },
+        /**
+         * Back to the drawer's available cash only. The figures leave the
+         * screen at once rather than when the locked answer lands, and the
+         * day and the filters go back to today's.
+         * reload = false: the caller loads (another branch).
+         */
+        lock: function (reload = true) {
+            this.forgetUnlock();
+            if (this.canSeeBalance) {
+                this.summary = null;
+                this.alerts = null;
+                this.entries = [];
+                this.pagination = {};
+                this.action = null;
+            }
+            this.date = "";
+            this.filters = { account: "", type: "" };
+            if (reload) {
+                this.load();
+            }
+        },
         loadAlerts: function () {
+            const epoch = this.lockEpoch;
             axios.get("admin/cash-calculation/alerts", {
                 params: { outlet_id: this.outletId, period: this.alertsPeriod },
                 timeout: READ_TIMEOUT,
-            }).then((res) => { this.alerts = res.data.data; }).catch(() => {});
+                headers: unlockHeaders(this.outletId),
+            }).then((res) => {
+                if (epoch === this.lockEpoch) {
+                    this.alerts = res.data.data;
+                }
+            }).catch(() => {});
         },
         setAlertsPeriod: function (period) {
             if (period === this.alertsPeriod) {
@@ -996,7 +1131,12 @@ export default {
                 });
             }
             this.updating = true;
-            axios.get("admin/cash-calculation/entries", { params, timeout: READ_TIMEOUT }).then((res) => {
+            const epoch = this.lockEpoch;
+            axios.get("admin/cash-calculation/entries", { params, timeout: READ_TIMEOUT, headers: unlockHeaders(this.outletId) }).then((res) => {
+                // Locked or unlocked since it was asked: an answer for the other view.
+                if (epoch !== this.lockEpoch) {
+                    return;
+                }
                 this.entries = res.data.data;
                 this.pagination = res.data;
             }).catch(() => {

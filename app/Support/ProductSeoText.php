@@ -30,7 +30,10 @@ class ProductSeoText
     {
         $name     = $facts['clean_name'] ?: SeoSchema::cleanName($product->name);
         $brand    = SeoSchema::brandName($product) ?: ($facts['brand'] ?? null);
-        $type     = $facts['type'] ? ProductTypes::type($facts['type']) : null;
+        // A fashion item (App\Support\Fashion) is written about as fashion:
+        // no cosmetic type, and none of the import and authenticity claims.
+        $fashion  = Fashion::has($product->product_category_id);
+        $type     = !$fashion && $facts['type'] ? ProductTypes::type($facts['type']) : null;
         $typeName = $type['name'] ?? null;
         $category = CategoryMetaResolver::displayName($product->category?->name) ?: null;
         $size     = $facts['size'] ?? null;
@@ -39,6 +42,24 @@ class ProductSeoText
         $price    = SeoSchema::pricing($product)['current'];
         $money    = $price > 0 ? CollectionSeo::money($price) : null;
         $gtin     = ($g = SeoSchema::gtinFor($product)) ? (string) reset($g) : null;
+
+        if ($fashion) {
+            $wearer = Fashion::audienceOf($product->product_category_id);
+
+            return [
+                'title'       => self::title($name),
+                'description' => implode("\n\n", array_filter([
+                    self::fashionAbout($name, $brand, $category, $size, $origin, $money),
+                    self::fashionQuestion($name, $brand, $category, $origin, $wearer, $money),
+                    self::details($brand, null, $size, $origin, $category, $gtin),
+                ])),
+                'keywords'    => array_values(array_unique(array_merge(
+                    self::keywords($name, $brand, null, $category),
+                    $category ? [mb_strtolower($category) . ' price in bangladesh'] : [],
+                    ['suglow fashion']
+                ))),
+            ];
+        }
 
         return [
             'title'       => self::title($name),
@@ -49,6 +70,33 @@ class ProductSeoText
             ])),
             'keywords'    => self::keywords($name, $brand, $typeName, $category),
         ];
+    }
+
+    /** The about paragraph of a fashion item: what it is filed under, the price, how it arrives. */
+    private static function fashionAbout(string $name, ?string $brand, ?string $category, ?string $size, ?string $origin, ?string $money): string
+    {
+        $range = $category ? "the {$category} range at Suglow Fashion" : 'Suglow Fashion';
+
+        $sentences = [
+            "Buy {$name} in Bangladesh" . ($money ? " at {$money}" : '') . '.',
+            ($brand ? "It is a {$brand} item in {$range}" : "It is part of {$range}")
+                . ($size ? ", {$size}" : '') . ($origin ? ", made in {$origin}" : '') . '.',
+            'Order online with cash on delivery anywhere in Bangladesh; every order comes with a ' . ProductSeoContent::RETURN_DAYS . '-day return policy.',
+        ];
+
+        return SeoSchema::limit(self::tidy(implode(' ', $sentences)), 320);
+    }
+
+    private static function fashionQuestion(string $name, ?string $brand, ?string $category, ?string $origin, ?string $wearer, ?string $money): string
+    {
+        $answer = "{$name} is from " . ($category ? "the {$category} range at Suglow Fashion" : 'Suglow Fashion')
+            . ($wearer ? ", for {$wearer}" : '')
+            . ($brand ? ", by {$brand}" : '')
+            . ($origin ? ", made in {$origin}" : '')
+            . '. Suglow sells it in Bangladesh' . ($money ? " at {$money}" : '')
+            . ', with cash on delivery and a ' . ProductSeoContent::RETURN_DAYS . '-day return policy.';
+
+        return "Q: What is {$name}?\n" . self::tidy($answer);
     }
 
     private static function title(string $name): string

@@ -312,6 +312,14 @@
                     <h3 class="db-card-title">{{ $t('label.offer') }}</h3>
                 </div>
                 <div class="db-card-body">
+                    <!-- An offer typed as a price in the Price Sheet reads here
+                         as an odd percent that ends in 2099. Said plainly, so
+                         Save is not pressed on it by accident. -->
+                    <p v-if="typedSpecial" id="offerTypedNote"
+                        class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                        <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                        {{ $t('price_sheet.offer_tab_note', { price: typedSpecial }) }}
+                    </p>
                     <form @submit.prevent="offerSsave" class="d-block w-full">
                         <div class="form-row">
                             <div class="form-col-12 sm:form-col-6">
@@ -586,6 +594,9 @@ export default {
             },
             shippingError: {},
             offerError: {},
+            // The special price typed in the Price Sheet, when this product's
+            // offer is one ("999.00"); null for a percent offer or no offer.
+            typedSpecial: null,
         };
     },
     computed: {
@@ -689,6 +700,7 @@ export default {
                 this.form.discount = res.data.data.discount_percentage;
                 this.form.offer_start_date = res.data.data.offer_start_date;
                 this.form.offer_end_date = res.data.data.offer_end_date;
+                this.typedSpecial = res.data.data.special_price ?? null;
                 this.loading.isActive = false;
             }).catch((error) => {
                 this.loading.isActive = false;
@@ -777,6 +789,8 @@ export default {
                     alertService.success(this.$t("message.product_offer"));
                     this.loading.isActive = false;
                     this.offerError = {};
+                    // It is a percent offer now; the typed price is gone.
+                    this.typedSpecial = null;
                 }).catch((err) => {
                     this.loading.isActive = false;
                     this.offerError = err.response.data.errors;
@@ -825,6 +839,7 @@ export default {
                     this.$store.dispatch('product/clearOffer', this.$route.params.id).then((res) => {
                         this.loading.isActive = false;
                         alertService.success(this.$t('message.offer_cleared_success'));
+                        this.typedSpecial = null;
 
                         this.form =  {
                             add_to_flash_sale: askEnum.NO,

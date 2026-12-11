@@ -43,12 +43,12 @@ const AUDITED = [
     'resources/js/components/admin/cashCalculation/CashActionModalComponent.vue',
     'resources/js/components/admin/cashCalculation/CashMfsQuickComponent.vue',
     'resources/js/components/admin/attendance/AttendanceComponent.vue',
-    'resources/js/components/admin/attendance/AttendancePinPadComponent.vue',
     'resources/js/components/admin/attendance/AttendanceAdminComponent.vue',
     'resources/js/components/admin/attendance/AttendanceMonthTab.vue',
     'resources/js/components/admin/attendance/AttendancePinsTab.vue',
     'resources/js/components/admin/attendance/AttendanceSettingsTab.vue',
     'resources/js/components/admin/attendance/AttendanceHistoryTab.vue',
+    'resources/js/components/admin/attendance/AttendancePinInput.vue',
 ];
 
 // The d-block check below runs over CHANGED only, but these screens are new
@@ -56,12 +56,12 @@ const AUDITED = [
 const NO_D_BLOCK = [
     ...CHANGED,
     'resources/js/components/admin/attendance/AttendanceComponent.vue',
-    'resources/js/components/admin/attendance/AttendancePinPadComponent.vue',
     'resources/js/components/admin/attendance/AttendanceAdminComponent.vue',
     'resources/js/components/admin/attendance/AttendanceMonthTab.vue',
     'resources/js/components/admin/attendance/AttendancePinsTab.vue',
     'resources/js/components/admin/attendance/AttendanceSettingsTab.vue',
     'resources/js/components/admin/attendance/AttendanceHistoryTab.vue',
+    'resources/js/components/admin/attendance/AttendancePinInput.vue',
 ];
 
 async function loadScript(file) {

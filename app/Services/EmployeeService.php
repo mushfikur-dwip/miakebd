@@ -15,7 +15,10 @@ use App\Http\Requests\PaginateRequest;
 use App\Http\Requests\ChangeImageRequest;
 use App\Http\Requests\UserChangePasswordRequest;
 use App\Libraries\QueryExceptionLibrary;
+use App\Support\BranchAccess;
 use App\Support\CustomerPhoto;
+use Illuminate\Support\Facades\Auth;
+use Spatie\Permission\Models\Role;
 
 
 class EmployeeService
@@ -71,6 +74,10 @@ class EmployeeService
 
     public function store(EmployeeRequest $request)
     {
+        // Checked before the try block: throwing inside it would run the
+        // catch, whose DB::rollBack() unwinds the caller's own transaction.
+        $this->assertMayAssign($request);
+
         try {
             if (!in_array($request->role_id, $this->blockRoles)) {
                 DB::transaction(function () use ($request) {
@@ -111,6 +118,9 @@ class EmployeeService
      */
     public function update(EmployeeRequest $request, User $employee)
     {
+        $this->assertMayTouch($employee);
+        $this->assertMayAssign($request, $employee);
+
         try {
             if (!in_array($request->role_id, $this->blockRoles) && !in_array(
                 optional($employee->roles[0])->id,
@@ -176,6 +186,11 @@ class EmployeeService
 
     public function destroy(User $employee)
     {
+        // Before the try block, like assertMayAssign(): throwing inside it
+        // would run the catch, whose DB::rollBack() unwinds the caller's own
+        // transaction.
+        $this->assertMayTouch($employee);
+
         try {
             if (!in_array(optional($employee->roles[0])->id, $this->blockRoles)) {
                 if ($employee->hasRole(optional($employee->roles[0])->id)) {
@@ -202,6 +217,118 @@ class EmployeeService
         return $emails[0] . mt_rand();
     }
 
+    /**
+     * What a staff member who is not an Admin may hand out on the Employees
+     * page. Until this existed, employees_edit meant "any non-admin row, any
+     * role, any branches": a branch manager could PATCH their own row into a
+     * higher role and send outlet_ids: [], which BranchAccess reads as every
+     * branch - the very limit EnsureBranchAccess exists to impose (and
+     * outlet_ids is not one of its FIELDS, so it never saw the write).
+     *
+     * Admins, and anyone unrestricted by branch, keep exactly the freedom
+     * they had.
+     *
+     * @throws Exception
+     */
+    private function assertMayAssign(EmployeeRequest $request, ?User $employee = null): void
+    {
+        $caller = Auth::user();
+
+        if (!$caller || $caller->hasRole(EnumRole::ADMIN)) {
+            return;
+        }
+
+        // A role may only be granted when the caller already holds everything
+        // it carries. Otherwise the Employees page is a promotion button.
+        $granted = Role::find($request->role_id);
+        if (!$granted || $granted->permissions->pluck('name')
+                ->diff($caller->getAllPermissions()->pluck('name'))->isNotEmpty()) {
+            throw new Exception(trans('all.message.permission_denied'), 422);
+        }
+
+        // Nobody re-roles or re-branches their own account.
+        if ($employee && (int) $employee->id === (int) $caller->id) {
+            if ((int) $request->role_id !== (int) optional($employee->roles->first())->id
+                || $request->has('outlet_ids')) {
+                throw new Exception(trans('all.message.permission_denied'), 422);
+            }
+        }
+
+        $access = BranchAccess::current();
+        if (!$access->restricted()) {
+            return;
+        }
+
+        // An update that does not mention outlet_ids leaves the assignment
+        // alone (an older admin bundle sends none), so there is nothing to
+        // check. Everything else must name branches, all of them the
+        // caller's own: an empty list would hand out every branch.
+        if ($employee && !$request->has('outlet_ids')) {
+            return;
+        }
+
+        $ids = $this->outletIds($request);
+        if ($ids === []) {
+            throw new Exception(trans('all.message.permission_denied'), 422);
+        }
+        foreach ($ids as $id) {
+            if (!$access->allows($id)) {
+                throw new Exception(trans('all.message.permission_denied'), 422);
+            }
+        }
+    }
+
+    /**
+     * WHO a staff member who is not an Admin may aim an employee write at.
+     * assertMayAssign() guards what a write hands OUT; nothing guarded the row
+     * it lands on, so employees_edit reached every non-admin row in the shop:
+     * a branch manager could reset the password of a cashier in a branch they
+     * may not even book a sale in, or of a colleague whose role carries
+     * permissions they do not hold, and then sign in as them. Delete and the
+     * photo were open the same way.
+     *
+     * Admins keep exactly the freedom they had, and so does a manager with no
+     * branch assignment, who is not branch-limited at all (BranchAccess).
+     * One's own row always passes: the profile screen is a different endpoint,
+     * and assertMayAssign() already forbids re-roling or re-branching it.
+     *
+     * @throws Exception
+     */
+    private function assertMayTouch(User $employee): void
+    {
+        $caller = Auth::user();
+
+        if (!$caller || $caller->hasRole(EnumRole::ADMIN) || (int) $employee->id === (int) $caller->id) {
+            return;
+        }
+
+        // Upwards: the role the target already wears must carry nothing the
+        // caller lacks - the same subset rule assertMayAssign() applies to the
+        // role being granted.
+        $held = Role::find(optional($employee->roles->first())->id);
+        if ($held && $held->permissions->pluck('name')
+                ->diff($caller->getAllPermissions()->pluck('name'))->isNotEmpty()) {
+            throw new Exception(trans('all.message.permission_denied'), 422);
+        }
+
+        // Across: a branch-restricted caller only reaches colleagues who work
+        // in one of their own branches. A target with no branch at all works
+        // in every branch, which is more than the caller has, so it shares
+        // none of theirs and is refused too.
+        $access = BranchAccess::current();
+        if (!$access->restricted()) {
+            return;
+        }
+
+        $shared = $employee->outlets()->pluck('outlets.id')
+            ->map(fn($id) => (int) $id)
+            ->intersect($access->ids());
+
+        if ($shared->isEmpty()) {
+            throw new Exception(trans('all.message.permission_denied'), 422);
+        }
+    }
+
     /** The branch ids the form sent, cleaned; empty means every branch. */
     private function outletIds(EmployeeRequest $request): array
     {
@@ -218,10 +345,15 @@ class EmployeeService
      */
     public function changePassword(UserChangePasswordRequest $request, User $employee): User
     {
+        $this->assertMayTouch($employee);
+
         try {
             if (!in_array(optional($employee->roles[0])->id, $this->blockRoles)) {
                 $employee->password = Hash::make($request->password);
                 $employee->save();
+                // A reset that leaves the old sessions working cuts nothing
+                // off; update() already revokes on the can_login path.
+                $employee->tokens()->delete();
                 return $employee;
             } else {
                 throw new Exception(trans('all.message.permission_denied'), 422);
@@ -237,6 +369,8 @@ class EmployeeService
      */
     public function changeImage(ChangeImageRequest $request, User $employee): User
     {
+        $this->assertMayTouch($employee);
+
         try {
             if (!in_array(optional($employee->roles[0])->id, $this->blockRoles)) {
                 // As CustomerService::changeImage.

@@ -133,6 +133,23 @@ class ProductSaveValidationTest extends TestCase
     }
 
     /**
+     * The storefront sorts and filters by variation_price. An edit of the
+     * price used to leave it at the old price, so "Price low to high" listed
+     * a product where it stood before the edit (see VariationPriceSyncTest).
+     */
+    public function test_editing_the_price_moves_the_price_the_storefront_sorts_by(): void
+    {
+        $id = $this->save()->assertSuccessful()->json('data.id');
+        $this->assertSame('180.750000', Product::findOrFail($id)->variation_price);
+
+        $this->postJson('/api/admin/product/' . $id, array_replace($this->validForm, [
+            'selling_price' => '195.25',
+        ]))->assertSuccessful();
+
+        $this->assertSame('195.250000', Product::findOrFail($id)->variation_price);
+    }
+
+    /**
      * A deleted product's barcode can be used again (owner, 2026-10-24: "product
      * with barcode was saved, then I deleted it, then can not save again").
      * The deleted row keeps existing, with its SKU moved aside.

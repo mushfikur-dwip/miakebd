@@ -4,6 +4,7 @@ namespace App\Services;
 
 use Exception;
 use App\Enums\Ask;
+use App\Enums\Status;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Enums\Role as EnumRole;
@@ -195,6 +196,17 @@ class CustomerService
                     $this->user->password = Hash::make($request->password);
                 }
                 $this->user->save();
+
+                // The same two moments the administrator and employee pages
+                // revoke at: a switched-off account and a new password have to
+                // end the sessions that are already open, or the customer goes
+                // on ordering from the tab that still holds the token (Sanctum
+                // tokens here never expire - ninety idle days for a customer).
+                // Scoped to those two: a name correction must not sign a
+                // shopper out mid-checkout.
+                if ((int) $this->user->status !== Status::ACTIVE || $request->password) {
+                    $this->user->tokens()->delete();
+                }
             });
             return $this->user;
         } catch (Exception $exception) {
@@ -331,6 +343,9 @@ class CustomerService
         try {
             $customer->password = Hash::make($request->password);
             $customer->save();
+            // Staff set a new password here to evict whoever took the account
+            // over; the thief's existing token has to go with it.
+            $customer->tokens()->delete();
             return $customer;
         } catch (Exception $exception) {
             Log::info($exception->getMessage());

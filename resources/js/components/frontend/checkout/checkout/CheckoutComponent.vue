@@ -2,7 +2,11 @@
     <!-- Shop notice, written and toggled from Settings → Site. Rendered above
          everything so it is read before any payment decision. -->
     <div v-if="checkoutNotice" class="checkout-notice col-12">
-        <i class="lab lab-line-info flex-shrink-0" aria-hidden="true"></i>
+        <!-- Inline, because lab-line-info has no glyph in iconly.css: the shop's
+             policy statement opened with an empty box right before payment. -->
+        <svg class="flex-shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 15h-2v-6h2v6Zm0-8h-2V7h2v2Z" />
+        </svg>
         <p>{{ checkoutNotice }}</p>
     </div>
 
@@ -99,7 +103,10 @@
             <div class="co-sticky">
                 <SummeryComponent>
                     <template #promo>
-                        <ExtraComponent v-if="!guestMode" />
+                        <!-- Also while the guest form is on screen: the panel
+                             holds the code and says it applies once the
+                             account exists. -->
+                        <ExtraComponent />
                     </template>
 
                     <template #action>
@@ -138,9 +145,11 @@ import ExtraComponent from "../ExtraComponent.vue";
 import router from "../../../../router";
 import alertService from "../../../../services/alertService";
 import appService from "../../../../services/appService";
+import checkoutLead from "../../../../services/checkoutLead";
 import statusEnum from "../../../../enums/modules/statusEnum";
 import activityEnum from "../../../../enums/modules/activityEnum";
 import pixelService from "../../../../services/pixelService";
+import { thanasOf } from "../../../../data/bdThanas";
 
 
 export default {
@@ -162,6 +171,9 @@ export default {
     computed: {
         authStatus: function () {
             return this.$store.getters.authStatus;
+        },
+        profile: function () {
+            return this.$store.getters.authInfo;
         },
         setting: function () {
             return this.$store.getters['frontendSetting/lists'];
@@ -209,7 +221,7 @@ export default {
         // The step most shoppers abandon on, so this is where "started
         // checkout but did not buy" has to begin - it used to wait for the
         // payment step, and everyone who left at the address form was lost.
-        pixelService.initiateCheckoutOnce(this.$store.getters['frontendCart/lists'] || [], this.total);
+        pixelService.initiateCheckoutOnce(this.$store.getters['frontendCart/lists'] || []);
     },
     watch: {
         // Not while the guest form is on screen: its session starts part-way
@@ -288,6 +300,52 @@ export default {
             if (!owns(this.getBillingAddress)) {
                 this.$store.dispatch('frontendCart/billingAddress', this.shippingAndBillingCheck ? shipping : {}).then().catch();
             }
+
+            // A signed-in shopper who chose or already had an address but
+            // never reaches payment - never reached while the guest form is
+            // on screen, since it is only on from here on (the watch above).
+            // Name and phone come from the profile only, never the address:
+            // on a shared device the persisted cart's address can still be
+            // whoever used this browser before.
+            const profile = this.profile || {};
+
+            if (profile.phone) {
+                const cartItems = this.$store.getters['frontendCart/lists'] || [];
+
+                // An empty basket here means this browser's order already
+                // went through (only a placed order clears the cart) and
+                // this is a stray revisit - e.g. Back to checkout. Capturing
+                // now would open a brand new, never-ordered-looking row
+                // right after a real purchase - see the capture-after-order
+                // finding. Nothing worth saving for an empty basket anyway.
+                if (cartItems.length === 0) {
+                    return;
+                }
+
+                // AddressResource carries user_id - without this check, an
+                // address left behind by whoever used this browser before
+                // (it is only dropped above when its id is not in THIS
+                // profile's address list, which an anonymous read cannot do)
+                // would be sent as if it were this profile's own.
+                const address = shipping || {};
+                const addressIsProfiles = !!address.user_id && String(address.user_id) === String(profile.id);
+
+                // Wrapped in its own try/catch so a synchronous throw while
+                // building this payload can never escape syncAddresses().
+                try {
+                    checkoutLead.capture({
+                        step: 2,
+                        name: profile.name || '',
+                        phone: profile.phone,
+                        state: addressIsProfiles ? (address.state || '') : '',
+                        city: addressIsProfiles ? (address.city || '') : '',
+                        address: addressIsProfiles ? (address.address || '') : '',
+                        ...checkoutLead.fromCart(cartItems, this.total),
+                    }, { owner: profile.id ? String(profile.id) : checkoutLead.anonOwner() });
+                } catch (e) {
+                    // ignore - a dropped lead is cheaper than a broken checkout
+                }
+            }
         },
         changeOrderType: function (e) {
             this.$store.dispatch('frontendCart/updateOrderType', e)
@@ -325,6 +383,24 @@ export default {
                     }
                     return;
                 }
+
+                // The courier sorts parcels by thana. An address saved before
+                // the thana box existed has none: its form is opened to add it.
+                const shipping = this.getShippingAddress;
+                const thanas = thanasOf(shipping.state);
+                if (thanas.length > 0 && !thanas.includes(shipping.city)) {
+                    alertService.error(this.$t("message.thana_missing"));
+
+                    const card = document.querySelector('.co-address');
+                    if (card) {
+                        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        const edit = card.querySelector('.address-action');
+                        if (edit) {
+                            edit.click();
+                        }
+                    }
+                    return;
+                }
             } else if (Object.keys(this.modelOutlet || {}).length === 0) {
                 // Pick-up without an outlet reaches the order endpoint as
                 // outlet_id 0, which it rejects — catch it here instead.
@@ -354,9 +430,8 @@ export default {
     color: #1B5E43;
 }
 
-.checkout-notice i {
-    font-size: 16px;
-    line-height: 1.5;
+.checkout-notice svg {
+    margin-top: 2px;
 }
 
 .checkout-notice p {

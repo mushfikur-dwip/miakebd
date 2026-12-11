@@ -54,7 +54,8 @@
             <div class="flex flex-wrap items-center justify-between gap-8 py-12">
                 <div class="flex-shrink-0 flex flex-col gap-4">
                     <router-link :to="{ name: 'frontend.home' }" class="w-fit">
-                        <img class="w-32 h-auto object-contain" :src="footerLogo" @error="onLogoError" alt="Suglow">
+                        <img class="w-32 h-auto object-contain" :src="footerLogo" @error="onLogoError" alt="Suglow"
+                             width="800" height="450">
                     </router-link>
 
                     <!-- WhatsApp only (the owner, 2026-10-24: no number here, one
@@ -97,7 +98,7 @@
                  leaving a hole or overflowing onto a second row. -->
             <div class="footer-grid border-t border-white/10 py-12">
                 <div v-if="featuredCategories.length > 0">
-                    <h4 class="footer-heading">{{ $t('label.top_categories') }}</h4>
+                    <h2 class="footer-heading">{{ $t('label.top_categories') }}</h2>
                     <nav class="flex flex-col gap-3.5">
                         <router-link v-for="category in featuredCategories" :key="category.id" class="footer-link"
                             :to="{ name: 'frontend.productCategory', params: { slug: category.slug } }">
@@ -109,7 +110,7 @@
                 <!-- The biggest product-type pages (/product-type/serum ...):
                      footer links are how every page hands them to Google. -->
                 <div v-if="shopByTypes.length > 0">
-                    <h4 class="footer-heading">{{ $t('label.shop_by_type') }}</h4>
+                    <h2 class="footer-heading">{{ $t('label.shop_by_type') }}</h2>
                     <nav class="flex flex-col gap-3.5">
                         <router-link v-for="type in shopByTypes" :key="type.path" class="footer-link" :to="type.path">
                             {{ type.name }}
@@ -118,7 +119,7 @@
                 </div>
 
                 <div>
-                    <h4 class="footer-heading">Quick Links</h4>
+                    <h2 class="footer-heading">Quick Links</h2>
                     <nav class="flex flex-col gap-3.5">
                         <!-- Blog sits in Quick Links so every page links to it.
                              Internal links from the footer are what let Google
@@ -131,6 +132,11 @@
                         <router-link class="footer-link" :to="{ name: 'frontend.stores' }">
                             {{ $t('label.our_stores') }}
                         </router-link>
+                        <!-- The fashion department's front page: a link from
+                             every page, once its category exists. -->
+                        <router-link v-if="hasFashion" class="footer-link" :to="{ name: 'frontend.fashion' }">
+                            {{ $t('label.fashion') }}
+                        </router-link>
                         <router-link v-for="supportPage in supportPages" :key="supportPage.id" class="footer-link"
                             :to="{ name: 'frontend.page', params: { slug: supportPage.slug } }">
                             {{ supportPage.title }}
@@ -139,7 +145,7 @@
                 </div>
 
                 <div v-if="legalPages.length > 0">
-                    <h4 class="footer-heading">{{ $t('label.legal') }}</h4>
+                    <h2 class="footer-heading">{{ $t('label.legal') }}</h2>
                     <nav class="flex flex-col gap-3.5">
                         <router-link v-for="legalPage in legalPages" :key="legalPage.id" class="footer-link"
                             :to="{ name: 'frontend.page', params: { slug: legalPage.slug } }">
@@ -149,7 +155,7 @@
                 </div>
 
                 <div v-if="helpPages.length > 0">
-                    <h4 class="footer-heading">{{ $t('label.help') }}</h4>
+                    <h2 class="footer-heading">{{ $t('label.help') }}</h2>
                     <nav class="flex flex-col gap-3.5">
                         <router-link v-for="helpPage in helpPages" :key="helpPage.id" class="footer-link"
                             :to="{ name: 'frontend.page', params: { slug: helpPage.slug } }">
@@ -162,7 +168,7 @@
                      Wholesale render only when those Product Sections exist, so
                      this column never shows a dead link. -->
                 <div>
-                    <h4 class="footer-heading">{{ $t('label.offer_link') }}</h4>
+                    <h2 class="footer-heading">{{ $t('label.offer_link') }}</h2>
                     <nav class="flex flex-col gap-3.5">
                         <router-link class="footer-link" :to="{ name: 'frontend.offers' }">
                             {{ $t('label.offers') }}
@@ -182,7 +188,7 @@
                      column gets two tracks so street lines break at the <br>
                      rather than mid-name. -->
                 <div class="footer-stores">
-                    <h4 class="footer-heading">{{ $t('label.our_stores') }}</h4>
+                    <h2 class="footer-heading">{{ $t('label.our_stores') }}</h2>
                     <div class="flex flex-col gap-4">
                         <p class="text-[13px] text-white/60 leading-relaxed">
                             Shop 52, Level 1<br>RAMC Shopping Complex, Rangpur
@@ -255,6 +261,11 @@ export default {
         }
     },
     computed: {
+        // The fashion department exists once its root category does; see
+        // hasFashion in the desktop navbar.
+        hasFashion: function () {
+            return (this.$store.getters['frontendProductCategory/trees'] || []).some(category => category.slug === 'fashion');
+        },
         setting: function () {
             return this.$store.getters['frontendSetting/lists'];
         },

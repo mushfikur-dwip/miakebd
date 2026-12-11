@@ -43,16 +43,18 @@ class StorefrontNotFoundTest extends TestCase
     }
 
     /**
-     * The shop's pages are served at one address per page and switch language
-     * client-side, so each language's alternate is that same address - and
-     * x-default covers a visitor whose language the shop does not serve.
-     * Without these the en/bn/ar views of a page compete as duplicates.
+     * The shop serves one address per page, and that address serves English
+     * HTML, so it names itself as the English version and as x-default. NOT
+     * as bn/bn-BD: one URL cannot be two languages, and Google discards a
+     * cluster that says so (see master.blade.php and SeoStructuredDataTest).
      */
     public function test_an_indexable_page_names_its_language_alternates(): void
     {
         $html = $this->get('/')->assertOk()->getContent();
 
-        foreach (['en', 'bn', 'bn-BD', 'x-default'] as $language) {
+        $this->assertStringNotContainsString('hreflang="bn', $html, 'no Bangla URL exists yet');
+
+        foreach (['en', 'x-default'] as $language) {
             $this->assertStringContainsString(
                 '<link rel="alternate" hreflang="' . $language . '" href="https://suglow.com/">',
                 $html,

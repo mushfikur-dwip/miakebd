@@ -32,9 +32,24 @@ class SecurityHeaders
 
         // Full URLs - including any order or token in a query string - were
         // being sent as the Referer to every third party the pages link out to.
-        $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
+        // A response that already chose its own policy keeps it: a till
+        // receipt (PosReceiptController) sends "no-referrer", which is
+        // stricter, and must not be loosened here.
+        if (!$response->headers->has('Referrer-Policy')) {
+            $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
+        }
 
         $response->headers->set('X-Permitted-Cross-Domain-Policies', 'none');
+
+        // API answers are read by a search engine while it renders a page
+        // (robots.txt allows /api/frontend/ for exactly that - until
+        // 2026-12-03 it did not, and Google rendered every article as the
+        // app's "404 Page Not Found!"). They are data for the page, never a
+        // result of their own: without this a JSON address could be listed
+        // in Google beside the page it belongs to.
+        if ($request->is('api/*')) {
+            $response->headers->set('X-Robots-Tag', 'noindex');
+        }
 
         // The part of a Content-Security-Policy that cannot break anything:
         // no plugins (<object>/<embed>), no <base href> rewriting where

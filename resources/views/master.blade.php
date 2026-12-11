@@ -2,7 +2,7 @@
 {{-- admin-theme: the admin panel keeps its own colours (app.css); the shop
      uses the palette taken from the Suglow logo. DefaultComponent keeps the
      class in step when the app moves between the two. --}}
-<html dir="ltr" lang="{{ str_replace('_', '-', app()->getLocale()) }}"@if (request()->is('admin', 'admin/*')) class="admin-theme"@endif>
+<html dir="ltr" lang="{{ ($seo['lang'] ?? null) ?: str_replace('_', '-', app()->getLocale()) }}"@if (request()->is('admin', 'admin/*')) class="admin-theme"@endif>
 
 <head>
     <!-- REQUIRED META TAGS -->
@@ -176,17 +176,20 @@
     @if ($seoCanonical)
         <link rel="canonical" href="{{ $seoCanonical }}">
 
-        {{-- The same page in the shop's other languages. The storefront serves
-             one URL per page and switches language client-side (the
-             x-localization header), so every alternate is this same address -
-             which is exactly what Google asks for in that case, and it stops
-             the en/bn/ar variants being read as competing duplicates.
-             x-default names the version shown to a visitor whose language we
-             do not serve. Only on pages with a canonical: a noindex screen
-             must not advertise alternates. --}}
-        <link rel="alternate" hreflang="en" href="{{ $seoCanonical }}">
-        <link rel="alternate" hreflang="bn" href="{{ $seoCanonical }}">
-        <link rel="alternate" hreflang="bn-BD" href="{{ $seoCanonical }}">
+        {{-- One URL per page, and that URL is English: the shop switches
+             language client-side (the x-localization header), so a crawler -
+             which sends no such header - is always served this English HTML,
+             right down to <html lang="en"> and the pre-mount facts.
+             hreflang="bn" and "bn-BD" therefore pointed at an English page.
+             One URL cannot be both en and bn: Google reads that as an invalid
+             cluster and discards the annotations altogether, so the self-
+             referencing en and x-default went with them. They come back the
+             day real Bangla URLs exist (/bn/..., seo-ai-4 step 2).
+             Only on pages with a canonical: a noindex screen must not
+             advertise alternates.
+             A page written in Bangla (the blog articles) says so: its own
+             language, never "en" on Bangla text. --}}
+        <link rel="alternate" hreflang="{{ ($controllerSeo['lang'] ?? null) ?: 'en' }}" href="{{ $seoCanonical }}">
         <link rel="alternate" hreflang="x-default" href="{{ $seoCanonical }}">
     @endif
 
@@ -334,15 +337,34 @@
         <script>window.__BOOT_API__ = {!! json_encode(['locale' => 'en', 'responses' => $bootApi], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!};</script>
     @endif
 
+    {{-- ==================== PIXEL START ====================
+         When the two pixel scripts below are fetched: on the visitor's first
+         touch, key or mouse movement, or ten seconds after the page has
+         loaded - never while it is loading. A visitor from an ad
+         (?fbclid= / ?ttclid= in the address) gets them straight after the
+         load, as everyone used to: the pixel reads the click id from the
+         address of the page it starts on. PIXELS_WAIT_FOR_VISITOR=false puts
+         everyone back on that timing. The rule and the reasons are in
+         partials/pixel-start.blade.php (run as it stands by
+         tests/js/pixelStart.test.js); each snippet hands window.__pixelStart
+         the function that inserts its script. Printed only when at least one
+         of the two base codes is, and never on /rate/* (see below). --}}
+    @if ((($metaPixel['render_base'] ?? false) || ($tiktokPixel['render_base'] ?? false)) && !request()->is('rate/*'))
+        <script>window.__pixelStart = (@include('partials.pixel-start'))(window, document, {{ config('services.pixels.wait_for_visitor', true) ? 'true' : 'false' }});</script>
+    @endif
+    {{-- ==================== END PIXEL START ==================== --}}
+
     {{-- ==================== META PIXEL ====================
-         Meta's base code, with one change: fbevents.js is fetched once the
-         page has finished loading (or after 3.5s, whichever is first), not
-         while it is still drawing. `fbq` exists from this line on and queues
+         Meta's base code, with one change: fbevents.js is not fetched here
+         but when window.__pixelStart (above) says so - once the page has
+         loaded and the visitor is there - not while the page is still
+         drawing or starting up. `fbq` exists from this line on and queues
          every call - the init and PageView below included - so nothing is
          lost; the script replays the queue when it arrives. What this buys is
          that a 100 KB third-party script never competes with the product
-         photos and the app for the first paint, which is what Google's
-         real-user speed measurements (and so rankings) are taken from.
+         photos and the app for the first paint, nor with the visitor's first
+         taps, which is what Google's real-user speed measurements (and so
+         rankings) are taken from.
 
          Initialised exactly once. Customer matching is done by the
          Conversions API on the server (hashed there), not by calling
@@ -381,9 +403,15 @@
                 t=b.createElement(e);t.async=!0;
                 t.src=v;s=b.getElementsByTagName(e)[0];
                 s.parentNode.insertBefore(t,s)};
-                if(b.readyState==='complete'){l()}else{f.addEventListener('load',l);setTimeout(l,3500)}
+                (f.__pixelStart||function(g){g()})(l)
                 }(window, document,'script',
                 'https://connect.facebook.net/en_US/fbevents.js');
+                @if (!config('services.meta_pixel.auto_events'))
+                {{-- Meta's own switch for the taps it would otherwise listen
+                     to by itself (config/services.php, auto_events). It is
+                     obeyed only when it comes ahead of the init. --}}
+                fbq('set', 'autoConfig', false, "{{ $metaPixel['id'] }}");
+                @endif
                 fbq('init', "{{ $metaPixel['id'] }}");
                 @if (!blank($landingEvents['page_view'] ?? null))
                 {{-- The server reports this PageView too, for visitors who leave
@@ -406,8 +434,10 @@
 
     {{-- ==================== TIKTOK PIXEL ====================
          TikTok's base code with the same one change as Meta's above: events.js
-         is fetched once the page has loaded (or after 3.5s), not while it is
-         still drawing. `ttq` queues every call until the script arrives.
+         is fetched when window.__pixelStart says so - once the page has
+         loaded and the visitor is there - not while it is still drawing.
+         ttq.load() registers the pixel at once and `ttq` queues every call
+         until the script arrives.
 
          ttq.page() counts the landing screen only. TikTok's pixel counts the
          later screens of a single-page app by itself (it watches the URL), so
@@ -422,7 +452,7 @@
               w.TiktokAnalyticsObject=t;var ttq=w[t]=w[t]||[];ttq.methods=["page","track","identify","instances","debug","on","off","once","ready","alias","group","enableCookie","disableCookie","holdConsent","revokeConsent","grantConsent"],ttq.setAndDefer=function(t,e){t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}};for(var i=0;i<ttq.methods.length;i++)ttq.setAndDefer(ttq,ttq.methods[i]);ttq.instance=function(t){for(
               var e=ttq._i[t]||[],n=0;n<ttq.methods.length;n++)ttq.setAndDefer(e,ttq.methods[n]);return e},ttq.load=function(e,n){var r="https://analytics.tiktok.com/i18n/pixel/events.js",o=n&&n.partner;ttq._i=ttq._i||{},ttq._i[e]=[],ttq._i[e]._u=r,ttq._t=ttq._t||{},ttq._t[e]=+new Date,ttq._o=ttq._o||{},ttq._o[e]=n||{};
               var u=r+"?sdkid="+e+"&lib="+t,f=0,l=function(){if(f)return;f=1;var s=d.createElement("script");s.type="text/javascript",s.async=!0,s.src=u;var x=d.getElementsByTagName("script")[0];x.parentNode.insertBefore(s,x)};
-              if(d.readyState==='complete'){l()}else{w.addEventListener('load',l);setTimeout(l,3500)}};
+              (w.__pixelStart||function(g){g()})(l)};
               ttq.load("{{ $tiktokPixel['id'] }}");
               ttq.page();
             }(window, document, 'ttq');
@@ -444,7 +474,7 @@
             @if (!blank($analytic->analyticSections))
                 @foreach ($analytic->analyticSections as $section)
                     @if ($section->section == \App\Enums\AnalyticSection::HEAD)
-                        {!! $section->data !!}
+                        {!! \App\Support\MetaPixel::snippetHtml((string) $section->data, $metaPixel ?? [], $landingEvents['page_view'] ?? null) !!}
                     @endif
                 @endforeach
             @endif
@@ -509,7 +539,7 @@
             @if (!blank($analytic->analyticSections))
                 @foreach ($analytic->analyticSections as $section)
                     @if ($section->section == \App\Enums\AnalyticSection::BODY)
-                        {!! $section->data !!}
+                        {!! \App\Support\MetaPixel::snippetHtml((string) $section->data, $metaPixel ?? [], $landingEvents['page_view'] ?? null) !!}
                     @endif
                 @endforeach
             @endif
@@ -683,6 +713,17 @@
                         @endforeach
                     </ul>
                 @endif
+                @if (!empty($collection['pairs']))
+                    {{-- The /best/{type}-for-{concern} pages this type or
+                         concern has: the question an answer engine is asked
+                         ("best sunscreen for oily skin"), one click away. --}}
+                    <h2>Best {{ $collection['name'] }} products by purpose</h2>
+                    <ul>
+                        @foreach ($collection['pairs'] as $collectionPair)
+                            <li><a href="{{ $collectionPair['url'] }}">{{ $collectionPair['name'] }}</a> ({{ $collectionPair['count'] }})</li>
+                        @endforeach
+                    </ul>
+                @endif
                 @include('partials.collection-seo', ['content' => $collection['content'] ?? null])
                 <p><a href="{{ $siteUrl }}/product">All products</a> ·
                    Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
@@ -695,17 +736,63 @@
                         › <a href="{{ $parentCategory['url'] }}">{{ $parentCategory['name'] }}</a>
                     @endforeach
                     › {{ $category['name'] }}</p>
-                <h1>{{ $category['name'] }} Price in Bangladesh</h1>
+                {{-- A fashion department ("Women's Fashion") is not asked for
+                     by price; its meta carries its own heading. --}}
+                <h1>{{ $category['h1'] ?? $category['name'] . ' Price in Bangladesh' }}</h1>
                 <p>{{ $category['description'] }}</p>
                 @if (!empty($category['products']))
                     <h2>{{ $category['name'] }} products at Suglow</h2>
                     <ul>
                         @foreach ($category['products'] as $categoryProduct)
-                            <li><a href="{{ $categoryProduct['url'] }}">{{ $categoryProduct['name'] }}</a></li>
+                            {{-- With the price, like the brand and concern rows
+                                 above: that is what an AI answer quotes for a
+                                 "skin care price in Bangladesh" question. ?? 0
+                                 because a meta row cached before this release
+                                 carries no price. --}}
+                            <li><a href="{{ $categoryProduct['url'] }}">{{ $categoryProduct['name'] }}</a>
+                                @if (($categoryProduct['price'] ?? 0) > 0) — ৳{{ number_format($categoryProduct['price'], 0) }} @endif</li>
                         @endforeach
                     </ul>
                 @endif
                 @include('partials.collection-seo', ['content' => $category['content'] ?? null])
+                <p><a href="{{ $siteUrl }}/product">All products</a> ·
+                   Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
+            @elseif (!empty($fashionPage))
+                {{-- The fashion department's front page (App\Support\FashionPage):
+                     its departments, every category under them and the newest
+                     products as plain links, and the questions - the app draws
+                     the same page with JavaScript a crawler may never run. --}}
+                <p><a href="{{ $siteUrl }}/">Home</a> › {{ $fashionPage['name'] }}</p>
+                <h1>{{ $fashionPage['heading'] }}</h1>
+                @foreach ($fashionPage['intro'] as $fashionParagraph)
+                    <p>{{ $fashionParagraph }}</p>
+                @endforeach
+                @foreach ($fashionPage['departments'] as $fashionDepartment)
+                    <h2><a href="{{ $fashionDepartment['url'] }}">{{ $fashionDepartment['name'] }}</a></h2>
+                    @if (!empty($fashionDepartment['categories']))
+                        <ul>
+                            @foreach ($fashionDepartment['categories'] as $fashionCategory)
+                                <li><a href="{{ $fashionCategory['url'] }}">{{ $fashionCategory['name'] }}</a>@if ($fashionCategory['count'] > 0) ({{ $fashionCategory['count'] }})@endif</li>
+                            @endforeach
+                        </ul>
+                    @endif
+                @endforeach
+                @if (!empty($fashionPage['products']))
+                    <h2>New arrivals in {{ mb_strtolower($fashionPage['name']) }}</h2>
+                    <ul>
+                        @foreach ($fashionPage['products'] as $fashionProduct)
+                            <li><a href="{{ $fashionProduct['url'] }}">{{ $fashionProduct['name'] }}</a>
+                                @if (($fashionProduct['price'] ?? 0) > 0) — ৳{{ number_format($fashionProduct['price'], 0) }} @endif</li>
+                        @endforeach
+                    </ul>
+                @endif
+                @if (!empty($fashionPage['faqs']))
+                    <h2>Frequently asked questions</h2>
+                    @foreach ($fashionPage['faqs'] as $fashionFaq)
+                        <h3>{{ $fashionFaq['question'] }}</h3>
+                        <p>{{ $fashionFaq['answer'] }}</p>
+                    @endforeach
+                @endif
                 <p><a href="{{ $siteUrl }}/product">All products</a> ·
                    Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
             @elseif (!empty($storesPage))
@@ -721,8 +808,13 @@
                     <h2 id="{{ $storeItem['id'] }}">{{ $storeItem['name'] }}</h2>
                     <p>{{ $storeItem['street'] }}, {{ $storeItem['locality'] }} {{ $storeItem['postal_code'] }}, Bangladesh<br>
                        {{ $storeItem['landmark'] }}<br>
+                       @if (!empty($storeItem['hours_text']))
+                           Opening hours: {{ $storeItem['hours_text'] }}<br>
+                       @endif
                        Phone: <a href="tel:{{ $storeItem['phone'] }}">{{ $storeItem['phone_text'] }}</a> ·
-                       <a href="{{ $storeItem['maps_url'] }}">Open in Google Maps</a></p>
+                       <a href="{{ $storeItem['place_url'] }}">Open in Google Maps</a> ·
+                       <a href="{{ $storeItem['directions_url'] }}">Get directions</a> ·
+                       <a href="{{ $storeItem['review_url'] }}" rel="nofollow">Review this store on Google</a></p>
                 @endforeach
                 @if (!empty($storesPage['brands']))
                     <h2>{{ $storesPage['brands_heading'] }}</h2>
@@ -759,6 +851,17 @@
                     <h3>{{ $storeFaq['question'] }}</h3>
                     <p>{{ $storeFaq['answer'] }}</p>
                 @endforeach
+                @if (!empty($storesPage['bangla']))
+                    {{-- The same answers in Bangla (StoresPage::bangla). --}}
+                    <section lang="bn">
+                        <h2>{{ $storesPage['bangla']['heading'] }}</h2>
+                        <p>{{ $storesPage['bangla']['intro'] }}</p>
+                        @foreach ($storesPage['bangla']['faqs'] as $storeBanglaFaq)
+                            <h3>{{ $storeBanglaFaq['question'] }}</h3>
+                            <p>{{ $storeBanglaFaq['answer'] }}</p>
+                        @endforeach
+                    </section>
+                @endif
                 <p><a href="{{ $siteUrl }}/product">Shop online</a> ·
                    Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
             @elseif (!empty($cmsPage))
@@ -768,6 +871,7 @@
                 <p><a href="{{ $siteUrl }}/">Home</a> › {{ $cmsPage['name'] }}</p>
                 <h1>{{ $cmsPage['name'] }}</h1>
                 {!! $cmsPage['body'] !!}
+                @include('partials.policy-links')
                 <p><a href="{{ $siteUrl }}/product">Shop authentic cosmetics</a> ·
                    Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
             @elseif (!empty($notFound))
@@ -849,6 +953,7 @@
                        — <a href="{{ $homeStore['maps_url'] }}">map</a></p>
                 @endforeach
                 <p><a href="{{ $siteUrl }}/stores">Our Rangpur stores: addresses, directions and the Korean brands in stock</a></p>
+                @include('partials.policy-links')
             @endif
 
         </div>
@@ -860,7 +965,7 @@
             @if (!blank($analytic->analyticSections))
                 @foreach ($analytic->analyticSections as $section)
                     @if ($section->section == \App\Enums\AnalyticSection::FOOTER)
-                        {!! $section->data !!}
+                        {!! \App\Support\MetaPixel::snippetHtml((string) $section->data, $metaPixel ?? [], $landingEvents['page_view'] ?? null) !!}
                     @endif
                 @endforeach
             @endif

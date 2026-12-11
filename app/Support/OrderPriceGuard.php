@@ -96,7 +96,7 @@ class OrderPriceGuard
      *
      * @throws Exception
      */
-    private static function expectedPrice(Product $product, int $variationId, string $priceSource): float
+    public static function expectedPrice(Product $product, int $variationId, string $priceSource): float
     {
         if ($priceSource !== self::CATALOGUE_SOURCE) {
             return self::campaignPrice($product, $variationId, $priceSource);

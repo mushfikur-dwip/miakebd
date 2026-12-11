@@ -98,6 +98,19 @@ class MenuTableSeeder extends Seeder
                         'status'     => 1,
                         'created_at' => now(),
                         'updated_at' => now()
+                    ],
+                    // Every product with one special price box, and the
+                    // one-click price change. Last of the section's rows, where
+                    // 2026_11_16_000004 puts it on an existing install.
+                    [
+                        'name'       => 'Price Sheet',
+                        'language'   => 'price_sheet',
+                        'url'        => 'price-sheet',
+                        'icon'       => 'lab lab-fill-offers',
+                        'priority'   => 100,
+                        'status'     => 1,
+                        'created_at' => now(),
+                        'updated_at' => now()
                     ]
                 ]
             ],
@@ -146,6 +159,20 @@ class MenuTableSeeder extends Seeder
                         'name'       => 'Online Orders',
                         'language'   => 'online_orders',
                         'url'        => 'online-orders',
+                        'icon'       => 'lab lab-line-online-orders',
+                        'priority'   => 100,
+                        'status'     => 1,
+                        'created_at' => now(),
+                        'updated_at' => now()
+
+                    ],
+                    // The Incomplete Orders worklist: abandoned checkouts, sat
+                    // beside Online Orders. See
+                    // 2026_11_23_100002_add_incomplete_orders_permission_and_menu.php.
+                    [
+                        'name'       => 'Incomplete Orders',
+                        'language'   => 'incomplete_orders',
+                        'url'        => 'incomplete-orders',
                         'icon'       => 'lab lab-line-online-orders',
                         'priority'   => 100,
                         'status'     => 1,
@@ -307,11 +334,34 @@ class MenuTableSeeder extends Seeder
                         'created_at' => now(),
                         'updated_at' => now()
                     ],
+                    // What customers saved on the website, and the wishes
+                    // staff note down by hand. Priority 101 keeps it up with
+                    // the other customer tools (2026_11_16_000004).
+                    [
+                        'name'       => 'Wishlist Box',
+                        'language'   => 'wishlist_box',
+                        'url'        => 'wishlist-box',
+                        'icon'       => 'lab lab-line-heart',
+                        'priority'   => 101,
+                        'status'     => 1,
+                        'created_at' => now(),
+                        'updated_at' => now()
+                    ],
                     [
                         'name'       => 'Employees',
                         'language'   => 'employees',
                         'url'        => 'employees',
                         'icon'       => 'lab lab-line-users',
+                        'priority'   => 100,
+                        'status'     => 1,
+                        'created_at' => now(),
+                        'updated_at' => now()
+                    ],
+                    [
+                        'name'       => 'Attendance',
+                        'language'   => 'attendance',
+                        'url'        => 'attendance',
+                        'icon'       => 'lab lab-line-calendar',
                         'priority'   => 100,
                         'status'     => 1,
                         'created_at' => now(),
@@ -460,6 +510,19 @@ class MenuTableSeeder extends Seeder
                         'url'        => 'settings',
                         'icon'       => 'lab lab-line-settings',
                         'priority'   => 100,
+                        'status'     => 1,
+                        'created_at' => now(),
+                        'updated_at' => now()
+                    ],
+                    // The storefront mascot's switch, name, greeting and
+                    // counters. Existing installs get this row from
+                    // 2026_12_05_000002_add_ai_helper_menu.
+                    [
+                        'name'       => 'AI Helper',
+                        'language'   => 'ai_helper',
+                        'url'        => 'ai-helper',
+                        'icon'       => 'fa-solid fa-wand-magic-sparkles',
+                        'priority'   => 99,
                         'status'     => 1,
                         'created_at' => now(),
                         'updated_at' => now()

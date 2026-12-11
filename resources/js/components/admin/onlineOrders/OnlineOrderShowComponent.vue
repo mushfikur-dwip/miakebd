@@ -60,6 +60,14 @@
                     </ul>
                 </div>
 
+                <!-- Customer risk: the phone number's Steadfast record, beside
+                     Accept / Reject and Cancel. -->
+                <div class="w-full flex flex-wrap items-start gap-2" v-if="courier && orderIsOpen" data-test="order-risk">
+                    <span class="text-xs font-medium text-heading pt-1">{{ $t('courier.col_risk') }}:</span>
+                    <SteadfastFraudBadgeComponent :courier="courier" :loading="fraudLoading" :error="fraudError"
+                        @check="checkFraud($event)" />
+                </div>
+
                 <div class="flex flex-wrap gap-3" v-if="order.status === enums.orderStatusEnum.PENDING">
                     <OnlineOrderReasonComponent />
                     <button type="button" @click="changeStatus(enums.orderStatusEnum.CONFIRMED)"
@@ -106,7 +114,16 @@
 
                     <OnlineOrderReceiptComponent :order="order" :orderProducts="orderProducts" :orderUser="orderUser"
                         :orderAddress="orderAddress" />
+
+                    <!-- Accepted, not yet delivered: it can still be cancelled. -->
+                    <button type="button" data-test="cancel" @click="openCancel"
+                        v-if="order.status === enums.orderStatusEnum.CONFIRMED || order.status === enums.orderStatusEnum.ON_THE_WAY"
+                        class="flex items-center justify-center gap-2 px-4 h-[38px] rounded border border-red-300 text-red-600 bg-white hover:bg-red-50">
+                        <i class="fa-solid fa-ban" aria-hidden="true"></i>
+                        <span class="text-sm">{{ $t('online_order_actions.cancel_order') }}</span>
+                    </button>
                 </div>
+                <OnlineOrderStatusModalComponent ref="statusModal" modal-id="showStatusModal" @done="statusDone" />
             </div>
         </div>
     </div>
@@ -151,13 +168,65 @@
                     </div>
                 </div>
             </div>
-            <div class="col-12" v-if="order.status === enums.orderStatusEnum.REJECTED">
+            <div class="col-12" v-if="(order.status === enums.orderStatusEnum.REJECTED || order.status === enums.orderStatusEnum.CANCELED) && order.reason">
                 <div class="db-card">
                     <div class="db-card-header">
                         <h3 class="db-card-title">{{ $t('label.reason') }}</h3>
                     </div>
                     <div class="db-card-body">
                         <p>{{ order.reason }}</p>
+                    </div>
+                </div>
+            </div>
+            <!-- The parcel at Steadfast Courier: booked when the order was
+                 accepted, or the reason it was not, with a way to send it. -->
+            <div class="col-12" v-if="order.steadfast" id="steadfast-card">
+                <div class="db-card">
+                    <div class="db-card-header">
+                        <h3 class="db-card-title">{{ $t('steadfast.card_title') }}</h3>
+                    </div>
+                    <div class="db-card-body">
+                        <p class="text-sm font-medium mb-3" :class="steadfastBooked ? 'text-green-700' : (order.steadfast.status === 'failed' ? 'text-red-600' : 'text-heading')">
+                            {{ $t('steadfast.' + steadfastState) }}
+                        </p>
+                        <ul class="flex flex-col gap-2 text-xs" v-if="order.steadfast.status === 'booked' || order.steadfast.status === 'exists'">
+                            <!-- Where the parcel is now, as Steadfast last said. -->
+                            <li class="flex items-center gap-2" v-if="order.steadfast.delivery_status || order.steadfast.can_refresh">
+                                {{ $t('steadfast.parcel_status') }}:
+                                <SteadfastParcelCellComponent :parcel="{ ...order.steadfast, consignment_id: '', can_send: false, cancel_notice: false }"
+                                    :refreshing="parcelRefreshing" @refresh="refreshParcel" />
+                            </li>
+                            <li v-if="order.steadfast.consignment_id">
+                                {{ $t('steadfast.consignment') }}:
+                                <span class="text-heading font-medium" dir="ltr">{{ order.steadfast.consignment_id }}</span>
+                            </li>
+                            <li v-if="order.steadfast.tracking_code">
+                                {{ $t('steadfast.tracking') }}:
+                                <span class="text-heading font-medium" dir="ltr">{{ order.steadfast.tracking_code }}</span>
+                                <a v-if="order.steadfast.tracking_url" :href="order.steadfast.tracking_url" target="_blank"
+                                    rel="noopener noreferrer" class="text-primary underline ltr:ml-2 rtl:mr-2">
+                                    {{ $t('steadfast.track') }}
+                                </a>
+                            </li>
+                            <li v-if="order.steadfast.cod_amount !== null">
+                                {{ $t('steadfast.collect') }}:
+                                <span class="text-heading font-medium">{{ order.steadfast.cod_amount }} Tk</span>
+                            </li>
+                            <li v-if="order.steadfast.sent_at">
+                                {{ $t('steadfast.sent_at') }}:
+                                <span class="text-heading">{{ order.steadfast.sent_at }}</span>
+                            </li>
+                        </ul>
+                        <p class="text-sm break-words" v-if="order.steadfast.error">{{ order.steadfast.error }}</p>
+                        <p class="text-sm font-medium text-red-600 mt-3" v-if="order.steadfast.cancel_notice">
+                            {{ $t('steadfast.cancel_notice') }}
+                        </p>
+                        <button type="button" v-if="order.steadfast.can_send" @click="sendToSteadfast"
+                            class="db-btn text-white bg-primary mt-4">
+                            <span>
+                                {{ order.steadfast.status === 'none' ? $t('steadfast.send') : $t('steadfast.send_again') }}
+                            </span>
+                        </button>
                     </div>
                 </div>
             </div>
@@ -313,13 +382,19 @@ import orderTypeEnum from "../../../enums/modules/orderTypeEnum";
 import alertService from "../../../services/alertService";
 import OnlineOrderReasonComponent from "./OnlineOrderReasonComponent";
 import OnlineOrderReceiptComponent from "./OnlineOrderReceiptComponent";
+import OnlineOrderStatusModalComponent from "./OnlineOrderStatusModalComponent";
+import SteadfastFraudBadgeComponent from "./SteadfastFraudBadgeComponent";
+import SteadfastParcelCellComponent from "./SteadfastParcelCellComponent";
 
 export default {
     name: "OnlineOrderShowComponent",
     components: {
         OnlineOrderReceiptComponent,
         LoadingComponent,
-        OnlineOrderReasonComponent
+        OnlineOrderReasonComponent,
+        OnlineOrderStatusModalComponent,
+        SteadfastFraudBadgeComponent,
+        SteadfastParcelCellComponent
     },
     data() {
         return {
@@ -329,6 +404,12 @@ export default {
             payment_status: null,
             delivery_boy: null,
             order_status: null,
+            // The customer's Steadfast record (fraud check): the list row's
+            // courier block, or null while Steadfast is off.
+            courier: null,
+            fraudLoading: false,
+            fraudError: "",
+            parcelRefreshing: false,
             enums: {
                 paymentStatusEnum: paymentStatusEnum,
                 addressTypeEnum: addressTypeEnum,
@@ -410,6 +491,18 @@ export default {
                     },
                 ]
         },
+        // Pending, Confirmed or On the way: still to be decided or delivered.
+        orderIsOpen: function () {
+            return [orderStatusEnum.PENDING, orderStatusEnum.CONFIRMED, orderStatusEnum.ON_THE_WAY].includes(this.order.status);
+        },
+        steadfastBooked: function () {
+            return ['booked', 'exists'].includes(this.order.steadfast?.status);
+        },
+        // Which line the Steadfast card opens with.
+        steadfastState: function () {
+            const status = this.order.steadfast?.status;
+            return status === 'none' ? 'not_sent' : status;
+        },
         orderTypeEnumArray: function () {
             return {
                     [orderTypeEnum.DELIVERY]: this.$t("label.delivery"),
@@ -423,6 +516,18 @@ export default {
             this.payment_status = res.data.data.payment_status;
             this.order_status = res.data.data.status;
             this.loading.isActive = false;
+            // An order still open: read the customer's Steadfast record (the
+            // stored one when it is from today).
+            if (res.data.data.steadfast && this.orderIsOpen) {
+                this.checkFraud(false);
+            }
+            // A parcel that can still move and was not read for 3 minutes:
+            // read it now, so the page opens on where it really is.
+            const parcel = res.data.data.steadfast;
+            const checked = Date.parse(parcel?.status_checked_iso || '');
+            if (parcel?.can_refresh && (Number.isNaN(checked) || Date.now() - checked > 180000)) {
+                this.refreshParcel();
+            }
         }).catch((error) => {
             this.loading.isActive = false;
         });
@@ -438,12 +543,19 @@ export default {
             return appService.textShortener(text, number);
         },
         changeStatus: function (status) {
-            appService.acceptOrder().then((res) => {
+            appService.acceptOnlineOrder(
+                this.$t('online_order_actions.accept_text', { id: this.order.order_serial_no }),
+                this.$t('online_order_actions.accept_title'),
+                this.$t('online_order_actions.accept_yes'),
+                this.$t('button.close')
+            ).then((res) => {
                 try {
                     this.loading.isActive = true;
                     this.$store.dispatch("onlineOrder/changeStatus", {
                         id: this.$route.params.id,
                         status: status,
+                        // Refused if another screen changed the order meanwhile.
+                        expected_status: this.order.status,
                     }).then((res) => {
                         this.order_status = res.data.data.status;
                         this.loading.isActive = false;
@@ -461,6 +573,62 @@ export default {
                 }
             }).catch((err) => {
                 this.loading.isActive = false;
+            });
+        },
+        openCancel: function () {
+            this.$refs.statusModal.show(this.order, orderStatusEnum.CANCELED, this.order.steadfast);
+        },
+        statusDone: function () {
+            alertService.success(this.$t('online_order_actions.cancelled'));
+            this.order_status = this.order.status;
+        },
+        checkFraud: function (fresh = false) {
+            this.fraudLoading = true;
+            this.fraudError = "";
+            return this.$store.dispatch("onlineOrder/fraudCheck", { id: this.order.id, fresh: !!fresh }).then((res) => {
+                this.fraudLoading = false;
+                this.courier = res.data.data;
+            }).catch((err) => {
+                this.fraudLoading = false;
+                // The reason, with a retry link.
+                if (this.courier === null) {
+                    this.courier = { parcel: null, fraud: null, can_check: true };
+                }
+                this.fraudError = err?.response?.data?.message ?? this.$t('steadfast.fraud_failed');
+            });
+        },
+        refreshParcel: function () {
+            this.parcelRefreshing = true;
+            const before = this.order.status;
+            return this.$store.dispatch("onlineOrder/steadfastStatus", this.order.id).then((res) => {
+                this.parcelRefreshing = false;
+                const status = res.data.order_status || this.order.status;
+                if (res.data.data && res.data.data.parcel) {
+                    this.$store.commit("onlineOrder/show", { ...this.order, steadfast: res.data.data.parcel, status: status });
+                }
+                // Delivered at Steadfast: the order is Delivered now.
+                if (status === orderStatusEnum.DELIVERED && before !== orderStatusEnum.DELIVERED) {
+                    this.order_status = status;
+                    alertService.success(this.$t('online_order_actions.delivered_by_steadfast'));
+                }
+            }).catch((err) => {
+                this.parcelRefreshing = false;
+                alertService.error(err?.response?.data?.message ?? this.$t('steadfast.failed'));
+            });
+        },
+        sendToSteadfast: function () {
+            this.loading.isActive = true;
+            this.$store.dispatch("onlineOrder/steadfast", this.$route.params.id).then((res) => {
+                this.loading.isActive = false;
+                // Booked, or Steadfast's reason: either way the card now says so.
+                if (res.data.data.steadfast?.status === 'booked') {
+                    alertService.success(this.$t('steadfast.booked'));
+                } else {
+                    alertService.error(res.data.data.steadfast?.error || this.$t('steadfast.failed'));
+                }
+            }).catch((err) => {
+                this.loading.isActive = false;
+                alertService.error(err.response?.data?.message ?? err);
             });
         },
         changePaymentStatus: function (e) {

@@ -49,11 +49,17 @@ test('a guest at checkout can create their account from the coupon panel', async
 test('a guest sees the coupon box, and the code applies after the account is made', async () => {
     const extra = await sfc('frontend/checkout/ExtraComponent.vue');
     assert.match(extra.template.content, /<div class="co-extra">/, 'the coupon box has no guest condition');
-    assert.match(extra.script.content, /if \(this\.isGuest\) \{[\s\S]*?this\.pendingCode = this\.code;[\s\S]*?attention\(\)[\s\S]*?return;/,
-        'a guest Apply sends nothing and holds the code');
-    assert.match(extra.script.content, /isGuest: function \(value, before\) \{[\s\S]*?this\.code = this\.pendingCode;[\s\S]*?this\.applyCoupon\(\)/,
-        'the held code is applied when the guest becomes a customer');
-    assert.match(extra.script.content, /if \(this\.isGuest && this\.hasCoupon\)[\s\S]*?destroyCoupon/, 'a stale coupon never shows as applied to a guest');
+    // ux-funnel-3 (2026-11-12) widened the guest condition to `needsAccount`
+    // (= a guest session OR no session at all), so the cart and address steps
+    // can show the panel to a first-time visitor too. The rule is unchanged:
+    // nobody without an account reaches coupon-checking.
+    assert.match(extra.script.content, /needsAccount: function \(\) \{[\s\S]*?this\.isGuest \|\| !this\.\$store\.getters\.authStatus/,
+        'a guest session and a session-less visitor both need an account first');
+    assert.match(extra.script.content, /if \(this\.needsAccount\) \{[\s\S]*?this\.pendingCode = this\.code;[\s\S]*?attention\(\)[\s\S]*?return;/,
+        'their Apply sends nothing and holds the code');
+    assert.match(extra.script.content, /needsAccount: function \(value, before\) \{[\s\S]*?this\.code = this\.pendingCode;[\s\S]*?this\.applyCoupon\(\)/,
+        'the held code is applied once the account exists');
+    assert.match(extra.script.content, /if \(this\.needsAccount && this\.hasCoupon\)[\s\S]*?destroyCoupon/, 'a stale coupon never shows as applied to someone who cannot use it');
 
     // The order itself still never carries a coupon for a guest.
     const payment = await sfc('frontend/checkout/payment/PaymentComponent.vue');

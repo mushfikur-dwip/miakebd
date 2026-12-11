@@ -10,8 +10,8 @@ use App\Support\CollectionSeo;
 use Illuminate\Http\JsonResponse;
 
 /**
- * A brand, category, product-type or concern page's intro, questions and
- * related links, for the shop page to show under its products.
+ * A brand, category, product-type, concern, origin or /best page's intro,
+ * questions and related links, for the shop page to show under its products.
  *
  * The same words the server already put in the crawler block and the
  * FAQPage markup: Google renders the page with JavaScript and reads what the
@@ -29,6 +29,10 @@ class CollectionSeoController extends Controller
             CollectionSeo::TYPE     => CollectionMetaResolver::forSlug(CollectionMetaResolver::TYPE, $slug),
             CollectionSeo::CONCERN  => CollectionMetaResolver::forSlug(CollectionMetaResolver::CONCERN, $slug),
             CollectionSeo::ORIGIN   => CollectionMetaResolver::forSlug(CollectionMetaResolver::ORIGIN, $slug),
+            // /best/{type}-for-{concern}: null for a combination with no page
+            // of its own (unknown halves, or fewer products than the page
+            // needs), which is the 404 the landing page itself answers.
+            CollectionSeo::PAIR     => CollectionMetaResolver::forSlug(CollectionMetaResolver::PAIR, $slug),
             default                 => null,
         };
 

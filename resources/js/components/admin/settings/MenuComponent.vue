@@ -21,6 +21,10 @@
                 <i class="lab lab-line-notification text-sm"></i>
                 {{ $t("menu.telegram") }}
             </router-link>
+            <router-link :to="{ name: 'admin.settings.steadfast' }" class="db-tab-btn">
+                <i class="lab lab-line-truck-check text-sm"></i>
+                {{ $t("menu.steadfast") }}
+            </router-link>
             <router-link :to="{ name: 'admin.settings.locationSetup' }" class="db-tab-btn">
                 <i class="lab lab-line-location-setup text-sm"></i>
                 {{ $t("menu.location_setup") }}

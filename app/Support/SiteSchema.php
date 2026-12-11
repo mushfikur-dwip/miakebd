@@ -231,11 +231,20 @@ class SiteSchema
                 'postalCode' => $store['postal_code'],
                 'addressCountry' => $store['country'],
             ],
-            'hasMap' => $store['maps_url'],
+            // The outlet's own Google listing, by its id - not a search for
+            // its name: this is what says the page and the listing (its
+            // reviews, its hours) are one shop.
+            'hasMap' => $store['place_url'] ?? $store['maps_url'],
         ];
 
         if ($store['latitude'] !== null && $store['longitude'] !== null) {
             $node['geo'] = ['@type' => 'GeoCoordinates', 'latitude' => $store['latitude'], 'longitude' => $store['longitude']];
+        }
+
+        // The hours the owner gave (Stores): the same ones the Google
+        // listing shows, so the two never disagree.
+        if (!empty($store['hours'])) {
+            $node['openingHoursSpecification'] = Stores::openingHoursSpecification($store['hours']);
         }
 
         // The Korean brands in stock: the brands a shop carries is what

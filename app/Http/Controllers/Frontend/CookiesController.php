@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Frontend;
 
+use App\Support\PublicErrorMessage;
 use App\Http\Requests\CookiesSetRequest;
 use App\Http\Resources\CookiesSetResource;
 use App\Services\CookiesService;
@@ -23,7 +24,7 @@ class CookiesController extends Controller
         try {
             return new CookiesSetResource($this->cookiesService->get($request));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 
@@ -32,7 +33,7 @@ class CookiesController extends Controller
         try {
             return new CookiesSetResource($this->cookiesService->set($cookiesSetRequest));
         } catch (Exception $exception) {
-            return response(['status' => false, 'message' => $exception->getMessage()], 422);
+            return response(['status' => false, 'message' => PublicErrorMessage::of($exception)], 422);
         }
     }
 }

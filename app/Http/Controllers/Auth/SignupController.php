@@ -373,7 +373,11 @@ class SignupController extends Controller
                 // A browser that just proved the number is one the account
                 // signs in from (LoginLock), and the shop's own JavaScript
                 // gets the token as an HttpOnly cookie (AuthCookie).
-                \App\Support\LoginLock::trustDevice($request, $response, $user);
+                // Shoppers only: a code alone must not switch the staff second
+                // step off for this browser for the next ninety days.
+                if (!\App\Support\StaffLoginOtp::isStaff($user)) {
+                    \App\Support\LoginLock::trustDevice($request, $response, $user);
+                }
 
                 return \App\Support\AuthCookie::issue($response, $request, $this->token);
             } else {

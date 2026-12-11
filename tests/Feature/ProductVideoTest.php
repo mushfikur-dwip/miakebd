@@ -42,7 +42,11 @@ class ProductVideoTest extends TestCase
         foreach (['Admin', 'Customer', 'Manager', 'POS Operator', 'Stuff'] as $name) {
             Role::create(['name' => $name, 'guard_name' => 'sanctum']);
         }
-        Permission::findOrCreate('products_show', 'sanctum');
+        // Saving a video is a write: products_create, not the read permission
+        // (the endpoint moved off products_show in the admin authz pass).
+        foreach (['products_show', 'products_create'] as $permission) {
+            Permission::findOrCreate($permission, 'sanctum');
+        }
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         $admin = User::create([
@@ -50,7 +54,7 @@ class ProductVideoTest extends TestCase
             'password' => bcrypt('secret'), 'status' => Status::ACTIVE,
         ]);
         $admin->assignRole(EnumRole::MANAGER);
-        $admin->givePermissionTo('products_show');
+        $admin->givePermissionTo(['products_show', 'products_create']);
         Sanctum::actingAs($admin);
 
         $this->product = Product::create([

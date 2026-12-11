@@ -111,8 +111,28 @@ class AuthCookie
         return is_string($token) && $token !== '' ? $token : null;
     }
 
+    /**
+     * HTTPS only, anywhere but local development.
+     *
+     * This used to be $request->secure() || config('session.secure') - and
+     * SESSION_SECURE_COOKIE is unset on the server, while no proxy is trusted
+     * (so X-Forwarded-Proto is ignored and $request->secure() shows only the
+     * scheme PHP itself sees). A 90-day token cookie handed out without the
+     * flag can be lifted off any later plain-HTTP request to the domain, so
+     * the flag no longer depends on either. The env value still decides when
+     * it is set, either way; local keeps the old behaviour so the browser
+     * harness and dev over http still sign in.
+     */
     private static function secure(Request $request): bool
     {
-        return $request->secure() || (bool) config('session.secure');
+        $configured = config('session.secure');
+
+        // An empty SESSION_SECURE_COOKIE= line reads as '', not null: a key
+        // added to the .env and never filled in is not a decision.
+        if ($configured !== null && $configured !== '') {
+            return (bool) $configured;
+        }
+
+        return $request->secure() || !app()->environment('local');
     }
 }

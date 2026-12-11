@@ -51,7 +51,7 @@
                 </div>
 
                 <div class="form-col-12">
-                    <button type="submit" class="db-btn text-white bg-primary">
+                    <button type="submit" class="db-btn text-white bg-primary" v-if="permissionChecker('products_edit')">
                         <i class="lab lab-fill-save"></i>
                         <span>{{ $t("button.save") }}</span>
                     </button>
@@ -63,6 +63,7 @@
 
 <script>
 import alertService from "../../../../services/alertService";
+import appService from "../../../../services/appService";
 import LoadingComponent from "../../components/LoadingComponent";
 import VueTagsInput from "@sipec/vue3-tags-input";
 import { quillEditor } from 'vue3-quill'
@@ -100,6 +101,9 @@ export default {
 
     },
     methods: {
+        permissionChecker: function (e) {
+            return appService.permissionChecker(e);
+        },
         changeImage: function (e) {
             this.image = e.target.files[0];
         },

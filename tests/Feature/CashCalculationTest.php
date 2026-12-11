@@ -36,6 +36,7 @@ use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 use Tests\Feature\Concerns\StocksShelves;
+use Tests\Feature\Concerns\UnlocksCashFigures;
 
 /**
  * The Cash Calculation page: each branch's shop cash, bKash and Nagad agent
@@ -47,6 +48,7 @@ class CashCalculationTest extends TestCase
 {
     use RefreshDatabase;
     use StocksShelves;
+    use UnlocksCashFigures;
 
     private Outlet $outlet;
     private Product $product;
@@ -89,6 +91,8 @@ class CashCalculationTest extends TestCase
         $this->stockUp($this->product, $this->outlet);
 
         Sanctum::actingAs($this->owner);
+        // The figures open with the branch PIN, as on the page.
+        $this->unlockCashFigures($this->outlet);
     }
 
     protected function tearDown(): void

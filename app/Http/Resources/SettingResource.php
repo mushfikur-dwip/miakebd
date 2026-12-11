@@ -70,6 +70,13 @@ class SettingResource extends JsonResource
             'social_media_tiktok'                   => $this->info['social_media_tiktok'] ?? null,
             // Off when never saved: see CookiePopup.
             'cookies_popup_status'                  => \App\Support\CookiePopup::status($this->info),
+            // The storefront adviser (mascot): adviser_status, her name and
+            // greeting in Bangla and English. Off when never saved.
+            ...\App\Support\Adviser\AdviserSettings::forStorefront($this->info),
+            // Whether typed questions go to her AI, and whether only
+            // signed-in customers may ask. Off when never saved.
+            'adviser_ai'                            => (int) ($this->info['adviser_ai'] ?? \App\Enums\Activity::DISABLE),
+            'adviser_ai_signin'                     => (int) ($this->info['adviser_ai_signin'] ?? \App\Enums\Activity::DISABLE),
             'cookies_details_page_id'               => $this->info['cookies_details_page_id'],
             'cookies_summary'                       => $this->info['cookies_summary'],
             'notification_fcm_api_key'              => $this->info['notification_fcm_api_key'],

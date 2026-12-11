@@ -6,6 +6,7 @@ use App\Enums\Activity;
 use App\Enums\Ask;
 use App\Libraries\AppLibrary;
 use Illuminate\Http\Resources\Json\JsonResource;
+use App\Support\CardPrice;
 use App\Support\StorefrontStock;
 
 class SimpleProductResource extends JsonResource
@@ -18,9 +19,13 @@ class SimpleProductResource extends JsonResource
      */
     public function toArray($request)
     {
-        $price = count($this->variations) > 0 ? $this->variation_price : $this->selling_price;
-        $discountedPrice = $price - (($price / 100) * $this->discount);
-        
+        // The card's price lives in CardPrice so that anything reasoning
+        // about what this card will charge (the adviser's budget check)
+        // reads the same arithmetic.
+        $cardPrice       = CardPrice::of($this->resource);
+        $price           = $cardPrice->price;
+        $discountedPrice = $cardPrice->discounted;
+
         return [
             'id'                => $this->id,
             'name'              => $this->name,
@@ -31,7 +36,7 @@ class SimpleProductResource extends JsonResource
             'convert_price'     => AppLibrary::convertAmountFormat($price),
             'cover'             => $this->cover,
             'flash_sale'        => $this->add_to_flash_sale == Ask::YES,
-            'is_offer'          => AppLibrary::isBetweenDate($this->offer_start_date, $this->offer_end_date),
+            'is_offer'          => $cardPrice->isOffer,
             'discounted_price'  => AppLibrary::currencyAmountFormat($discountedPrice),
             'flat_discounted_price' => AppLibrary::flatAmountFormat($discountedPrice),
             'discount'          => $this->discount,

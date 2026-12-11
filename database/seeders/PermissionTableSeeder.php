@@ -66,6 +66,19 @@ class PermissionTableSeeder extends Seeder
                     ]
                 ]
             ],
+            // The Price Sheet: every product with one special price box, and
+            // the one-click price change. Its own permission, because whoever
+            // holds it can change what every customer pays; only the Admin
+            // role gets it (RolePermissionTableSeeder gives Admin everything).
+            // See 2026_11_16_000004_add_price_sheet_and_wishlist_box_menus.php.
+            [
+                'title'      => 'Price Sheet',
+                'name'       => 'price-sheet',
+                'guard_name' => 'sanctum',
+                'url'        => 'price-sheet',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
             [
                 'title'      => 'Purchase',
                 'name'       => 'purchase',
@@ -601,6 +614,41 @@ class PermissionTableSeeder extends Seeder
                         'updated_at' => now(),
                     ]
                 ]
+            ],
+            // Opens the Attendance page beside Employees. Its own permission so
+            // the till, signed in as a cashier, can show the board without that
+            // cashier gaining the employee list. See
+            // 2026_11_10_000003_add_attendance_permission_and_menu.php.
+            [
+                'title'      => 'Attendance',
+                'name'       => 'attendance',
+                'guard_name' => 'sanctum',
+                'url'        => 'attendance',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            // The Wishlist Box: what customers saved on the website, and the
+            // wishes staff note down by hand at the counter. Every staff role
+            // gets it, as with Attendance (RolePermissionTableSeeder).
+            [
+                'title'      => 'Wishlist Box',
+                'name'       => 'wishlist-box',
+                'guard_name' => 'sanctum',
+                'url'        => 'wishlist-box',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            // Incomplete Orders: abandoned-checkout worklist. Given to every
+            // role that holds `customers` (see RolePermissionTableSeeder), the
+            // same staff who already work Customer Follow-up. See
+            // 2026_11_23_100002_add_incomplete_orders_permission_and_menu.php.
+            [
+                'title'      => 'Incomplete Orders',
+                'name'       => 'incomplete-orders',
+                'guard_name' => 'sanctum',
+                'url'        => 'incomplete-orders',
+                'created_at' => now(),
+                'updated_at' => now(),
             ],
             [
                 'title'      => 'Transactions',

@@ -9,12 +9,20 @@ use App\Enums\Status;
 use App\Libraries\AppLibrary;
 use App\Models\Order;
 use App\Models\Outlet;
+use App\Models\PosReceiptLink;
 use App\Models\PosSaleChange;
 use App\Support\PaymentLink;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 class OrderDetailsResource extends JsonResource
 {
+    /**
+     * The Online Orders list row's parcel and courier record, put here by
+     * OnlineOrderController::index (SteadfastCourier::rows reads the whole
+     * page at once). Null everywhere else.
+     */
+    public ?array $courier = null;
+
     /**
      * Transform the resource into an array.
      *
@@ -31,7 +39,11 @@ class OrderDetailsResource extends JsonResource
             'payment_token'                  => PaymentLink::token((int) $this->id),
             "subtotal_currency_price"        => AppLibrary::currencyAmountFormat($this->subtotal),
             "tax_currency_price"             => AppLibrary::currencyAmountFormat($this->tax),
+            "discount"                       => (float) ($this->discount ?? 0),
             "discount_currency_price"        => AppLibrary::currencyAmountFormat($this->discount),
+            // Added to round a till bill up to a whole taka (PosRounding).
+            "rounding"                       => (float) ($this->rounding ?? 0),
+            "rounding_currency_price"        => AppLibrary::currencyAmountFormat($this->rounding ?? 0),
             "wallet_discount_currency_price" => AppLibrary::currencyAmountFormat($this->wallet_discount ?? 0),
             "wallet_discount"                => $this->wallet_discount ?? 0,
             "total_currency_price"           => AppLibrary::currencyAmountFormat($this->total),
@@ -43,6 +55,10 @@ class OrderDetailsResource extends JsonResource
             'order_datetime'                 => AppLibrary::datetime($this->order_datetime),
             'payment_method'                 => $this->payment_method,
             'payment_method_name'            => $this->paymentMethod?->name,
+            'payment_method_slug'            => $this->paymentMethod?->slug,
+            'purchase_confirmed'             => $this->resource instanceof Order
+                && !$this->resource->isTillOrder() && !$this->resource->isManual()
+                && $this->resource->isConfirmedPurchase(),
             'payment_status'                 => $this->payment_status,
             'status'                         => $this->status,
             'reason'                         => $this->reason,
@@ -64,6 +80,13 @@ class OrderDetailsResource extends JsonResource
             'branch'                         => $this->when($request->is('api/admin/*'), fn() => new OutletResource($this->outlet)),
             'branch_name'                    => $this->when($request->is('api/admin/*'), fn() => $this?->outlet?->name ?? ''),
             'packed_at_name'                 => $this->when($request->is('api/admin/*'), fn() => $this->packedAt()),
+            // The order's parcel at Steadfast Courier: booked, refused (with
+            // the reason) or not sent yet. Null for pick-up and till orders,
+            // and while Steadfast is off. The shop's own business, and only on
+            // the one-order answers (a query a row would slow the list).
+            'steadfast'                      => $this->when($request->is('api/admin/online-order/*') || ($request->is('api/admin/online-order') && $request->isMethod('post')), fn() => $this->resource instanceof Order ? app(\App\Services\SteadfastCourier::class)->summary($this->resource) : null),
+            // The list's Parcel column and courier line; on the list only.
+            'courier'                        => $this->when($request->is('api/admin/online-order') && $request->isMethod('get'), fn() => $this->courier),
             'sales_by_id'                    => $this->sales_by_id,
             'sales_by_name'                  => $this->salesBy?->name ?? '',
             'order_address'                  => AddressResource::collection($this->address),
@@ -98,6 +121,13 @@ class OrderDetailsResource extends JsonResource
             'pos_changes'                    => $this->isTillSale()
                 ? PosSaleChangeResource::collection(PosSaleChange::with('creator:id,name')->where('order_id', $this->id)->orderBy('id')->get())
                 : [],
+            // The receipt links sent with this till sale's SMS, oldest first:
+            // the history that stays after a link has destroyed itself. The
+            // shop's own record - never part of what a customer is sent.
+            'receipt_links'                  => $this->when(
+                $request->is('api/admin/*') && $this->isTillSale(),
+                fn() => PosReceiptLinkResource::collection(PosReceiptLink::where('order_id', $this->id)->orderBy('id')->get())
+            ),
         ];
     }
 

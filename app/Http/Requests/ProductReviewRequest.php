@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Services\ProductReviewService;
 use Illuminate\Foundation\Http\FormRequest;
 
 class ProductReviewRequest extends FormRequest
@@ -37,7 +38,9 @@ class ProductReviewRequest extends FormRequest
             'product_id' => ['required', 'numeric', 'exists:products,id'],
             'star'       => ['required', 'integer', 'between:1,5'],
             'review'     => ['nullable', 'string', 'max:5000'],
-            'images'     => ['nullable', 'array', 'max:5'],
+            // The service's own limit rather than a second copy of the number:
+            // the add-a-photo endpoint beside this form counts against it too.
+            'images'     => ['nullable', 'array', 'max:' . ProductReviewService::MAX_PHOTOS],
             'images.*'   => ['image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ];
     }

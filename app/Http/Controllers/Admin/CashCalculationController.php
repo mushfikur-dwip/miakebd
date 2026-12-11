@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\CashAccount;
 use App\Enums\Status;
 use App\Http\Requests\CashMovementRequest;
 use App\Http\Requests\CashQueryRequest;
@@ -13,9 +14,11 @@ use App\Services\CashLedgerService;
 use App\Services\CashPinService;
 use App\Support\BranchAccess;
 use App\Support\CashException;
+use App\Support\CashViewLock;
 use Carbon\Carbon;
 use Closure;
 use Exception;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
 
@@ -24,8 +27,10 @@ use Illuminate\Routing\Controllers\Middleware;
  * money, and the ledger behind them.
  *
  * `cash-calculation` lets staff use the page; balances, history, counts'
- * results and alerts need `cash-calculation_balance` on top. Money leaving a
- * branch also needs that branch's PIN, checked in the service.
+ * results and alerts need `cash-calculation_balance` on top - and even then
+ * stay locked behind the branch PIN (see CashViewLock): until it is typed the
+ * page shows the drawer's available cash only. Money leaving a branch also
+ * needs that branch's PIN, checked in the service.
  */
 class CashCalculationController extends AdminController implements HasMiddleware
 {
@@ -43,7 +48,7 @@ class CashCalculationController extends AdminController implements HasMiddleware
                 'page', 'outlets', 'employees', 'summary', 'entries', 'add', 'mfs', 'count',
                 'withdraw', 'transfer', 'reverse', 'mfsToggle', 'changePin', 'methodPin', 'reset',
             ]),
-            new Middleware('permission:cash-calculation_balance', only: ['alerts']),
+            new Middleware('permission:cash-calculation_balance', only: ['alerts', 'unlock']),
         ];
     }
 
@@ -80,8 +85,8 @@ class CashCalculationController extends AdminController implements HasMiddleware
             $ids     = $outlets->pluck('id');
             $id      = $ids->contains($request->integer('outlet_id')) ? $request->integer('outlet_id') : $ids->first();
             $outlet  = $id ? Outlet::find($id) : null;
-            $full    = $this->ledger->canSeeBalance();
-            $date    = $this->date($request);
+            $full    = $outlet && $this->ledger->canSeeBalance($outlet->id);
+            $date    = $this->date($request, $full);
 
             $data = [
                 'outlets'   => $outlets,
@@ -110,31 +115,49 @@ class CashCalculationController extends AdminController implements HasMiddleware
 
     public function summary(CashQueryRequest $request)
     {
-        return $this->attempt(fn() => response(['data' => $this->summaryData(
-            Outlet::findOrFail($request->integer('outlet_id')),
-            $this->date($request),
-            $this->ledger->canSeeBalance()
-        )]));
+        return $this->attempt(function () use ($request) {
+            $outlet = Outlet::findOrFail($request->integer('outlet_id'));
+            $full   = $this->ledger->canSeeBalance($outlet->id);
+
+            return response(['data' => $this->summaryData($outlet, $this->date($request, $full), $full)]);
+        });
     }
 
     public function entries(CashQueryRequest $request)
     {
-        return $this->attempt(fn() => $this->entryPage(
-            $request,
-            Outlet::findOrFail($request->integer('outlet_id')),
-            $this->ledger->canSeeBalance(),
-            $request->validated()
-        ));
+        return $this->attempt(function () use ($request) {
+            $outlet = Outlet::findOrFail($request->integer('outlet_id'));
+
+            return $this->entryPage($request, $outlet, $this->ledger->canSeeBalance($outlet->id), $request->validated());
+        });
     }
 
     public function alerts(CashQueryRequest $request)
     {
-        return $this->attempt(fn() => response([
-            'data' => $this->ledger->alerts(
-                Outlet::findOrFail($request->integer('outlet_id')),
-                (string) $request->input('period', 'week')
-            ),
-        ]));
+        return $this->attempt(function () use ($request) {
+            $outlet = Outlet::findOrFail($request->integer('outlet_id'));
+
+            if (!$this->ledger->canSeeBalance($outlet->id)) {
+                return response(['status' => false, 'message' => trans('all.message.cash_view_locked')], 403);
+            }
+
+            return response(['data' => $this->ledger->alerts($outlet, (string) $request->input('period', 'week'))]);
+        });
+    }
+
+    /**
+     * The branch PIN opens that branch's figures in this tab for a few
+     * minutes (CashViewLock). A wrong PIN is logged and counts towards the
+     * lock like any other PIN try, so it cannot be guessed here instead.
+     */
+    public function unlock(CashMovementRequest $request)
+    {
+        return $this->attempt(function () use ($request) {
+            $outletId = $request->integer('outlet_id');
+            $this->pins->verify($outletId, (string) $request->pin, 'unlock');
+
+            return response(['status' => true, 'data' => CashViewLock::issue($outletId)]);
+        });
     }
 
     public function add(CashMovementRequest $request)
@@ -188,7 +211,7 @@ class CashCalculationController extends AdminController implements HasMiddleware
             // difference - otherwise the next count would not be blind.
             return response([
                 'status' => true,
-                'data'   => $this->ledger->countRow($count, $this->ledger->canSeeBalance()),
+                'data'   => $this->ledger->countRow($count, $this->ledger->canSeeBalance((int) $count->outlet_id)),
             ]);
         });
     }
@@ -309,6 +332,9 @@ class CashCalculationController extends AdminController implements HasMiddleware
             // statement and hides the buttons.
             'today'              => today()->format('Y-m-d'),
             'can_see_balance'    => $full,
+            // A balance viewer: the figures open with the branch PIN.
+            'can_unlock'         => $this->ledger->mayUnlock(),
+            'unlock_minutes'     => CashViewLock::MINUTES,
             'pin_locked_minutes' => $this->pins->lockedMinutes($outlet->id),
             'denominations'      => CashLedgerService::DENOMINATIONS,
         ];
@@ -318,6 +344,12 @@ class CashCalculationController extends AdminController implements HasMiddleware
                 'uses_default_pin' => $this->pins->usesDefault($outlet->id),
             ];
         }
+
+        // Locked, and for cashiers: what the drawer holds right now, and
+        // nothing else - no sales, no agent balances, no totals. Cashiers see
+        // it too since 2026-11-13 (owner: "show it to cashiers"), so their
+        // drawer counts are no longer blind.
+        $data['available_cash'] = $this->ledger->balance($outlet->id, CashAccount::DRAWER);
 
         // Their own counts of today - notes, total, matched or not - without
         // anything that would give the expected amount away.
@@ -334,12 +366,25 @@ class CashCalculationController extends AdminController implements HasMiddleware
         request()->attributes->set('cash_full', $full);
         $request->attributes->set('cash_full', $full);
 
+        // A balance viewer before the branch PIN gets no history at all: on a
+        // shop computer signed in to one account for everyone, "what I posted
+        // today" would be every till sale of the day - the day's sales again.
+        if (!$full && $this->ledger->mayUnlock()) {
+            return CashEntryResource::collection(new LengthAwarePaginator([], 0, max(1, (int) ($filters['per_page'] ?? 25)), 1, [
+                'path' => $request->url(),
+            ]));
+        }
+
         return CashEntryResource::collection($this->ledger->entries($outlet, $filters, $full));
     }
 
-    private function date(CashQueryRequest $request): Carbon
+    /**
+     * The day asked for, for whoever sees the figures. Everyone else is on
+     * today: an earlier day's statement is figures too.
+     */
+    private function date(CashQueryRequest $request, bool $full): Carbon
     {
-        return $request->filled('date') ? Carbon::createFromFormat('Y-m-d', $request->date)->startOfDay() : today();
+        return $full && $request->filled('date') ? Carbon::createFromFormat('Y-m-d', $request->date)->startOfDay() : today();
     }
 
     private function outlet(CashMovementRequest $request): Outlet
@@ -349,7 +394,8 @@ class CashCalculationController extends AdminController implements HasMiddleware
 
     private function saved($entries)
     {
-        request()->attributes->set('cash_full', $this->ledger->canSeeBalance());
+        $first = collect($entries)->first();
+        request()->attributes->set('cash_full', $first !== null && $this->ledger->canSeeBalance((int) $first->outlet_id));
 
         return response(['status' => true, 'data' => CashEntryResource::collection($entries)]);
     }

@@ -36,6 +36,9 @@ class CollectionSeo
     // /korean-skincare: products of one country; its answers name that
     // country as the source instead of the five-country list.
     public const ORIGIN = 'origin';
+    // /best/{type}-for-{concern}: the products that match both columns. Reads
+    // like a concern page with one extra question, the one the page is for.
+    public const PAIR = 'best';
 
     // Public: the generated product text and the product questions state the
     // same sourcing, outlets and delivery cities as every brand and category
@@ -112,6 +115,39 @@ class CollectionSeo
             ->all();
     }
 
+    /**
+     * The cheapest products of a page that a shopper can actually order now,
+     * with their current prices.
+     *
+     * The "which X is best for Y" answer states these as facts - the lowest
+     * prices in stock - rather than a recommendation the shop cannot make.
+     * Availability goes through the one rule StorefrontStock::reported().
+     *
+     * @return array<int,array{name: string, url: string, price: float}>
+     */
+    public static function cheapestInStock(Builder $products, int $limit = self::BEST_SELLERS): array
+    {
+        return (clone $products)
+            // select() BEFORE withSum(), or select() replaces the column list
+            // and the stock subquery is thrown away (every row "out of stock").
+            ->select(['id', 'name', 'slug', 'selling_price', 'variation_price', 'discount',
+                'offer_start_date', 'offer_end_date', 'can_purchasable', 'show_stock_out'])
+            ->with('variations:id,product_id')
+            ->withSum('stockItems', 'quantity')
+            ->get()
+            ->filter(fn (Product $product) => SeoSchema::isInStock($product))
+            ->map(fn (Product $product) => [
+                'name'  => SeoSchema::cleanName($product->name),
+                'url'   => self::siteUrl() . '/product/' . rawurlencode((string) $product->slug),
+                'price' => SeoSchema::pricing($product)['current'],
+            ])
+            ->filter(fn (array $row) => $row['price'] > 0 && $row['name'] !== '')
+            ->sortBy('price')
+            ->take($limit)
+            ->values()
+            ->all();
+    }
+
     public static function money(float $amount): string
     {
         return '৳' . number_format(round($amount), 0);
@@ -132,11 +168,18 @@ class CollectionSeo
      * Bangladesh" is how shoppers here phrase the search and a figure in the
      * snippet is what earns the click.
      */
-    public static function description(string $name, int $count, ?string $range): string
+    public static function description(string $name, int $count, ?string $range, bool $fashion = false): string
     {
-        $offer = $count > 1
-            ? "Shop {$count} authentic {$name} products at Suglow with cash on delivery."
-            : "Shop authentic {$name} at Suglow with cash on delivery.";
+        // A fashion category (App\Support\Fashion) says what is true of it:
+        // "authentic" is the cosmetics shop's claim about imported brands.
+        if ($fashion) {
+            $offer = ($count > 1 ? "Shop {$count} {$name} items" : "Shop {$name}")
+                . ' at Suglow with cash on delivery and ' . ProductSeoContent::RETURN_DAYS . '-day returns.';
+        } else {
+            $offer = $count > 1
+                ? "Shop {$count} authentic {$name} products at Suglow with cash on delivery."
+                : "Shop authentic {$name} at Suglow with cash on delivery.";
+        }
 
         return SeoSchema::limit(
             ($range ? "{$name} price in Bangladesh: {$range}. " : '') . $offer . ' Call ' . SiteSchema::PHONE_TEXT . '.',
@@ -188,8 +231,19 @@ class CollectionSeo
                 $intro[] = $own;
             }
             if ($count > 0) {
-                $intro[] = self::generatedIntro($name, $isBrand, $count, $range, $related, $sources);
+                $intro[] = !empty($facts['fashion'])
+                    ? self::fashionIntro($name, $count, $range, $related)
+                    : self::generatedIntro($name, $isBrand, $count, $range, $related, $sources);
             }
+        }
+
+        // A fashion category: the other names it is searched by - English,
+        // Banglish and Bangla (App\Support\FashionTerms) - so the page
+        // matches "sharee" and "শাড়ি" as well as "saree".
+        $synonyms = !empty($facts['fashion']) ? ($facts['synonyms'] ?? []) : [];
+        if ($count > 0 && $synonyms !== []) {
+            $intro[] = 'Also searched as ' . self::listNames(array_map(fn (string $synonym) => ['name' => $synonym], $synonyms))
+                . ": this page lists every {$name} item at Suglow with today's price, delivered anywhere in Bangladesh.";
         }
 
         // An origin page: every other name the range is asked for by
@@ -236,6 +290,28 @@ class CollectionSeo
             . 'or bought in person at our two outlets in Rangpur.';
     }
 
+    /**
+     * A fashion category's opening sentence. Counts, prices, delivery and
+     * the return window - and nothing about imports or authenticity, which
+     * are the cosmetics range's claims and untrue of a locally made saree.
+     */
+    private static function fashionIntro(string $name, int $count, ?string $range, array $related): string
+    {
+        $what  = $count > 1 ? "{$count} {$name} items" : $name;
+        $price = $range ? (str_contains($range, '–') ? ', priced from ' . str_replace('–', ' to ', $range) : ", at {$range}") : '';
+
+        $brands = '';
+        if ($related !== []) {
+            $brands = count($related) > 3
+                ? ', from ' . count($related) . ' brands including ' . self::listNames(array_slice($related, 0, 3))
+                : ', from ' . self::listNames($related);
+        }
+
+        return "Suglow Fashion sells {$what} in Bangladesh{$price}{$brands}. "
+            . 'Order online with cash on delivery anywhere in the country — delivery takes 1 to 3 days — and every order comes with a '
+            . ProductSeoContent::RETURN_DAYS . '-day return policy.';
+    }
+
     /** @return array<int,array{question: string, answer: string}> */
     private static function faqs(array $facts, ?string $range): array
     {
@@ -243,13 +319,37 @@ class CollectionSeo
         $isBrand = $facts['kind'] === self::BRAND;
         $count   = (int) $facts['count'];
         $sources = $facts['sources'] ?? self::SOURCES;
+        $fashion = !empty($facts['fashion']);
+        // "Saree items", not "Saree products".
+        $noun    = $fashion ? 'items' : 'products';
         $faqs    = [];
 
+        // A /best/{type}-for-{concern} page answers its own question first:
+        // what the shop holds for that purpose, and the cheapest of it that
+        // is in stock right now. No opinion, only the figures.
+        $pair = $facts['pair'] ?? null;
+
+        if (is_array($pair)) {
+            $cheapest = array_slice($pair['cheapest_in_stock'] ?? [], 0, 3);
+            $named    = $cheapest === [] ? '' : self::listNames(array_map(
+                fn (array $row) => ['name' => $row['name'] . ' (' . self::money($row['price']) . ')'],
+                $cheapest
+            ));
+
+            $faqs[] = [
+                'question' => "Which {$pair['type_label']} is best for {$pair['concern_label']}?",
+                'answer'   => "Suglow has {$count} {$pair['type_label']} " . ($count === 1 ? 'product' : 'products') . " {$pair['definition']}"
+                    . ($named !== ''
+                        ? ". The lowest-priced ones in stock now are {$named}. Every price on this page is today's."
+                        : ". Call " . SiteSchema::PHONE_TEXT . ' to check what is in stock.'),
+            ];
+        }
+
         if ($range) {
-            $question = $isBrand ? "What is the price of {$name} in Bangladesh?" : "How much do {$name} products cost in Bangladesh?";
+            $question = $isBrand || $fashion ? "What is the price of {$name} in Bangladesh?" : "How much do {$name} products cost in Bangladesh?";
 
             if ($count > 1 && $facts['cheapest'] && $facts['dearest'] && $facts['cheapest']['name'] !== $facts['dearest']['name']) {
-                $answer = "{$name} products at Suglow cost from " . str_replace('–', ' to ', $range) . '. '
+                $answer = "{$name} {$noun} at Suglow cost from " . str_replace('–', ' to ', $range) . '. '
                     . "{$facts['cheapest']['name']} is " . self::money($facts['cheapest']['price'])
                     . " and {$facts['dearest']['name']} is " . self::money($facts['dearest']['price']) . '. '
                     . 'The prices on suglow.com are always the current ones.';
@@ -263,10 +363,10 @@ class CollectionSeo
 
         if ($facts['best_sellers'] !== []) {
             $faqs[] = [
-                'question' => "Which {$name} products sell best at Suglow?",
+                'question' => "Which {$name} {$noun} sell best at Suglow?",
                 'answer'   => count($facts['best_sellers']) > 1
-                    ? "The {$name} products Suglow customers order most are " . self::listNames($facts['best_sellers']) . '.'
-                    : "The {$name} product Suglow customers order most is {$facts['best_sellers'][0]['name']}.",
+                    ? "The {$name} {$noun} Suglow customers order most are " . self::listNames($facts['best_sellers']) . '.'
+                    : "The {$name} " . ($fashion ? 'item' : 'product') . " Suglow customers order most is {$facts['best_sellers'][0]['name']}.",
             ];
         }
 
@@ -281,7 +381,15 @@ class CollectionSeo
             ];
         }
 
-        $faqs[] = $isBrand
+        // Fashion: the question a shopper has is whether it can go back,
+        // not whether a bangle is "authentic".
+        $faqs[] = $fashion
+            ? [
+                'question' => "Can I return {$name} if it does not fit?",
+                'answer'   => 'Yes. Every product at Suglow comes with a ' . ProductSeoContent::RETURN_DAYS . '-day return policy. Call '
+                    . SiteSchema::PHONE_TEXT . ' (24/7) to arrange it.',
+            ]
+            : ($isBrand
             ? [
                 'question' => "Is {$name} at Suglow original?",
                 'answer'   => "Yes. Suglow sells only 100% authentic {$name} products, imported directly from {$sources}, with its own warehouse in Kuala Lumpur.",
@@ -289,7 +397,7 @@ class CollectionSeo
             : [
                 'question' => "Are the {$name} products at Suglow authentic?",
                 'answer'   => "Yes. Every {$name} product at Suglow is 100% authentic, imported directly from {$sources}, with its own warehouse in Kuala Lumpur.",
-            ];
+            ]);
 
         $faqs[] = [
             'question' => "Can I buy {$name} with cash on delivery in Bangladesh?",

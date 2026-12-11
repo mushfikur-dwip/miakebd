@@ -24,7 +24,9 @@ use Illuminate\Support\Facades\Log;
 class ProductSeoContent
 {
     private const CACHE_MINUTES = 30;
-    private const MAX_FAQS = 7;
+    // Eight, not seven: a rated product's "what do customers say" answer is
+    // worth more than the generic how-to-use sentence it would have pushed out.
+    private const MAX_FAQS = 8;
     /** The shop's return window; the homepage answers state the same figure. */
     public const RETURN_DAYS = 7;
 
@@ -67,6 +69,12 @@ class ProductSeoContent
     /** The product's type entry: the derived column first, else read from the name. */
     public static function type(Product $product, ?array $facts = null): ?array
     {
+        // A fashion item (App\Support\Fashion) is not a cosmetic, whatever a
+        // word in its name looks like: a "hair clip" is no hair-care product.
+        if (Fashion::has($product->product_category_id)) {
+            return null;
+        }
+
         $slug = $product->seo_type ?: ($facts ?? self::nameFacts($product))['type'];
 
         return $slug ? ProductTypes::type($slug) : null;
@@ -75,6 +83,11 @@ class ProductSeoContent
     /** @return string[] concern slugs: the derived column first, else read from the name. */
     public static function concerns(Product $product, ?array $facts = null): array
     {
+        // Skin and hair concerns belong to cosmetics; see type().
+        if (Fashion::has($product->product_category_id)) {
+            return [];
+        }
+
         $stored = ProductTypes::decodeConcerns($product->seo_concerns);
 
         return $stored !== [] ? $stored : ($facts ?? self::nameFacts($product))['concerns'];
@@ -95,10 +108,16 @@ class ProductSeoContent
         $money    = CollectionSeo::money($pricing['current']);
         $rate     = CollectionSeo::money(SeoSchema::shippingRate());
 
+        $rating   = self::rating($product);
+        // The fashion department's products get fashion's own answers: the
+        // return question instead of "is it original?", and a link back to
+        // the department's front page.
+        $fashion  = Fashion::has($product->product_category_id);
+
         return [
             'about' => self::about($product, $written),
-            'faqs'  => self::faqs($name, $facts, $pricing, $inStock, $type, $written, $money, $rate, $noShelf),
-            'facts' => self::facts($product, $facts, $inStock, $type, $concerns, $written),
+            'faqs'  => self::faqs($name, $facts, $pricing, $inStock, $type, $written, $money, $rate, $noShelf, $rating, $fashion),
+            'facts' => self::facts($product, $facts, $inStock, $type, $concerns, $written, $rating, $fashion),
         ];
     }
 
@@ -106,7 +125,7 @@ class ProductSeoContent
      * The SEO description's blocks, as the 2025 import and seo:generate write
      * them: [0] about, [1] "Q: ..." question + answer, [2] "Product details —".
      *
-     * @return array{about: ?string, question: ?array{question: string, answer: string}, pairs: array<string,string>}
+     * @return array{about: ?string, question: ?array{question: string, answer: string}, pairs: array<string,string>, usage: ?string}
      */
     private static function writtenBlocks(Product $product): array
     {
@@ -115,11 +134,18 @@ class ProductSeoContent
 
         $question = null;
         $pairs    = [];
+        $usage    = null;
 
         foreach (array_slice($blocks, 1) as $block) {
             $lines = array_values(array_filter(array_map('trim', preg_split('/\R/', $block)), 'strlen'));
             if ($question === null && isset($lines[0]) && preg_match('/^Q\s*:\s*(.+)$/iu', $lines[0], $m) && count($lines) > 1) {
                 $question = ['question' => SeoSchema::cleanName($m[1]), 'answer' => SeoSchema::cleanName(implode(' ', array_slice($lines, 1)))];
+                continue;
+            }
+            // "How to use — ..." : this product's own steps, which beat the
+            // one sentence all 30 body lotions otherwise share.
+            if ($usage === null && preg_match('/^How to use\s*[—–:-]\s*(.+)$/isu', $block, $m)) {
+                $usage = SeoSchema::cleanName(preg_replace('/\R+/u', ' ', $m[1])) ?: null;
                 continue;
             }
             if (preg_match('/^Product details\s*[—–-]\s*(.+)$/iu', $block, $m)) {
@@ -132,7 +158,12 @@ class ProductSeoContent
             }
         }
 
-        return ['about' => isset($blocks[0]) ? SeoSchema::plainText($blocks[0]) : null, 'question' => $question, 'pairs' => $pairs];
+        // leadBlock(): a row whose blank lines the import lost is one block,
+        // and its "about" was the description, the question, the fact line
+        // and sixty search phrases, printed as the product's About text.
+        $about = isset($blocks[0]) ? SeoSchema::leadBlock(SeoSchema::plainText($blocks[0])) : null;
+
+        return ['about' => filled($about) ? $about : null, 'question' => $question, 'pairs' => $pairs, 'usage' => $usage];
     }
 
     /** @return string[] */
@@ -152,12 +183,55 @@ class ProductSeoContent
         return [SeoSchema::fallbackDescription($product)];
     }
 
+    /**
+     * What customers have said, when any of them has - and nothing at all
+     * when none has. The JSON-LD already published the aggregateRating; the
+     * pre-mount HTML, which is all a non-JS crawler or an AI fetcher reads,
+     * stated no rating anywhere, so the social proof was invisible to exactly
+     * the readers it had to convince.
+     *
+     * @return array{value: float, count: int, sentence: string, quote: ?string}|null
+     */
+    private static function rating(Product $product): ?array
+    {
+        $count = (int) $product->rating_star_count;
+        $sum   = (float) $product->rating_star;
+
+        if ($count < 1 || $sum <= 0) {
+            return null;
+        }
+
+        // The newest review that says something, in the customer's own words.
+        // Only when the relation is already loaded - the product page eager
+        // loads it, and no page may turn this into an extra query.
+        $quote = null;
+        if ($product->relationLoaded('reviews')) {
+            $newest = $product->reviews
+                ->filter(fn ($review) => filled($review->review))
+                ->sortByDesc('created_at')
+                ->first();
+            $quote = $newest ? SeoSchema::limit(SeoSchema::plainText($newest->review), 200) : null;
+        }
+
+        $value = round($sum / $count, 1);
+
+        return [
+            'value'    => $value,
+            'count'    => $count,
+            'sentence' => $value . ' out of 5 from ' . $count . ' customer review' . ($count === 1 ? '' : 's') . ' at Suglow',
+            'quote'    => $quote ?: null,
+        ];
+    }
+
     /** @return array<int,array{question: string, answer: string}> */
-    private static function faqs(string $name, array $facts, array $pricing, bool $inStock, ?array $type, array $written, string $money, string $rate, bool $noShelf = false): array
+    private static function faqs(string $name, array $facts, array $pricing, bool $inStock, ?array $type, array $written, string $money, string $rate, bool $noShelf = false, ?array $rating = null, bool $fashion = false): array
     {
         $faqs = [];
 
-        if ($written['question']) {
+        // A generated answer written while the product was still filed under
+        // cosmetics says "Suglow imports it directly from..."; on a fashion
+        // item that sentence is dropped until seo:generate rewrites the row.
+        if ($written['question'] && !($fashion && str_contains($written['question']['answer'], 'imports it directly'))) {
             $faqs[] = $written['question'];
         }
 
@@ -168,14 +242,32 @@ class ProductSeoContent
         }
         $faqs[] = ['question' => "What is the price of {$name} in Bangladesh?", 'answer' => $price . ' Prices on suglow.com are always the current ones.'];
 
-        $faqs[] = [
-            'question' => "Is {$name} at Suglow original?",
-            'answer'   => 'Yes. Suglow sells only 100% authentic products, imported directly from ' . CollectionSeo::SOURCES . ', with its own warehouse in Kuala Lumpur.',
-        ];
+        // Second, right after the price: what an answer engine quotes when a
+        // shopper asks whether the product is any good.
+        if ($rating) {
+            $faqs[] = [
+                'question' => "What do customers say about {$name}?",
+                'answer'   => "{$name} is rated {$rating['sentence']}."
+                    . ($rating['quote'] ? ' The most recent review says: "' . $rating['quote'] . '"' : ''),
+            ];
+        }
 
+        $faqs[] = $fashion
+            ? [
+                'question' => "Can I return {$name} if it does not fit?",
+                'answer'   => 'Yes. Every product at Suglow comes with a ' . self::RETURN_DAYS . '-day return policy. Call '
+                    . SiteSchema::PHONE_TEXT . ' (24/7) to arrange it.',
+            ]
+            : [
+                'question' => "Is {$name} at Suglow original?",
+                'answer'   => self::authenticity($facts['origin'] ?? null),
+            ];
+
+        // The charge the checkout really makes for each area (DeliveryCharges),
+        // not the flat-rate setting it stopped using on 2026-11-15.
         $faqs[] = [
             'question' => "Can I buy {$name} with cash on delivery?",
-            'answer'   => "Yes. Order on suglow.com and pay in cash when it arrives. Delivery costs {$rate} anywhere in Bangladesh, including " . CollectionSeo::CITIES . ', and takes 1 to 3 days.',
+            'answer'   => 'Yes. Order on suglow.com and pay in cash when it arrives. Delivery costs ' . DeliveryCharges::phrase() . ', and takes 1 to 3 days.',
         ];
 
         $faqs[] = [
@@ -187,17 +279,21 @@ class ProductSeoContent
                 : 'It is out of stock right now. Check suglow.com again or call ' . SiteSchema::PHONE_TEXT . ' to ask when it is back.',
         ];
 
-        $size   = $facts['size'] ?? null;
-        $origin = $facts['origin'] ?? null;
-        if ($size && $origin) {
-            $faqs[] = ['question' => "What size is {$name} and where is it made?", 'answer' => "{$name} comes as {$size} and is made in {$origin}."];
-        } elseif ($size) {
-            $faqs[] = ['question' => "What size is {$name}?", 'answer' => "{$name} comes as {$size}."];
-        } elseif ($origin) {
+        // Where it is made, when that is known. The size question that stood
+        // here ("What size is X 100g?" - "X 100g comes as 100g.") told the
+        // reader what the name had just said: the size is read out of the
+        // name. An answer written only to have one more question on the page
+        // is the filler Google's 2026 core updates mark a page down for.
+        if ($origin = ($facts['origin'] ?? null)) {
             $faqs[] = ['question' => "Where is {$name} made?", 'answer' => "{$name} is made in {$origin}."];
         }
 
-        if ($type && !empty($type['usage'])) {
+        // The product's own "How to use" block when it has one, which is
+        // specific and names the product; otherwise the one sentence its type
+        // shares with every other product of that type.
+        if (!empty($written['usage'])) {
+            $faqs[] = ['question' => "How do I use {$name}?", 'answer' => $written['usage']];
+        } elseif ($type && !empty($type['usage'])) {
             $typeName = mb_strtolower($type['name']);
             $article  = preg_match('/^[aeiou]/u', $typeName) ? 'an' : 'a';
             $faqs[] = ['question' => "How do I use {$article} {$typeName}?", 'answer' => $type['usage']];
@@ -207,13 +303,34 @@ class ProductSeoContent
     }
 
     /**
+     * "Is it original?" for a product from this country.
+     *
+     * Every product page used to answer "imported directly from South Korea,
+     * Japan, Malaysia, Thailand and Indonesia" - on a Lotus Herbals face wash
+     * (India), on Rajkonna and Skin'O (made in Bangladesh), on a Nivea from
+     * Spain. Only a product whose country is one of those five is told so;
+     * the others get the shop's promise and where its imports come from,
+     * which is true of every one of them.
+     */
+    private static function authenticity(?string $origin): string
+    {
+        // BrandOrigins::COUNTRIES is those five, under every spelling a name
+        // uses ("Made in Korea").
+        if (BrandOrigins::codeFor($origin) !== null) {
+            return 'Yes. Suglow sells only 100% authentic products, imported directly from ' . CollectionSeo::SOURCES . ', with its own warehouse in Kuala Lumpur.';
+        }
+
+        return 'Yes. Suglow sells only 100% authentic products. Its imported ranges come directly from ' . CollectionSeo::SOURCES . ', through its own warehouse in Kuala Lumpur.';
+    }
+
+    /**
      * What the product is. The price and the delivery charge are not rows
      * here: the page already shows the price beside the gallery and the
      * questions state the delivery charge (owner's call, 2026-10-23).
      *
      * @return array<int,array{key: string, value: string, url: ?string}>
      */
-    private static function facts(Product $product, array $facts, bool $inStock, ?array $type, array $concerns, array $written): array
+    private static function facts(Product $product, array $facts, bool $inStock, ?array $type, array $concerns, array $written, ?array $rating = null, bool $fashion = false): array
     {
         $rows = [];
         $add  = function (string $key, ?string $value, ?string $url = null) use (&$rows): void {
@@ -231,6 +348,12 @@ class ProductSeoContent
             CategoryMetaResolver::displayName($category?->name) ?: null,
             $category && filled($category->slug) ? CategoryMetaResolver::url((string) $category->slug) : null
         );
+
+        // Every fashion product links the department's front page: the way
+        // back for the shopper, and the internal link /fashion ranks on.
+        if ($fashion && ($root = Fashion::tree()['root'])) {
+            $add('Section', 'Suglow ' . $root['name'], Fashion::url());
+        }
 
         // Linked only while the landing page is published (enough products,
         // and not a topic a category page already owns); plain text otherwise.
@@ -257,6 +380,11 @@ class ProductSeoContent
 
         if ($gtin = SeoSchema::gtinFor($product)) {
             $add('Barcode', (string) reset($gtin));
+        }
+
+        // Only once a customer has really rated it - see rating().
+        if ($rating) {
+            $add('Customer rating', $rating['sentence']);
         }
 
         $add('Availability', $inStock ? 'In stock' : 'Out of stock');

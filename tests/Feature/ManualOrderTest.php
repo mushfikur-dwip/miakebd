@@ -140,6 +140,7 @@ class ManualOrderTest extends TestCase
             'phone'           => '01712345678',
             'full_name'       => 'Rima Akter',
             'state'           => 'Rangpur',
+            'thana'           => 'Rangpur Sadar',
             'address'         => 'House 12, Road 3, Dhap',
             'lines'           => [['product_id' => $this->toner->id, 'variation_id' => null, 'quantity' => 2]],
             'discount'        => 0,
@@ -505,5 +506,87 @@ class ManualOrderTest extends TestCase
         $this->assertSame($first, $second);
         $this->assertSame(1, Order::count());
         $this->assertSame(3, $this->held($this->toner, $this->main));
+    }
+
+    /** Steadfast Courier switched on, answering every parcel with a consignment. */
+    private function steadfastOn(?array $refusal = null): void
+    {
+        Settings::group('steadfast')->set([
+            'steadfast_status'     => Ask::YES,
+            'steadfast_api_key'    => \App\Services\SteadfastCourier::seal('KEY-123'),
+            'steadfast_secret_key' => \App\Services\SteadfastCourier::seal('SECRET-456'),
+        ]);
+        \Illuminate\Support\Facades\Http::preventStrayRequests();
+        \Illuminate\Support\Facades\Http::fake(['portal.packzy.com/api/v1/create_order' => $refusal
+            ? \Illuminate\Support\Facades\Http::response($refusal, 400)
+            : \Illuminate\Support\Facades\Http::response(['status' => 200, 'consignment' => ['consignment_id' => 555, 'tracking_code' => 'TRACK1']], 200)]);
+    }
+
+    public function test_an_added_delivery_order_is_booked_with_steadfast_as_it_is_saved(): void
+    {
+        $this->steadfastOn();
+
+        $response = $this->place()->assertCreated();
+
+        $order = Order::findOrFail($response->json('data.id'));
+        \Illuminate\Support\Facades\Http::assertSentCount(1);
+        \Illuminate\Support\Facades\Http::assertSent(fn($request) => $request['invoice'] === $order->order_serial_no
+            && $request['recipient_name'] === 'Rima Akter'
+            && $request['recipient_phone'] === '01712345678'
+            && $request['recipient_address'] === 'House 12, Road 3, Dhap, Rangpur Sadar, Rangpur'
+            && $request['cod_amount'] === 360
+            && $request['item_description'] === 'Toner x 2');
+
+        $response->assertJsonPath('data.steadfast.status', 'booked')
+            ->assertJsonPath('data.steadfast.consignment_id', '555');
+        $this->assertDatabaseHas('steadfast_parcels', ['order_id' => $order->id, 'tracking_code' => 'TRACK1']);
+    }
+
+    public function test_an_added_order_already_paid_asks_the_rider_for_nothing(): void
+    {
+        $this->steadfastOn();
+
+        $this->place(['paid' => true])->assertCreated();
+
+        \Illuminate\Support\Facades\Http::assertSent(fn($request) => $request['cod_amount'] === 0);
+    }
+
+    public function test_an_added_pick_up_order_is_not_sent_to_steadfast(): void
+    {
+        $this->steadfastOn();
+
+        $this->place(['order_type' => OrderType::PICK_UP, 'shipping_charge' => 0, 'total' => 300])->assertCreated();
+
+        \Illuminate\Support\Facades\Http::assertNothingSent();
+    }
+
+    public function test_steadfast_refusing_the_parcel_does_not_undo_the_added_order(): void
+    {
+        $this->steadfastOn(['message' => 'Insufficient balance']);
+
+        $response = $this->place()->assertCreated();
+
+        $response->assertJsonPath('data.steadfast.status', 'failed')
+            ->assertJsonPath('data.steadfast.error', 'Insufficient balance');
+        $this->assertSame(3, $this->held($this->toner, $this->main));
+    }
+
+    /** Thana (2026-11-15): a delivery order staff type in names the thana of its district. */
+    public function test_a_delivery_order_needs_a_thana_of_its_district_and_keeps_it(): void
+    {
+        $this->place(['thana' => ''])->assertStatus(422)->assertJsonValidationErrors(['thana']);
+        // Mirpur is a thana of Dhaka.
+        $this->place(['thana' => 'Mirpur'])->assertStatus(422)->assertJsonValidationErrors(['thana']);
+        $this->assertSame(0, Order::count());
+
+        $id = $this->place(['thana' => 'Kotwali'])->assertCreated()->json('data.id');
+
+        $this->assertSame(['Kotwali', 'Kotwali'], OrderAddress::where('order_id', $id)->orderBy('id')->pluck('city')->all());
+    }
+
+    public function test_a_pick_up_order_needs_no_thana(): void
+    {
+        $this->place(['order_type' => OrderType::PICK_UP, 'thana' => null, 'state' => null, 'address' => null, 'shipping_charge' => 0, 'total' => 300])
+            ->assertCreated();
     }
 }

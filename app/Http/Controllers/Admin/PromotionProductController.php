@@ -26,7 +26,9 @@ class PromotionProductController extends AdminController implements HasMiddlewar
     public static function middleware(): array
     {
         return [
-            new Middleware('permission:promotions_show', only: ['index', 'store', 'destroy']),
+            new Middleware('permission:promotions_show', only: ['index']),
+            // Adding or removing a product IS editing the promotion.
+            new Middleware('permission:promotions_edit', only: ['store', 'destroy']),
         ];
     }
 

@@ -27,7 +27,11 @@
             </thead>
             <tbody class="db-table-body" v-if="orderAreas.length > 0">
                 <tr class="db-table-body-tr" v-for="orderArea in orderAreas" :key="orderArea">
-                    <td class="db-table-body-td">{{ orderArea.state }}</td>
+                    <td class="db-table-body-td">
+                        {{ orderArea.state }}
+                        <!-- A charge for only some thanas of the district. -->
+                        <span v-if="orderArea.city" class="block text-xs text-gray-500 whitespace-normal">{{ orderArea.city }}</span>
+                    </td>
                     <td class="db-table-body-td">{{ orderArea.shipping_cost }}</td>
                     <td class="db-table-body-td">
                         <span :class="statusClass(orderArea.status)">
@@ -162,7 +166,7 @@ export default {
                     this.props.form = {
                         country: 'Bangladesh',
                         state: orderArea.state || null,
-                        city: '',
+                        city: orderArea.city || '',
                         shipping_cost: orderArea.shipping_cost,
                         status: orderArea.status,
                     };

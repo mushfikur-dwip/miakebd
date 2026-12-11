@@ -110,9 +110,53 @@ class SeoSchema
     /** The description to publish: the written one, or the generated one. */
     public static function description(Product $product): string
     {
-        return self::hasRealDescription($product)
-            ? self::plainText($product->seo?->description ?: $product->description)
-            : self::fallbackDescription($product);
+        if (!self::hasRealDescription($product)) {
+            return self::fallbackDescription($product);
+        }
+
+        // leadBlock() only for an SEO row: that is where the import's extra
+        // blocks are. A product's own description is published as written.
+        $written = filled($product->seo?->description)
+            ? self::leadBlock(self::plainText($product->seo->description))
+            : self::plainText($product->description);
+
+        // A row that is nothing but the question block or the keyword list
+        // leaves no sentence to publish.
+        return mb_strlen($written) >= 40 ? $written : self::fallbackDescription($product);
+    }
+
+    /**
+     * The sentence or two that describe the product, without what the 2025
+     * SEO import appended to them.
+     *
+     * An imported row is "description, question and answer, Product details,
+     * Related search keywords", separated by blank lines - which plainText()
+     * cuts at. Where the import lost the blank lines the row is one block,
+     * and the whole of it was published as the page's meta description, its
+     * social preview and the Product markup's description: 3,379 characters
+     * on /product/lotus-herbals-oil-control-facewash-100g, some sixty search
+     * phrases among them. A list of search phrases in a description is what
+     * Google's spam policy calls keyword stuffing, so the cut is made on the
+     * blocks' own opening words as well.
+     */
+    public static function leadBlock(string $text): string
+    {
+        $lead = preg_split(
+            '/\s*(?:\bQ\s*:|\bProduct details\s*[—–-]|\bRelated search keywords\s*[—–:-]|\bProduct\s*\|)/iu',
+            $text
+        )[0] ?? '';
+
+        // Still glued: the question block opens with a question word starting
+        // a fresh sentence. Only past 175 characters, so a short description
+        // that happens to contain "What" is left whole.
+        if (mb_strlen($lead) > 175) {
+            $lead = preg_split(
+                '/(?<=[.!?])\s+(?=(?:What|Is|Are|Does|Do|How|Where|Which|Why|When|Can|Should)\b)/u',
+                $lead
+            )[0] ?? $lead;
+        }
+
+        return trim($lead);
     }
 
     public static function product(Product $product): array
@@ -640,6 +684,29 @@ class SeoSchema
         }
 
         return rtrim($cut, " \t\n\r\0\x0B-–—,.|");
+    }
+
+    /**
+     * A description at the length a search result shows: cut at the end of
+     * a sentence when one ends in time, else at a word, with an ellipsis.
+     */
+    public static function metaDescription(string $value, int $length = 200): string
+    {
+        $value = trim($value);
+
+        if (mb_strlen($value) <= $length) {
+            return $value;
+        }
+
+        $cut = mb_substr($value, 0, $length);
+
+        // The last sentence that ends inside the limit, when that keeps most
+        // of it.
+        if (preg_match('/^(.{' . (int) ($length * 0.6) . ',}[.!?।])\s/su', $cut . ' ', $match)) {
+            return trim($match[1]);
+        }
+
+        return self::limit($value, $length - 1) . '…';
     }
 
     /**

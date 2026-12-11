@@ -136,6 +136,44 @@ class TrustPages
     }
 
     /**
+     * Put the delivery charge the checkout really makes into the pages that
+     * still state the old flat rate.
+     *
+     * The pages are stored text, written while one charge applied
+     * everywhere ("The delivery charge is ৳130 nationwide."). The checkout
+     * has charged by area since 2026-11-15, so that sentence is wrong for
+     * Rangpur and Dhaka. Only that one phrase is replaced, wherever it still
+     * stands: everything else on a page, including what the owner has
+     * written in Admin -> Pages, is left exactly as it is.
+     *
+     * @return list<string> the slugs corrected
+     */
+    public static function refreshDeliveryCharge(): array
+    {
+        $charges = DeliveryCharges::phrase();
+        $changed = [];
+
+        foreach (array_merge(self::SLUGS, array_keys(self::GENERATED)) as $slug) {
+            $page = Page::query()->where('slug', $slug)->first();
+
+            if ($page === null) {
+                continue;
+            }
+
+            $body  = (string) $page->description;
+            $fixed = preg_replace('/(delivery charge is )৳[\d,]+ nationwide/iu', '${1}' . e($charges), $body);
+
+            if (is_string($fixed) && $fixed !== $body) {
+                $page->description = $fixed;
+                $page->save();
+                $changed[] = $slug;
+            }
+        }
+
+        return $changed;
+    }
+
+    /**
      * Which footer group a new policy page joins: the one /page/legal is in,
      * so the three pages appear beside the terms in the footer and nowhere
      * unexpected. menu_section_id is a NOT NULL foreign key, so a shop with no
@@ -218,7 +256,7 @@ class TrustPages
 
         $phone   = SiteSchema::PHONE_TEXT;
         $returns = ProductSeoContent::RETURN_DAYS;
-        $rate    = CollectionSeo::money(SeoSchema::shippingRate());
+        $charges = DeliveryCharges::phrase();
         $sources = CollectionSeo::SOURCES;
 
         return match ($slug) {
@@ -247,7 +285,7 @@ class TrustPages
                 ],
                 [
                     'question' => 'How much is the delivery charge?',
-                    'answer'   => "The delivery charge is {$rate} nationwide. The charge for your own address is shown at checkout before you confirm the order.",
+                    'answer'   => "The delivery charge is {$charges}. The charge for your own address is shown at checkout before you confirm the order.",
                 ],
                 [
                     'question' => 'Can I pay cash on delivery?',
@@ -322,7 +360,7 @@ class TrustPages
         $phone   = SiteSchema::PHONE_TEXT;
         $sources = CollectionSeo::SOURCES;
         $returns = ProductSeoContent::RETURN_DAYS;
-        $rate    = CollectionSeo::money(SeoSchema::shippingRate());
+        $charges = DeliveryCharges::phrase();
         $brands  = Stores::koreanBrandPhrase();
 
         $lines = [
@@ -342,7 +380,7 @@ class TrustPages
         }
 
         $lines[] = '</ul>';
-        $lines[] = "<p>Both stores carry the same products as the website. Directions, the phone number and the Korean brands in stock are on our <a href=\"{$site}/stores\">store page</a>. Shoppers elsewhere in Bangladesh get the same products delivered in 1 to 3 days with cash on delivery; the delivery charge is {$rate} nationwide.</p>";
+        $lines[] = "<p>Both stores carry the same products as the website. Directions, the phone number and the Korean brands in stock are on our <a href=\"{$site}/stores\">store page</a>. Shoppers elsewhere in Bangladesh get the same products delivered in 1 to 3 days with cash on delivery; the delivery charge is {$charges}.</p>";
         $lines[] = '<h2>How we keep products authentic</h2>';
         $lines[] = '<ul>';
         $lines[] = '<li>We import directly from the countries where the products are made, through our own warehouse in Kuala Lumpur, and sell them ourselves online and in our stores.</li>';
@@ -365,7 +403,7 @@ class TrustPages
         $site    = self::site();
         $phone   = SiteSchema::PHONE_TEXT;
         $returns = ProductSeoContent::RETURN_DAYS;
-        $rate    = CollectionSeo::money(SeoSchema::shippingRate());
+        $charges = DeliveryCharges::phrase();
         $stores  = Stores::all();
         $ramc    = $stores['ramc'] ?? reset($stores);
         $email   = self::email();
@@ -377,7 +415,7 @@ class TrustPages
             '<li><strong>Prices</strong> are in Bangladeshi Taka (BDT). The price shown at checkout is the price you pay, plus the delivery charge shown there.</li>',
             '<li><strong>Orders.</strong> We may call to confirm an order before it is dispatched. If we cannot fulfil an order, for example because an item has sold out, we cancel it and tell you; nothing is charged for a cancelled order.</li>',
             '<li><strong>Payment.</strong> Cash on delivery anywhere in Bangladesh, or online payment where offered at checkout.</li>',
-            "<li><strong>Delivery.</strong> Orders are dispatched within a day and delivered in 1 to 3 days anywhere in Bangladesh. The delivery charge is {$rate} nationwide.</li>",
+            "<li><strong>Delivery.</strong> Orders are dispatched within a day and delivered in 1 to 3 days anywhere in Bangladesh. The delivery charge is {$charges}.</li>",
             '<li><strong>Products.</strong> We describe products as the manufacturer does. Skincare results differ from person to person: patch-test a new product and stop using it if irritation occurs.</li>',
             '</ul>',
             '<h2>Returns and refunds</h2>',
@@ -405,7 +443,7 @@ class TrustPages
         $site    = self::site();
         $phone   = SiteSchema::PHONE_TEXT;
         $returns = ProductSeoContent::RETURN_DAYS;
-        $rate    = CollectionSeo::money(SeoSchema::shippingRate());
+        $charges = DeliveryCharges::phrase();
         $email   = self::email();
 
         $lines = [
@@ -427,7 +465,7 @@ class TrustPages
         $lines[] = '</ul>';
         $lines[] = '<h2>Orders and delivery</h2>';
         $lines[] = '<ul>';
-        $lines[] = "<li>We deliver anywhere in Bangladesh in 1 to 3 days. The delivery charge is {$rate} nationwide.</li>";
+        $lines[] = "<li>We deliver anywhere in Bangladesh in 1 to 3 days. The delivery charge is {$charges}.</li>";
         $lines[] = '<li>Cash on delivery: pay the courier in cash when your order arrives. Online payment is also offered at checkout.</li>';
         $lines[] = "<li>To check an order, sign in to your account on suglow.com and open your orders, or call {$phone} with your order number.</li>";
         $lines[] = "<li>To change or cancel an order, call {$phone} before it is dispatched.</li>";

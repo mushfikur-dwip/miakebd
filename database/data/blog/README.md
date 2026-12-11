@@ -8,7 +8,21 @@
 - `covers/<slug>.jpg` — the cover (1600x900 JPEG, under 250 KB), attached to the media library.
 
 The command is safe to repeat: an article whose slug already exists is never
-touched (staff edits in Admin -> Blog win), a missing cover is attached.
+rewritten from its file (staff edits in Admin -> Blog win), a missing cover is attached.
+
+- `corrections.json` — spelling found after articles went live (2026-12-03). The
+  command replaces those words inside the published articles, whatever else staff
+  have changed in them, and writes a backup (`--revert=<backup>` puts it back).
+  `terms` apply to every article, `articles` to one, `keep` lists phrases that name
+  two spellings on purpose. The reference list of an article is never touched.
+  When you correct a word in a file under `posts/`, add the pair here too, or the
+  article already on the site keeps the old spelling.
+
+One spelling per term across the set: ট্রেটিনোইন, হায়ালুরনিক অ্যাসিড, বেনজয়েল পারক্সাইড,
+গ্লুটাথায়োন, হিউমেক্ট্যান্ট, পেট্রোলাটাম, ক্লেনজার/ক্লেনজিং, ময়েশ্চারাইজার, সেরামাইড.
+
+Sets: 20 + 50 articles on 2026-11-19; five winter articles on 2026-12-03 (scabies or
+dry-skin itch, ringworm and steroid creams, mustard oil, winter dandruff, baby skin).
 
 ## Writing rules (for anyone adding a 21st article)
 

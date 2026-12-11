@@ -2,7 +2,7 @@
 {{-- admin-theme: the admin panel keeps its own colours (app.css); the shop
      uses the palette taken from the Suglow logo. DefaultComponent keeps the
      class in step when the app moves between the two. --}}
-<html dir="ltr" lang="{{ str_replace('_', '-', app()->getLocale()) }}"@if (request()->is('admin', 'admin/*')) class="admin-theme"@endif>
+<html dir="ltr" lang="{{ ($seo['lang'] ?? null) ?: str_replace('_', '-', app()->getLocale()) }}"@if (request()->is('admin', 'admin/*')) class="admin-theme"@endif>
 
 <head>
     <!-- REQUIRED META TAGS -->
@@ -186,8 +186,10 @@
              referencing en and x-default went with them. They come back the
              day real Bangla URLs exist (/bn/..., seo-ai-4 step 2).
              Only on pages with a canonical: a noindex screen must not
-             advertise alternates. --}}
-        <link rel="alternate" hreflang="en" href="{{ $seoCanonical }}">
+             advertise alternates.
+             A page written in Bangla (the blog articles) says so: its own
+             language, never "en" on Bangla text. --}}
+        <link rel="alternate" hreflang="{{ ($controllerSeo['lang'] ?? null) ?: 'en' }}" href="{{ $seoCanonical }}">
         <link rel="alternate" hreflang="x-default" href="{{ $seoCanonical }}">
     @endif
 
@@ -806,8 +808,13 @@
                     <h2 id="{{ $storeItem['id'] }}">{{ $storeItem['name'] }}</h2>
                     <p>{{ $storeItem['street'] }}, {{ $storeItem['locality'] }} {{ $storeItem['postal_code'] }}, Bangladesh<br>
                        {{ $storeItem['landmark'] }}<br>
+                       @if (!empty($storeItem['hours_text']))
+                           Opening hours: {{ $storeItem['hours_text'] }}<br>
+                       @endif
                        Phone: <a href="tel:{{ $storeItem['phone'] }}">{{ $storeItem['phone_text'] }}</a> ·
-                       <a href="{{ $storeItem['maps_url'] }}">Open in Google Maps</a></p>
+                       <a href="{{ $storeItem['place_url'] }}">Open in Google Maps</a> ·
+                       <a href="{{ $storeItem['directions_url'] }}">Get directions</a> ·
+                       <a href="{{ $storeItem['review_url'] }}" rel="nofollow">Review this store on Google</a></p>
                 @endforeach
                 @if (!empty($storesPage['brands']))
                     <h2>{{ $storesPage['brands_heading'] }}</h2>
@@ -844,6 +851,17 @@
                     <h3>{{ $storeFaq['question'] }}</h3>
                     <p>{{ $storeFaq['answer'] }}</p>
                 @endforeach
+                @if (!empty($storesPage['bangla']))
+                    {{-- The same answers in Bangla (StoresPage::bangla). --}}
+                    <section lang="bn">
+                        <h2>{{ $storesPage['bangla']['heading'] }}</h2>
+                        <p>{{ $storesPage['bangla']['intro'] }}</p>
+                        @foreach ($storesPage['bangla']['faqs'] as $storeBanglaFaq)
+                            <h3>{{ $storeBanglaFaq['question'] }}</h3>
+                            <p>{{ $storeBanglaFaq['answer'] }}</p>
+                        @endforeach
+                    </section>
+                @endif
                 <p><a href="{{ $siteUrl }}/product">Shop online</a> ·
                    Call <a href="tel:{{ $suglowPhone }}">{{ $suglowPhoneText }}</a> — open 24/7.</p>
             @elseif (!empty($cmsPage))

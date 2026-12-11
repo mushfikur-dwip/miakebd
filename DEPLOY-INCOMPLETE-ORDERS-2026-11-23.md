@@ -1,3 +1,5 @@
+# DO NOT DEPLOY: replaced by suglow-STORES-MAP-2026-11-23.zip, which contains all of Incomplete Orders and CHECKOUT-PIXEL. Deploy that zip instead (its note repeats the five migrations and `php artisan checkout-leads:backfill`); deploying this one after it would remove the Stores page release.
+
 # Deploy: Incomplete Orders (call shoppers who did not finish) + CHECKOUT-PIXEL (2026-11-23)
 
 Zip: `suglow-INCOMPLETE-ORDERS-2026-11-23.zip`, built on `suglow-CHECKOUT-PIXEL-2026-11-23.zip`
@@ -31,31 +33,14 @@ Take a phpMyAdmin export first.
 
 ## Commands (one per line)
 
-```
-cd ~/domains/suglow.com/public_html
-php artisan down
-unzip -o ~/suglow-INCOMPLETE-ORDERS-2026-11-23.zip -x public/llms.txt
-rm ~/suglow-INCOMPLETE-ORDERS-2026-11-23.zip
-composer dump-autoload
-php artisan optimize:clear
-php artisan migrate --force
-php artisan checkout-leads:backfill
-php artisan route:cache
-php artisan view:cache
-php artisan up
-```
+(commands removed: this zip is retired, see DEPLOY-STORES-MAP-2026-11-23.md)
 
 `checkout-leads:backfill` runs once: it adds guests from the last 30 days who pressed
 Continue but never ordered (no basket for those) and never sends Telegram for them.
 
 ## Checks after deploy
 
-```
-curl -s https://suglow.com/ | grep -o 'build/assets/app-[A-Za-z0-9_-]*[.]js' | head -1
-curl -s -o /dev/null -w "%{http_code}\n" -H "Accept: application/json" https://suglow.com/api/admin/incomplete-orders
-php artisan migrate:status | grep -E 'placed_order_notifications|hold_unconfirmed|checkout_leads|incomplete_orders|phone_index'
-php artisan schedule:list | grep checkout-leads
-```
+(commands removed: this zip is retired, see DEPLOY-STORES-MAP-2026-11-23.md)
 
 - Bundle `app-BgHJ928K.js` = new storefront live. `app-BPYyILfK.js` = old one still served.
 - Admin route `401` = deployed; `404` = routes not re-cached (run `php artisan route:cache`).

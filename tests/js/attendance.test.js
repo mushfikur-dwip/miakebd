@@ -27,7 +27,6 @@ const i18nStub = global => ({ __esModule: true, default: { global }, global });
 
 const SCREENS = [
     'AttendanceComponent.vue',
-    'AttendancePinPadComponent.vue',
     'AttendanceAdminComponent.vue',
     'AttendanceMonthTab.vue',
     'AttendancePinsTab.vue',
@@ -53,6 +52,8 @@ const REASONS = [
     'pin_matches_admin', 'pin_matches_employee', 'future_mark', 'invalid_window',
     // An employee's own last time for sign-in (2026-11-13).
     'time_before_opening', 'pin_needed_first', 'opens_after_employee_time',
+    // The attendance list without PINs (2026-12-03).
+    'add_first',
 ];
 
 /** Every .js and .vue file under resources/js, with its repo-relative path. */
@@ -295,13 +296,12 @@ test('no PIN box is a password field the browser would offer to remember', async
     assert.match(box, /-webkit-text-security:\s*disc/, 'the digits are drawn as dots');
 
     // Every PIN that is typed into a box goes through that one component.
-    for (const [file, count] of [['AttendanceAdminComponent.vue', 1], ['AttendancePinsTab.vue', 2], ['AttendanceSettingsTab.vue', 2]]) {
+    // Employees have no PIN since 2026-12-03: only the admin PIN is typed.
+    for (const [file, count] of [['AttendanceAdminComponent.vue', 1], ['AttendancePinsTab.vue', 0], ['AttendanceSettingsTab.vue', 2]]) {
         const source = await read(FOLDER + file);
         assert.equal((source.match(/<AttendancePinInput\b/g) || []).length, count, file);
     }
 
-    // The pad has no input at all: the phone's keyboard never opens over it.
-    assert.doesNotMatch(await read(FOLDER + 'AttendancePinPadComponent.vue'), /<input\b/);
 });
 
 test('the starting PIN is not written into anything a browser downloads', async () => {
@@ -561,9 +561,17 @@ test('the board reads the server for its date, state and clock', async () => {
     assert.equal(board.canSignIn({ id: 2, state: 'waiting', locked: false }), false);
     assert.match(board.dayLine, /6:00 AM/);
 
-    board.apply({ ...board.boardData, window: { opens_at: '06:00', last_time: '10:15', state: 'after' } });
-    assert.equal(board.canSignIn({ id: 2, state: 'waiting', locked: false }), false);
+    // After the last time a shift-in is late, with a fine - but still a button.
+    board.apply({ ...board.boardData, fine_per_minute: 2, window: { opens_at: '06:00', last_time: '10:15', closes_at: '12:30', state: 'late' } });
+    assert.equal(board.canSignIn({ id: 2, state: 'waiting', locked: false }), true);
     assert.match(board.dayLine, /10:15 AM/);
+    assert.match(board.dayLine, /Tk 2 a minute/);
+    assert.match(board.dayLine, /12:30 PM/);
+
+    // After shift-in closes (12:30) there is no button.
+    board.apply({ ...board.boardData, window: { opens_at: '06:00', last_time: '10:15', closes_at: '12:30', state: 'after' } });
+    assert.equal(board.canSignIn({ id: 2, state: 'waiting', locked: false }), false);
+    assert.match(board.dayLine, /closed 12:30 PM/);
 
     // Under a name with no record: "Not signed in" on a working day only. On
     // a day nobody is expected it would read as a fault.
@@ -581,12 +589,14 @@ test('the board reads the server for its date, state and clock', async () => {
     // A Present the admin set has no sign-in time to show.
     assert.equal(board.presentText({ time: '09:05:00' }), 'Present 9:05 AM');
     assert.equal(board.presentText({ time: null }), 'Present');
+    assert.equal(board.presentText({ time: '10:27:00', late_minutes: 12, fine: 24 }), 'Present 10:27 AM · Late 12 min, fine Tk 24');
 
     // After a sign-in: the time it was typed, or - when the admin had already
     // marked the day Present, which carries no time - no "at" with nothing after it.
     assert.equal(board.signedInText({ name: 'Rima', time: '09:05:00' }, false), 'Rima is present at 9:05 AM.');
     assert.equal(board.signedInText({ name: 'Rima', time: '09:05:00' }, true), 'Rima already signed in at 9:05 AM.');
     assert.equal(board.signedInText({ name: 'Rima', time: null }, true), 'Rima is already marked present.');
+    assert.equal(board.signedInText({ name: 'Rima', time: '10:20:00', late_minutes: 5, fine: 10 }, false), 'Rima is present at 10:20 AM. Late 5 min, fine Tk 10.');
 
     // With approved devices on and this browser unapproved: rows show, buttons
     // do not.
@@ -627,85 +637,14 @@ test('the ticking clock reloads the board when it crosses a boundary', async () 
     assert.equal(reloads.length, 1, 'and only once');
 });
 
-test('the PIN pad is numeric, masked and counts the tries down', async () => {
-    const Pad = await loadScript(FOLDER + 'AttendancePinPadComponent.vue');
-    const source = await read(FOLDER + 'AttendancePinPadComponent.vue');
-
-    // Big touch keys, never a text box the phone keyboard covers the row with.
-    assert.match(source, /\{\{\s*masked\s*\}\}/, 'the pad shows dots, not the digits');
-    assert.match(source, /@click="press\('1'\)"/);
-    assert.match(source, /aria-label/);
-
-    const pad = instance(Pad, { employee: { id: 2, name: 'Karim' }, maxTries: 2, busy: false });
-    pad.press('4');
-    pad.press('3');
-    pad.press('2');
-    pad.press('1');
-    assert.equal(pad.pin, '4321');
-    assert.equal(pad.masked, '••••');
-    pad.back();
-    assert.equal(pad.pin, '432');
-    pad.clear();
-    assert.equal(pad.pin, '');
-
-    // 8 digits is the server's maximum; a ninth is ignored rather than sent.
-    for (let i = 0; i < 12; i += 1) {
-        pad.press('9');
-    }
-    assert.equal(pad.pin, '99999999', 'a PIN is at most 8 digits');
-    assert.equal(pad.ready, true);
-
-    pad.clear();
-    pad.press('1');
-    assert.equal(pad.ready, false, 'fewer than 4 digits cannot be sent');
-
-    // A till's own keyboard does what the buttons do.
-    const sent = [];
-    const closed = [];
-    const typed = instance(Pad, { employee: { id: 2, name: 'Karim' }, maxTries: 2, busy: false });
-    typed.$emit = (name, value) => (name === 'submit' ? sent.push(value) : closed.push(name));
-    const key = (name, extra = {}) => {
-        const event = { key: name, prevented: false, preventDefault() { this.prevented = true; }, ...extra };
-        typed.key(event);
-        return event;
-    };
-
-    key('4');
-    key('৩');
-    key('x');
-    key('2');
-    key('9');
-    assert.equal(typed.pin, '4329', 'digits only, Bangla numerals read as digits');
-    assert.equal(key('Backspace').prevented, true);
-    assert.equal(typed.pin, '432');
-    key('Enter');
-    assert.deepEqual(sent, [], 'three digits are not sent');
-    key('1');
-    assert.equal(key('Enter').prevented, true, 'Enter must not also press a focused pad button');
-    assert.deepEqual(sent, ['4321']);
-    assert.equal(typed.pin, '', 'the PIN is off the pad the moment it is sent');
-
-    // A shortcut is the browser's, not a digit, and a busy pad takes nothing.
-    key('5', { ctrlKey: true });
-    assert.equal(typed.pin, '');
-    typed.busy = true;
-    key('5');
-    assert.equal(typed.pin, '');
-    typed.busy = false;
-
-    key('Escape');
-    assert.deepEqual(closed, ['close']);
-    assert.equal(key('Tab').prevented, false, 'any other key is left alone');
-});
-
 test('a rule typed but not saved survives another action on the Settings tab', async () => {
     const Settings = await loadScript(FOLDER + 'AttendanceSettingsTab.vue');
     const source = await read(FOLDER + 'AttendanceSettingsTab.vue');
     const stored = { off_days: [1], opens_at: '06:00', last_time: '10:15', max_tries: 2, lock_minutes: 15, devices_only: false };
     const settings = instance(Settings, { pin: '24680', state: { settings: stored, special_days: [], devices: [] }, today: '2026-11-13' });
 
-    assert.deepEqual(plain(settings.form), { off_days: [1], max_tries: 2, lock_minutes: 15, devices_only: false, telegram_sign_in: true },
-        'the Telegram message is on unless the shop turned it off');
+    assert.deepEqual(plain(settings.form), { off_days: [1], max_tries: 2, lock_minutes: 15, devices_only: false, telegram_sign_in: true, fine_per_minute: 2 },
+        'the Telegram message is on unless the shop turned it off, and the fine starts at Tk 2');
     assert.deepEqual(plain(settings.last), { hour: 10, minute: 15, ampm: 'AM' });
 
     // The form is re-read when the stored rules change, and only then: saving
@@ -857,69 +796,76 @@ test('an employee can have a last time of their own, on the board and in the PIN
         date: '2026-11-10',
         weekday: 2,
         day: { kind: 'working', note: null },
-        window: { opens_at: '06:00', last_time: '10:15', state: 'after' },
+        window: { opens_at: '06:00', last_time: '10:15', closes_at: '12:30', state: 'late' },
         max_tries: 2,
         device: { required: false, approved: false, name: null },
         employees: [
             row({ last_time: '14:00', own_time: true, window: 'open' }),
-            row({ id: 3, name: 'Rima', last_time: '10:15', own_time: false, window: 'after' }),
+            row({ id: 3, name: 'Rima', last_time: '10:15', closes_at: '12:30', own_time: false, window: 'late' }),
         ],
     });
     assert.equal(board.canSignIn(board.employees[0]), true, 'his own window is still open');
-    assert.equal(board.canSignIn(board.employees[1]), false, 'hers shut with the shop');
-    assert.equal(board.waitingTextFor(board.employees[0]), 'Not signed in · sign in by 2:00 PM');
-    assert.equal(board.waitingTextFor(board.employees[1]), 'Not signed in');
+    assert.equal(board.canSignIn(board.employees[1]), true, 'hers is past the shop time: late, but she can still shift in');
+    assert.equal(board.waitingTextFor(board.employees[0]), 'Not signed in · on time until 2:00 PM');
+    assert.equal(board.waitingTextFor(board.employees[1]), 'Not signed in · late, Tk 2 a minute, until 12:30 PM');
 
     // The ticking clock re-reads the board when his last minute ends as well.
     const reloads = [];
     board.load = () => { reloads.push(board.clock); return Promise.resolve(); };
-    board.elapsed = 13230;                    // 14:00:30
+    board.elapsed = 7859;                     // 12:30:59
     board.tick();
-    assert.equal(reloads.length, 0, 'the whole 2:00 PM minute is still his');
-    board.elapsed = 13260;                    // 14:01:00
+    assert.equal(reloads.length, 0, 'the whole 12:30 minute is still late, not closed');
+    board.elapsed = 7860;                     // 12:31:00: shift-in closes for Rima
     board.tick();
     assert.equal(reloads.length, 1);
+    board.elapsed = 13230;                    // 14:00:30
+    board.tick();
+    assert.equal(reloads.length, 1, 'the whole 2:00 PM minute is still his');
+    board.elapsed = 13260;                    // 14:01:00
+    board.tick();
+    assert.equal(reloads.length, 2);
 
     // An approved-devices shop still keeps an unapproved browser out.
     board.apply({ ...board.boardData, device: { required: true, approved: false, name: null } });
     assert.equal(board.canSignIn(board.employees[0]), false);
 
-    // The PINs tab: the time is chosen beside the PIN.
+    // The Employees tab: add someone with a time, or change only the time.
     const Pins = await loadScript(FOLDER + 'AttendancePinsTab.vue');
     const pins = instance(Pins, { pin: '24680', state: { settings: { last_time: '10:15' }, employees: [] } });
     assert.equal(pins.shopTime, '10:15');
 
-    pins.start({ id: 6, has_pin: false, last_time: null });
+    pins.start({ id: 6, tracked: false, last_time: null });
     assert.equal(pins.form.mode, 'shop');
     assert.deepEqual(plain(pins.form.time), { hour: 10, minute: 15, ampm: 'AM' }, 'the selects start on the shop time');
     assert.equal(pins.chosenTime(), null, 'the shop time is sent as "no time of their own"');
-    assert.equal(pins.requestFor({ id: 6, has_pin: false }), null, 'no PIN yet and none typed: nothing to save');
+    assert.deepEqual(plain(pins.requestFor({ id: 6, tracked: false })),
+        { pin: '24680', employee_id: 6, action: 'add', last_time: null });
 
-    pins.form.new_pin = '5555';
     pins.form.mode = 'own';
     pins.form.time = { hour: 2, minute: 0, ampm: 'PM' };
-    assert.deepEqual(plain(pins.requestFor({ id: 6, has_pin: false })),
-        { pin: '24680', employee_id: 6, action: 'set', new_pin: '5555', last_time: '14:00' });
+    assert.deepEqual(plain(pins.requestFor({ id: 6, tracked: false })),
+        { pin: '24680', employee_id: 6, action: 'add', last_time: '14:00' });
 
-    // Somebody who has a PIN: the form opens on their time, and with the PIN
-    // boxes left empty only the time is saved.
-    pins.start({ id: 5, has_pin: true, last_time: '09:30' });
+    // Somebody on the list: the form opens on their time and saves only it.
+    pins.start({ id: 5, tracked: true, last_time: '09:30' });
     assert.equal(pins.form.mode, 'own');
     assert.equal(pins.chosenTime(), '09:30');
-    assert.deepEqual(plain(pins.requestFor({ id: 5, has_pin: true })),
+    assert.deepEqual(plain(pins.requestFor({ id: 5, tracked: true })),
         { pin: '24680', employee_id: 5, action: 'time', last_time: '09:30' });
     pins.form.mode = 'shop';
-    assert.deepEqual(plain(pins.requestFor({ id: 5, has_pin: true })),
+    assert.deepEqual(plain(pins.requestFor({ id: 5, tracked: true })),
         { pin: '24680', employee_id: 5, action: 'time', last_time: null });
 
     // Worded in both languages, and never with a native time input.
     const { text, reasonText } = await loadModule(FOLDER + 'attendanceText.js');
-    for (const key of ['own_time_label', 'own_time_shop', 'own_time_own', 'own_time_help', 'own_time_row', 'pin_keep_help', 'time_saved', 'sign_in_by', 'action_time_set', 'shop_time', 'last_time_help']) {
+    for (const key of ['own_time_label', 'own_time_shop', 'own_time_own', 'own_time_help', 'own_time_row', 'time_saved', 'sign_in_by', 'action_time_set', 'shop_time', 'last_time_help',
+        'on_list', 'not_on_list', 'add_to_list', 'change_time', 'remove_from_list', 'remove_from_list_confirm', 'added_to_list', 'removed_from_list',
+        'action_added', 'action_removed', 'late_line', 'late_now', 'late_fine', 'taka', 'total_late', 'total_fine', 'fine_per_minute_label', 'fine_per_minute_help']) {
         assert.ok(text.en[key] && text.bn[key], key);
     }
     assert.match(reasonText({ status: 422, reason: 'time_before_opening', data: { opens_at: '06:00' } }), /6:00 AM/);
     assert.match(reasonText({ status: 422, reason: 'opens_after_employee_time', data: { employee: 'Rima', last_time: '07:00' } }), /Rima.*7:00 AM/);
-    assert.match(reasonText({ status: 422, reason: 'pin_needed_first', data: {} }), /PIN first/);
+    assert.match(reasonText({ status: 422, reason: 'add_first', data: {} }), /attendance first/);
     assert.doesNotMatch(await read(FOLDER + 'AttendancePinsTab.vue'), /type="(time|date)"/);
 });
 

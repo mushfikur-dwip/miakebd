@@ -158,7 +158,12 @@ class ProductSeoContent
             }
         }
 
-        return ['about' => isset($blocks[0]) ? SeoSchema::plainText($blocks[0]) : null, 'question' => $question, 'pairs' => $pairs, 'usage' => $usage];
+        // leadBlock(): a row whose blank lines the import lost is one block,
+        // and its "about" was the description, the question, the fact line
+        // and sixty search phrases, printed as the product's About text.
+        $about = isset($blocks[0]) ? SeoSchema::leadBlock(SeoSchema::plainText($blocks[0])) : null;
+
+        return ['about' => filled($about) ? $about : null, 'question' => $question, 'pairs' => $pairs, 'usage' => $usage];
     }
 
     /** @return string[] */
@@ -255,12 +260,14 @@ class ProductSeoContent
             ]
             : [
                 'question' => "Is {$name} at Suglow original?",
-                'answer'   => 'Yes. Suglow sells only 100% authentic products, imported directly from ' . CollectionSeo::SOURCES . ', with its own warehouse in Kuala Lumpur.',
+                'answer'   => self::authenticity($facts['origin'] ?? null),
             ];
 
+        // The charge the checkout really makes for each area (DeliveryCharges),
+        // not the flat-rate setting it stopped using on 2026-11-15.
         $faqs[] = [
             'question' => "Can I buy {$name} with cash on delivery?",
-            'answer'   => "Yes. Order on suglow.com and pay in cash when it arrives. Delivery costs {$rate} anywhere in Bangladesh, including " . CollectionSeo::CITIES . ', and takes 1 to 3 days.',
+            'answer'   => 'Yes. Order on suglow.com and pay in cash when it arrives. Delivery costs ' . DeliveryCharges::phrase() . ', and takes 1 to 3 days.',
         ];
 
         $faqs[] = [
@@ -272,13 +279,12 @@ class ProductSeoContent
                 : 'It is out of stock right now. Check suglow.com again or call ' . SiteSchema::PHONE_TEXT . ' to ask when it is back.',
         ];
 
-        $size   = $facts['size'] ?? null;
-        $origin = $facts['origin'] ?? null;
-        if ($size && $origin) {
-            $faqs[] = ['question' => "What size is {$name} and where is it made?", 'answer' => "{$name} comes as {$size} and is made in {$origin}."];
-        } elseif ($size) {
-            $faqs[] = ['question' => "What size is {$name}?", 'answer' => "{$name} comes as {$size}."];
-        } elseif ($origin) {
+        // Where it is made, when that is known. The size question that stood
+        // here ("What size is X 100g?" - "X 100g comes as 100g.") told the
+        // reader what the name had just said: the size is read out of the
+        // name. An answer written only to have one more question on the page
+        // is the filler Google's 2026 core updates mark a page down for.
+        if ($origin = ($facts['origin'] ?? null)) {
             $faqs[] = ['question' => "Where is {$name} made?", 'answer' => "{$name} is made in {$origin}."];
         }
 
@@ -294,6 +300,27 @@ class ProductSeoContent
         }
 
         return array_slice($faqs, 0, self::MAX_FAQS);
+    }
+
+    /**
+     * "Is it original?" for a product from this country.
+     *
+     * Every product page used to answer "imported directly from South Korea,
+     * Japan, Malaysia, Thailand and Indonesia" - on a Lotus Herbals face wash
+     * (India), on Rajkonna and Skin'O (made in Bangladesh), on a Nivea from
+     * Spain. Only a product whose country is one of those five is told so;
+     * the others get the shop's promise and where its imports come from,
+     * which is true of every one of them.
+     */
+    private static function authenticity(?string $origin): string
+    {
+        // BrandOrigins::COUNTRIES is those five, under every spelling a name
+        // uses ("Made in Korea").
+        if (BrandOrigins::codeFor($origin) !== null) {
+            return 'Yes. Suglow sells only 100% authentic products, imported directly from ' . CollectionSeo::SOURCES . ', with its own warehouse in Kuala Lumpur.';
+        }
+
+        return 'Yes. Suglow sells only 100% authentic products. Its imported ranges come directly from ' . CollectionSeo::SOURCES . ', through its own warehouse in Kuala Lumpur.';
     }
 
     /**

@@ -12,8 +12,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
 /**
- * Every attendance PIN: the employees' own and the admin PIN that opens the
- * admin area.
+ * The admin PIN that opens the attendance admin area, and the attendance
+ * list itself (`attendance_pins` rows). Employees had PINs of their own until
+ * 2026-12-03; the owner removed them ("tap, no check"), so the employee scope
+ * below only clears the locks left from those days.
  *
  * One rule for both, with the owner's two settings behind it (`max_tries`,
  * `lock_minutes`). An employee PIN is locked per employee, wherever it is
@@ -112,70 +114,42 @@ class AttendancePinService
     }
 
     /**
-     * One employee's PIN.
+     * Puts one employee on the attendance list (no PIN since 2026-12-03: they
+     * shift in with a tap). True when they were added now, false when they
+     * were on it already.
      *
-     * @throws AttendanceException locked (429), wrong_pin (422)
+     * Tracking starts today, or tomorrow when the last time that applies to
+     * them has already passed, and only when they are added - adding again
+     * never moves the day the employee started being counted.
+     *
+     * A row is the list entry. `pin_hash` is left empty (the column predates
+     * this and is NOT NULL); a PIN given before stays in its row unused.
      */
-    public function checkEmployee(int $employeeId, mixed $pin, int $actorId, AttendanceRules $rules, Carbon $now): void
+    public function trackEmployee(int $employeeId, int $actorId, AttendanceRules $rules, Carbon $now, ?string $lastTime = null): bool
     {
-        $typed = self::normalize($pin) ?? '';
-
-        $this->guard(self::SCOPE_EMPLOYEE, $employeeId, $typed, $actorId, $employeeId, $rules, $now, function (string $pin) use ($employeeId) {
-            $hash = AttendancePin::where('user_id', $employeeId)->value('pin_hash');
-
-            return $hash !== null && Hash::check($pin, $hash);
-        });
-    }
-
-    /**
-     * Sets or replaces one employee's PIN. True when a PIN was replaced.
-     *
-     * Tracking starts today, or tomorrow when the last time has already
-     * passed, and only on the first set - a changed PIN never moves the day
-     * the employee started being counted.
-     *
-     * @throws AttendanceException pin_format, pin_matches_admin
-     */
-    public function setEmployeePin(int $employeeId, mixed $newPin, int $actorId, AttendanceRules $rules, Carbon $now, ?string $lastTime = null): bool
-    {
-        $pin = $this->requireFormat($newPin);
-
-        if ($this->matchesAdmin($pin)) {
-            throw new AttendanceException('pin_matches_admin', 'That PIN is the admin PIN.', 422);
+        if (AttendancePin::where('user_id', $employeeId)->exists()) {
+            return false;
         }
 
-        $existing = AttendancePin::where('user_id', $employeeId)->first();
-        $changed  = $existing !== null;
+        $trackedFrom = $rules->windowState($now, $rules->lastTimeFor($lastTime)) === AttendanceRules::AFTER
+            ? $now->copy()->addDay()->format('Y-m-d')
+            : $now->format('Y-m-d');
 
-        $trackedFrom = $existing?->tracked_from;
-        if (blank($trackedFrom)) {
-            // "Already passed" is judged by the last time that will apply to
-            // this employee: their own, when one is given together with the PIN.
-            $trackedFrom = $rules->windowState($now, $rules->lastTimeFor($lastTime ?? $existing?->last_time)) === AttendanceRules::AFTER
-                ? $now->copy()->addDay()->format('Y-m-d')
-                : $now->format('Y-m-d');
-        }
-
-        AttendancePin::updateOrCreate(
+        AttendancePin::firstOrCreate(
             ['user_id' => $employeeId],
-            ['pin_hash' => Hash::make($pin), 'tracked_from' => $trackedFrom, 'set_by' => $actorId]
+            ['pin_hash' => '', 'tracked_from' => $trackedFrom, 'set_by' => $actorId]
         );
 
-        // A lock guards the PIN that was being guessed. The admin has just
-        // given a new one, and it has to work the moment it is handed over.
-        $this->unlock(self::SCOPE_EMPLOYEE, $employeeId);
+        $this->events->record('added', $actorId, $employeeId);
 
-        $this->events->record('pin_set', $actorId, $employeeId, ['changed' => $changed]);
-
-        return $changed;
+        return true;
     }
 
     /**
-     * True when a PIN was there to remove. The records already made stay; a
-     * lock on the removed PIN goes with it, or the next PIN given to this
-     * employee would be refused until the old lock ran out.
+     * True when the employee was on the list. The records already made stay;
+     * an old lock from the PIN days goes with the row.
      */
-    public function removeEmployeePin(int $employeeId): bool
+    public function untrackEmployee(int $employeeId): bool
     {
         $this->unlock(self::SCOPE_EMPLOYEE, $employeeId);
 
@@ -183,17 +157,11 @@ class AttendancePinService
     }
 
     /**
-     * @throws AttendanceException pin_format, pin_matches_employee
+     * @throws AttendanceException pin_format
      */
     public function changeAdminPin(mixed $newPin): void
     {
         $pin = $this->requireFormat($newPin);
-
-        foreach (AttendancePin::where('user_id', '!=', self::ADMIN_ROW)->pluck('pin_hash') as $hash) {
-            if (Hash::check($pin, $hash)) {
-                throw new AttendanceException('pin_matches_employee', 'That PIN belongs to an employee.', 422);
-            }
-        }
 
         // Typing the starting PIN in again is going back to it: no row, so
         // the page keeps warning that it has not been changed.

@@ -25,9 +25,11 @@ use Symfony\Component\HttpFoundation\Cookie;
  */
 class AttendanceService
 {
+    /** Rows still carry `locked`/`minutes_left`; with no PIN nothing locks. */
+    private const NO_LOCK = ['locked' => false, 'minutes_left' => 0];
+
     public function __construct(
         private readonly AttendanceDayService $days,
-        private readonly AttendancePinService $pins,
         private readonly AttendanceDeviceService $devices,
         private readonly AttendanceEventLog $events
     ) {
@@ -57,9 +59,11 @@ class AttendanceService
             'window'    => [
                 'opens_at'  => $rules->opensAt,
                 'last_time' => $rules->lastTime,
+                'closes_at' => $rules->closesAt,
                 'state'     => $rules->windowState($now),
             ],
             'max_tries' => $rules->maxTries,
+            'fine_per_minute' => $rules->finePerMinute,
             'device'    => [
                 'required' => $rules->devicesOnly,
                 'approved' => $device !== null,
@@ -68,7 +72,7 @@ class AttendanceService
             'employees' => $employees->map(fn(User $employee) => $this->employeeRow(
                 $employee,
                 $records->get($employee->id),
-                $this->pins->lockState(AttendancePinService::SCOPE_EMPLOYEE, (int) $employee->id, $now),
+                self::NO_LOCK,
                 $this->timeOf($ownTimes->get($employee->id), $rules, $now)
             ))->values()->all(),
         ];
@@ -81,7 +85,7 @@ class AttendanceService
      *
      * @throws AttendanceException
      */
-    public function signIn(Request $request, User $account, int $employeeId, mixed $pin, AttendanceRules $rules, Carbon $now): array
+    public function signIn(Request $request, User $account, int $employeeId, AttendanceRules $rules, Carbon $now): array
     {
         // 1. The days that are due are closed first.
         $this->days->closeDue($rules, $now);
@@ -104,18 +108,23 @@ class AttendanceService
         $time     = $this->timeOf(AttendancePin::where('user_id', $employee->id)->value('last_time'), $rules, $now);
 
         // 4. Already Present: the record is read back without looking at the
-        //    PIN or the clock, so a retry after a lost connection never reads
+        //    clock, so a retry after a lost connection never reads
         //    "closed".
         if ($record && (int) $record->status === Attendance::PRESENT) {
             return [
                 'already'  => true,
-                'employee' => $this->employeeRow($employee, $record, $this->lockOf($employee, $now), $time),
+                'employee' => $this->employeeRow($employee, $record, self::NO_LOCK, $time),
                 'cookie'   => $this->stampDevice($device, $request, $now),
             ];
         }
 
-        // 5. Not a working day, or outside the window.
+        // 5. Not a working day, before the opening time, or after shift-in
+        //    closed (12:30). Between the last time and the closing it is
+        //    allowed since 2026-12-03 - late, with a fine.
         $this->requireOpenDay($today, $rules, $now, $time['last_time']);
+
+        $late = $rules->lateMinutes($now, $time['last_time']);
+        $fine = $late > 0 ? $late * $rules->finePerMinute : null;
 
         // 6. The admin has already decided this day for them.
         if ($record && (int) $record->source === Attendance::SOURCE_ADMIN) {
@@ -127,18 +136,22 @@ class AttendanceService
             );
         }
 
-        // 7 + 8. Locked, or wrong - the try is saved before the refusal.
-        $this->pins->checkEmployee($employee->id, $pin, (int) $account->id, $rules, $now);
+        // 7 + 8 were the employee's PIN (lock, then compare) until the owner
+        // removed it on 2026-12-03: a tap on the row is the shift-in now.
 
         // 9. Present, at the server's Dhaka time.
-        $record = $this->recordPresent($employee, $today, $account, $device?->id, $now);
+        $record = $this->recordPresent($employee, $today, $account, $device?->id, $now, $late > 0 ? $late : null, $fine);
 
-        $this->events->record('sign_in', (int) $account->id, (int) $employee->id, ['time' => $now->format('H:i:s')], $device?->id);
+        $this->events->record('sign_in', (int) $account->id, (int) $employee->id, array_filter([
+            'time'         => $now->format('H:i:s'),
+            'late_minutes' => $record->late_minutes,
+            'fine'         => $record->fine,
+        ], fn($value) => $value !== null), $device?->id);
         $this->tellTheShop((int) $record->id, (int) $account->id, $device?->id, $rules);
 
         return [
             'already'  => false,
-            'employee' => $this->employeeRow($employee, $record, ['locked' => false, 'minutes_left' => 0], $time),
+            'employee' => $this->employeeRow($employee, $record, self::NO_LOCK, $time),
             'cookie'   => $this->stampDevice($device, $request, $now),
         ];
     }
@@ -179,11 +192,16 @@ class AttendanceService
             'name'         => $employee->name,
             'state'        => $record ? $record->state() : 'waiting',
             'time'         => $record?->signed_in_time,
+            // A late shift-in: minutes past the last time and the taka fine.
+            'late_minutes' => $record?->late_minutes,
+            'fine'         => $record?->fine,
             'by_admin'     => $record !== null && (int) $record->source === Attendance::SOURCE_ADMIN,
             'locked'       => (bool) $lock['locked'],
             'minutes_left' => (int) $lock['minutes_left'],
-            // The window as it applies to this one employee (see timeOf()).
+            // The window as it applies to this one employee (see timeOf()):
+            // 'late' means a shift-in now is fined, 'after' that it has closed.
             'last_time'    => $time['last_time'],
+            'closes_at'    => $time['closes_at'],
             'own_time'     => (bool) $time['own_time'],
             'window'       => $time['window'],
         ];
@@ -194,7 +212,7 @@ class AttendanceService
      * own when the admin gave them one beside their PIN, otherwise the shop's)
      * and where "now" stands in it.
      *
-     * @return array{last_time: string, own_time: bool, window: string}
+     * @return array{last_time: string, closes_at: string, own_time: bool, window: string}
      */
     private function timeOf(mixed $own, AttendanceRules $rules, Carbon $now): array
     {
@@ -202,6 +220,7 @@ class AttendanceService
 
         return [
             'last_time' => $last,
+            'closes_at' => $rules->closeTimeFor($last),
             'own_time'  => AttendanceRules::isTime($own),
             'window'    => $rules->windowState($now, $last),
         ];
@@ -226,7 +245,6 @@ class AttendanceService
             throw new AttendanceException('closed_day', 'The shop is closed today.', 409, ['note' => $day['note']]);
         }
 
-        // The last time is this employee's own when they have one.
         $state = $rules->windowState($now, $lastTime);
 
         if ($state === AttendanceRules::BEFORE) {
@@ -234,7 +252,11 @@ class AttendanceService
         }
 
         if ($state === AttendanceRules::AFTER) {
-            throw new AttendanceException('closed_for_today', 'Sign-in has closed for today.', 409, ['last_time' => $lastTime]);
+            // `last_time` here is when shift-in closed, which is what the
+            // page says ("closed at 12:30 PM").
+            throw new AttendanceException('closed_for_today', 'Shift-in has closed for today.', 409, [
+                'last_time' => $rules->closeTimeFor($lastTime),
+            ]);
         }
     }
 
@@ -243,11 +265,13 @@ class AttendanceService
      * and the loser reads the first one back. An automatic absence from a day
      * that was reopened is replaced; a PIN or admin record never is.
      */
-    private function recordPresent(User $employee, string $today, User $account, ?int $deviceId, Carbon $now): Attendance
+    private function recordPresent(User $employee, string $today, User $account, ?int $deviceId, Carbon $now, ?int $lateMinutes, ?int $fine): Attendance
     {
         $attributes = [
             'status'         => Attendance::PRESENT,
             'signed_in_time' => $now->format('H:i:s'),
+            'late_minutes'   => $lateMinutes,
+            'fine'           => $fine,
             'source'         => Attendance::SOURCE_PIN,
             'device_id'      => $deviceId,
             'recorded_by'    => (int) $account->id,
@@ -262,11 +286,6 @@ class AttendanceService
         }
 
         return $record;
-    }
-
-    private function lockOf(User $employee, Carbon $now): array
-    {
-        return $this->pins->lockState(AttendancePinService::SCOPE_EMPLOYEE, (int) $employee->id, $now);
     }
 
     /**
@@ -290,7 +309,7 @@ class AttendanceService
         return $this->trackedQuery()->orderBy('name')->get(['id', 'name']);
     }
 
-    /** Active employees with a PIN that the signed-in account may see. */
+    /** Active employees on the attendance list that the signed-in account may see. */
     private function trackedQuery(): \Illuminate\Database\Eloquent\Builder
     {
         return User::employees()

@@ -63,9 +63,13 @@ class AttendanceTelegramNotificationService
         $date     = substr((string) $record->date, 0, 10);
 
         $lines = [
-            '<b>' . $this->escape(($employee?->name ?? 'An employee') . ' signed in') . '</b>',
+            '<b>' . $this->escape(($employee?->name ?? 'An employee') . ' shifted in') . '</b>',
             'Time: ' . $this->escape($this->clock($record) . ', ' . AttendanceClock::parse($date)->format('D j M Y')),
         ];
+
+        if ((int) $record->late_minutes > 0) {
+            $lines[] = 'Late: ' . (int) $record->late_minutes . ' min, fine Tk ' . (int) $record->fine;
+        }
 
         $branches = $employee ? $employee->outlets->pluck('name')->filter()->implode(', ') : '';
         if ($branches !== '') {

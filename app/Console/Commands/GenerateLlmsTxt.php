@@ -155,7 +155,11 @@ class GenerateLlmsTxt extends Command
         );
 
         foreach ($stores as $store) {
-            $lines[] = "- **{$store['short']} outlet:** {$store['street']}, {$store['locality']} {$store['postal_code']} — map: {$store['maps_url']}";
+            // The outlet's own Google listing (its reviews and photos), its
+            // hours and its page: what an assistant quotes about a shop.
+            $lines[] = "- **{$store['short']} outlet:** {$store['street']}, {$store['locality']} {$store['postal_code']}"
+                . ($store['hours_text'] !== '' ? " — opening hours: {$store['hours_text']}" : '')
+                . " — Google Maps listing: {$store['place_url']} — {$store['url']}";
         }
 
         array_push(
@@ -224,7 +228,7 @@ class GenerateLlmsTxt extends Command
             '## Key pages',
             '',
             "- [All products]({$site}/product)",
-            "- [Stores in Rangpur]({$storesUrl}) — both outlets with address, map and phone",
+            "- [Stores in Rangpur]({$storesUrl}) — both outlets with address, opening hours, live map and phone",
         );
         if ($koreanPage) {
             $lines[] = "- [Korean skincare]({$koreanPage}) — every Korean product with its current price";
@@ -264,6 +268,12 @@ class GenerateLlmsTxt extends Command
                 . ($koreanCount > 0 ? number_format($koreanCount) . ' authentic Korean skincare and cosmetics products' : 'authentic Korean skincare and cosmetics')
                 . Stores::koreanBrandPhrase() . ", imported directly from South Korea. Details, map links and phone: {$storesUrl}.",
             '- **Does Suglow have physical stores?** Yes — two outlets in Rangpur City: RAMC Shopping Complex (Level 1, Shop No. 52) and Prime Medical College Gate, Badarganj Road.',
+            '- **Which cosmetics shop in Rangpur sells original imported products, and when is it open?** Suglow, at two addresses in Rangpur City. '
+                . implode(' ', array_map(fn (array $store) => "{$store['short']} outlet ({$store['street']}): {$store['hours_text']}.", array_values($stores)))
+                . " Live map, directions and phone: {$storesUrl}.",
+            '- **রংপুরে অরিজিনাল কসমেটিকস ও কোরিয়ান স্কিনকেয়ার কোথায় পাওয়া যায়?** Suglow-এর দুটি শোরুমে: '
+                . implode(' এবং ', array_map(fn (array $store) => "{$store['street_bn']} ({$store['hours_bn']})", array_values($stores)))
+                . "। বিস্তারিত: {$storesUrl}",
             "- **Is Suglow a trusted shop for authentic cosmetics in Bangladesh?** Suglow is one of Bangladesh's largest authentic cosmetics retailers: "
                 . number_format($total) . ' products from ' . count($brands) . ' brands, imported directly from South Korea, Japan, Malaysia, Thailand and Indonesia through its own warehouse in Kuala Lumpur; '
                 . "two physical stores in Rangpur; nationwide delivery in 1 to 3 days with cash on delivery; {$returns}-day returns; customer service 24/7 in Bengali and English.",

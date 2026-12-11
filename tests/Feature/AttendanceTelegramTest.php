@@ -30,9 +30,9 @@ class AttendanceTelegramTest extends AttendanceTestCase
         ]);
     }
 
-    private function tap(User $employee, string $pin)
+    private function tap(User $employee)
     {
-        return $this->postJson('/api/admin/attendance/sign-in', ['employee_id' => $employee->id, 'pin' => $pin]);
+        return $this->postJson('/api/admin/attendance/sign-in', ['employee_id' => $employee->id]);
     }
 
     /** @return string[] the text of every Telegram message sent so far */
@@ -59,11 +59,11 @@ class AttendanceTelegramTest extends AttendanceTestCase
         $cookie  = collect($approve->headers->getCookies())->first(fn($one) => $one->getName() === AttendanceDeviceService::COOKIE);
         $this->withCredentials()->withUnencryptedCookie(AttendanceDeviceService::COOKIE, (string) $cookie->getValue());
 
-        $this->tap($this->rima, '4321')->assertOk()->assertJsonPath('data.already', false);
+        $this->tap($this->rima)->assertOk()->assertJsonPath('data.already', false);
 
         $this->assertCount(1, $this->sent());
         $this->assertSame(implode("\n", [
-            '<b>Rima signed in</b>',
+            '<b>Rima shifted in</b>',
             'Time: 9:05 AM, Fri 13 Nov 2026',
             'Branch: Rangpur Main',
             'Login used: Owner',
@@ -85,27 +85,29 @@ class AttendanceTelegramTest extends AttendanceTestCase
         $this->at('2026-11-13 09:00:00');
         $this->signIn($this->owner);
 
-        // A wrong PIN.
-        $this->tap($this->rima, '0000')->assertStatus(422);
+        // Before the opening time.
+        $this->at('2026-11-13 05:00:00');
+        $this->tap($this->rima)->assertStatus(409);
         $this->assertSame([], $this->sent());
+        $this->at('2026-11-13 09:00:00');
 
         // The sign-in, then a retry that reads it back.
-        $this->tap($this->rima, '4321')->assertOk();
-        $this->tap($this->rima, '4321')->assertOk()->assertJsonPath('data.already', true);
+        $this->tap($this->rima)->assertOk();
+        $this->tap($this->rima)->assertOk()->assertJsonPath('data.already', true);
 
         // The admin's own Present, and the employee tapping after it.
         $this->adminPost('admin/mark', ['employee_id' => $this->sumi->id, 'date' => '2026-11-13', 'status' => 'present'])->assertOk();
-        $this->tap($this->sumi, '8765')->assertOk()->assertJsonPath('data.already', true);
-
-        // Too late.
-        $this->at('2026-11-13 10:16:00');
-        $this->tap($jamal, '2468')->assertStatus(409);
+        $this->tap($this->sumi)->assertOk()->assertJsonPath('data.already', true);
 
         $this->assertCount(1, $this->sent());
-        $this->assertStringStartsWith('<b>Rima signed in</b>', $this->sent()[0]);
-        foreach (['4321', '8765', '2468', '0000'] as $pin) {
-            $this->assertStringNotContainsString($pin, $this->sent()[0]);
-        }
+        $this->assertStringStartsWith('<b>Rima shifted in</b>', $this->sent()[0]);
+        $this->assertStringNotContainsString('Late', $this->sent()[0]);
+
+        // Late: the message says by how much and the fine.
+        $this->at('2026-11-13 10:40:00');
+        $this->tap($jamal)->assertOk();
+        $this->assertCount(2, $this->sent());
+        $this->assertStringContainsString("Late: 25 min, fine Tk 50", $this->sent()[1]);
     }
 
     public function test_the_attendance_settings_can_turn_the_messages_off_and_on(): void
@@ -119,7 +121,7 @@ class AttendanceTelegramTest extends AttendanceTestCase
 
         $this->adminPost('admin/settings', self::SETTINGS + ['telegram_sign_in' => false])->assertOk()
             ->assertJsonPath('data.settings.telegram_sign_in', false);
-        $this->tap($this->rima, '4321')->assertOk();
+        $this->tap($this->rima)->assertOk();
         $this->assertSame([], $this->sent());
 
         // A page from before this change sends no switch: what is saved stays.
@@ -131,9 +133,9 @@ class AttendanceTelegramTest extends AttendanceTestCase
         $this->assertSame(['telegram_sign_in' => false], $change->details['to']);
 
         $this->adminPost('admin/settings', self::SETTINGS + ['telegram_sign_in' => true])->assertOk();
-        $this->tap($this->sumi, '8765')->assertOk();
+        $this->tap($this->sumi)->assertOk();
         $this->assertCount(1, $this->sent());
-        $this->assertStringStartsWith('<b>Sumi signed in</b>', $this->sent()[0]);
+        $this->assertStringStartsWith('<b>Sumi shifted in</b>', $this->sent()[0]);
     }
 
     public function test_telegram_being_off_or_down_never_stops_a_sign_in(): void
@@ -155,13 +157,13 @@ class AttendanceTelegramTest extends AttendanceTestCase
 
         // Telegram switched off for the whole shop (Settings -> Telegram).
         $this->telegram(Ask::NO);
-        $this->tap($this->rima, '4321')->assertOk();
+        $this->tap($this->rima)->assertOk();
         Http::assertNothingSent();
 
         // On, but the connection fails, then Telegram refuses the message.
         $this->telegram();
-        $this->tap($this->sumi, '8765')->assertOk()->assertJsonPath('data.employee.state', 'present');
-        $this->tap($jamal, '2468')->assertOk()->assertJsonPath('data.employee.state', 'present');
+        $this->tap($this->sumi)->assertOk()->assertJsonPath('data.employee.state', 'present');
+        $this->tap($jamal)->assertOk()->assertJsonPath('data.employee.state', 'present');
 
         $this->assertSame(2, $calls);
         foreach ([$this->rima, $this->sumi, $jamal] as $employee) {

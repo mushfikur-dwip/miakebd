@@ -38,7 +38,7 @@ class AttendanceMonthExport implements FromArray, WithHeadings
             $headings[] = $day['day'] . ' ' . $month;
         }
 
-        return array_merge($headings, ['Present', 'Absent', 'Leave']);
+        return array_merge($headings, ['Present', 'Absent', 'Leave', 'Late days', 'Fine (Tk)']);
     }
 
     public function array(): array
@@ -49,7 +49,13 @@ class AttendanceMonthExport implements FromArray, WithHeadings
             $rows[] = array_merge(
                 [$row['name']],
                 $row['cells'],
-                [$row['totals']['present'], $row['totals']['absent'], $row['totals']['leave']]
+                [
+                    $row['totals']['present'],
+                    $row['totals']['absent'],
+                    $row['totals']['leave'],
+                    $row['totals']['late'] ?? 0,
+                    $row['totals']['fine'] ?? 0,
+                ]
             );
         }
 
@@ -61,15 +67,19 @@ class AttendanceMonthExport implements FromArray, WithHeadings
 
         foreach ($this->sheet['rows'] as $row) {
             foreach ($row['details'] as $date => $detail) {
-                if ($detail['source'] !== 'admin' && blank($detail['note'])) {
+                $late = (int) ($detail['late_minutes'] ?? 0);
+
+                if ($detail['source'] !== 'admin' && blank($detail['note']) && $late === 0) {
                     continue;
                 }
+
+                $lateNote = $late > 0 ? 'Late ' . $late . ' min, fine Tk ' . (int) ($detail['fine'] ?? 0) : null;
 
                 $rows[] = [
                     $date,
                     $row['name'],
                     $row['cells'][$cellOf[$date] ?? -1] ?? '',
-                    $detail['note'],
+                    implode(' / ', array_filter([$lateNote, $detail['note']], fn($part) => filled($part))),
                     $detail['by'],
                     $detail['at'],
                 ];

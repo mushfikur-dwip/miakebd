@@ -55,6 +55,23 @@
                     <p class="mt-1 text-xs text-gray-500">{{ tr('last_time_help') }}</p>
                 </div>
                 <div>
+                    <span class="db-field-title">{{ tr('closes_at_label') }}</span>
+                    <div class="flex items-center gap-1.5">
+                        <select v-model.number="closes.hour" class="db-field-control w-auto" :aria-label="tr('hour')">
+                            <option v-for="hour in HOURS" :key="hour" :value="hour">{{ hour }}</option>
+                        </select>
+                        <span class="font-semibold">:</span>
+                        <select v-model.number="closes.minute" class="db-field-control w-auto" :aria-label="tr('minute')">
+                            <option v-for="minute in MINUTES" :key="minute" :value="minute">{{ pad2(minute) }}</option>
+                        </select>
+                        <select v-model="closes.ampm" class="db-field-control w-auto" :aria-label="tr('closes_at_label')">
+                            <option value="AM">{{ tr('am') }}</option>
+                            <option value="PM">{{ tr('pm') }}</option>
+                        </select>
+                    </div>
+                    <p class="mt-1 text-xs text-gray-500">{{ tr('closes_at_help') }}</p>
+                </div>
+                <div>
                     <label for="attendanceMaxTries" class="db-field-title">{{ tr('max_tries_label') }}</label>
                     <select id="attendanceMaxTries" v-model.number="form.max_tries" class="db-field-control">
                         <option v-for="n in 10" :key="n" :value="n">{{ n }}</option>
@@ -64,6 +81,12 @@
                     <label for="attendanceLockMinutes" class="db-field-title">{{ tr('lock_minutes_label') }}</label>
                     <input id="attendanceLockMinutes" v-model.number="form.lock_minutes" type="number" min="1" max="1440"
                         class="db-field-control" />
+                </div>
+                <div>
+                    <label for="attendanceFinePerMinute" class="db-field-title">{{ tr('fine_per_minute_label') }}</label>
+                    <input id="attendanceFinePerMinute" v-model.number="form.fine_per_minute" type="number" min="0" max="1000"
+                        class="db-field-control" />
+                    <p class="mt-1 text-xs text-gray-500">{{ tr('fine_per_minute_help') }}</p>
                 </div>
             </div>
 
@@ -233,9 +256,13 @@ function readRules(state) {
             // On unless the shop turned it off (and on for a server that
             // does not send it yet).
             telegram_sign_in: settings.telegram_sign_in !== false,
+            // Taka per late minute; 0 is a real answer (no fine).
+            fine_per_minute: settings.fine_per_minute ?? 2,
         },
         opens: toParts(settings.opens_at || "06:00"),
         last: toParts(settings.last_time || "10:15"),
+        // When shift-in shuts; late (fined) between the last time and this.
+        closes: toParts(settings.closes_at || "12:30"),
     };
 }
 
@@ -268,6 +295,7 @@ export default {
             form: stored.form,
             opens: stored.opens,
             last: stored.last,
+            closes: stored.closes,
             special: { picked: null, kind: "closed", note: "" },
             deviceName: "",
             pinForm: { new_pin: "", confirm: "" },
@@ -322,10 +350,12 @@ export default {
                 off_days: this.form.off_days.slice().sort(),
                 opens_at: fromParts(this.opens),
                 last_time: fromParts(this.last),
+                closes_at: fromParts(this.closes),
                 max_tries: this.form.max_tries,
                 lock_minutes: this.form.lock_minutes,
                 devices_only: this.form.devices_only,
                 telegram_sign_in: this.form.telegram_sign_in,
+                fine_per_minute: this.form.fine_per_minute,
             }).then((result) => this.took(result, tr("settings_saved"), "settingsMessage"));
         },
         /**
@@ -421,6 +451,7 @@ export default {
             this.form = stored.form;
             this.opens = stored.opens;
             this.last = stored.last;
+            this.closes = stored.closes;
         },
     },
 };

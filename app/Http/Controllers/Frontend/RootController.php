@@ -199,7 +199,11 @@ class RootController extends Controller
         // The written SEO description, or - for the products added since the
         // SEO import, whose only description was their own name - one built
         // from the product's real facts. See SeoSchema::fallbackDescription().
-        $description = SeoSchema::description($product);
+        //
+        // Capped for the <meta> and the social preview: a product with a
+        // written description and no SEO row gave them its whole first
+        // block, and Google shows about 160 characters of it.
+        $description = SeoSchema::metaDescription(SeoSchema::description($product));
         // "... Price in Bangladesh" is how shoppers here search for a product,
         // and it is the form the imported SEO titles already take.
         $title = SeoSchema::cleanName($product->seo?->title) ?: SeoSchema::cleanName($product->name) . ' Price in Bangladesh';
@@ -550,8 +554,16 @@ class RootController extends Controller
     }
 
     /** /best/{type}-for-{concern} — the products that match both ("best sunscreen for oily skin in bangladesh"). */
-    public function collectionBest(string $slug): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application
+    public function collectionBest(string $slug): \Illuminate\Contracts\View\Factory|\Illuminate\Contracts\View\View|\Illuminate\Contracts\Foundation\Application|\Illuminate\Http\RedirectResponse
     {
+        // A combination that no longer has a page of its own (too little
+        // choice, or not a question anyone asks) sends its visitors, and the
+        // address Google still holds, to the type's page or the concern's.
+        if (CollectionMetaResolver::forSlug(CollectionMetaResolver::PAIR, $slug) === null
+            && ($moved = CollectionMetaResolver::pairFallback($slug)) !== null) {
+            return redirect()->to($moved, 301);
+        }
+
         return $this->collection(CollectionMetaResolver::PAIR, $slug);
     }
 

@@ -565,12 +565,10 @@ class FashionPage
             ];
         }
 
-        $rate = SeoSchema::shippingRate();
-
         $faqs[] = [
             'question' => "Can I order {$lower} items with cash on delivery in Bangladesh?",
             'answer'   => 'Yes. Order at suglow.com and pay in cash when it arrives. Suglow delivers nationwide, including ' . CollectionSeo::CITIES
-                . ', in 1 to 3 days' . ($rate > 0 ? '; the delivery charge is ' . CollectionSeo::money($rate) . '.' : '.'),
+                . ', in 1 to 3 days; the delivery charge is ' . DeliveryCharges::phrase() . '.',
         ];
         $faqs[] = [
             'question' => "Can I return a {$lower} item if it does not fit?",

@@ -1,0 +1,34 @@
+{
+  "about": "Spelling corrections for the published articles (2026-12-03). blog:publish-set applies them to the articles already on the site; the files in posts/ carry the same corrections. terms: one spelling per word in every article. keep: phrases that name both spellings on purpose. articles: corrections for one article. The href pairs at the end of terms point links away from best-of pages that no longer exist (GOOGLE-UPDATE 2026-12-03) to the type or category page.",
+  "terms": [
+    ["ট্রেটিনয়িন","ট্রেটিনোইন"],
+    ["ট্রেটিনয়েন","ট্রেটিনোইন"],
+    ["গ্লুটাথায়ন","গ্লুটাথায়োন"],
+    ["পারঅক্সাইড","পারক্সাইড"],
+    ["হিউমেকট্যান্ট","হিউমেক্ট্যান্ট"],
+    ["পেট্রোলেটাম","পেট্রোলাটাম"],
+    ["কোকরেন","কোক্রেন"],
+    ["ক্লিনজিং","ক্লেনজিং"],
+    ["রক্তনালীর","রক্তনালির"],
+    ["হায়ালুরোনিক","হায়ালুরনিক"],
+    ["href=\"https://suglow.com/best/body-wash-for-soothing\"","href=\"https://suglow.com/product-type/body-wash\""],
+    ["href=\"https://suglow.com/best/concealer-for-hydration\"","href=\"https://suglow.com/product-type/concealer\""],
+    ["href=\"https://suglow.com/best/deodorant-for-soothing\"","href=\"https://suglow.com/product-type/deodorant\""],
+    ["href=\"https://suglow.com/best/eye-cream-for-hydration\"","href=\"https://suglow.com/product-type/eye-cream\""],
+    ["href=\"https://suglow.com/best/lip-balm-for-brightening\"","href=\"https://suglow.com/product-type/lip-balm\""],
+    ["href=\"https://suglow.com/best/lip-balm-for-hydration\"","href=\"https://suglow.com/product-type/lip-balm\""],
+    ["href=\"https://suglow.com/best/sunscreen-for-anti-aging\"","href=\"https://suglow.com/product-category/sunscreen\""],
+    ["href=\"https://suglow.com/best/toner-for-oil-control\"","href=\"https://suglow.com/product-type/toner\""]
+  ],
+  "keep": [
+    "হায়ালুরনিক বা হায়ালুরোনিক"
+  ],
+  "articles": {
+    "skincare-after-30": [
+      ["থাকলে ৩০ রেটিনল শুরুর ভালো সময়।","থাকলে ৩০ বছর বয়স রেটিনল শুরুর ভালো সময়।"]
+    ],
+    "vitamin-c-serum-guide": [
+      ["অ্যাসকরবিল গ্লুকোসাইড, ইথাইল অ্যাসকরবিক অ্যাসিড, ৩-ও-ইথাইল:","অ্যাসকরবিল গ্লুকোসাইড, ৩-ও-ইথাইল অ্যাসকরবিক অ্যাসিড:"]
+    ]
+  }
+}

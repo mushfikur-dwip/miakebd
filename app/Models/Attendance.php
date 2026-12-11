@@ -38,7 +38,7 @@ class Attendance extends Model
     protected $table = 'attendances';
 
     protected $fillable = [
-        'user_id', 'date', 'status', 'signed_in_time', 'source',
+        'user_id', 'date', 'status', 'signed_in_time', 'late_minutes', 'fine', 'source',
         'device_id', 'recorded_by', 'recorded_at', 'note',
     ];
 
@@ -48,6 +48,10 @@ class Attendance extends Model
         'source'      => 'integer',
         'device_id'   => 'integer',
         'recorded_by' => 'integer',
+        // A late shift-in (2026-12-03): minutes after the last time, and the
+        // taka fine for them. Null when on time or not a shift-in.
+        'late_minutes' => 'integer',
+        'fine'         => 'integer',
     ];
 
     public function state(): string

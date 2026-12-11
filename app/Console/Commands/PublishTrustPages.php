@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Http\Middleware\CachePublicResponse;
+use App\Support\DeliveryCharges;
 use App\Support\TrustPages;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
@@ -31,20 +32,29 @@ class PublishTrustPages extends Command
     {
         $written = TrustPages::publishGenerated();
 
-        if ($written === []) {
+        // The pages were written while one delivery charge applied everywhere;
+        // the checkout charges by area now. Corrects that one sentence where
+        // it still stands and touches nothing else on a page.
+        DeliveryCharges::forget();
+        $corrected = TrustPages::refreshDeliveryCharge();
+
+        foreach ($written as $slug) {
+            $this->line('wrote /page/' . $slug);
+        }
+        foreach ($corrected as $slug) {
+            $this->line('delivery charge corrected on /page/' . $slug);
+        }
+
+        if ($written === [] && $corrected === []) {
             $this->info('Nothing to write: every policy page already has a body of its own.');
 
             return self::SUCCESS;
         }
 
-        foreach ($written as $slug) {
-            $this->line('wrote /page/' . $slug);
-        }
-
         Cache::forget('trust-pages:links');
         CachePublicResponse::flush();
 
-        $this->info(count($written) . ' policy page(s) published. Run seo:llms and sitemap:generate next.');
+        $this->info(count($written) . ' policy page(s) published, ' . count($corrected) . ' corrected. Run seo:llms and sitemap:generate next.');
 
         return self::SUCCESS;
     }

@@ -72,7 +72,11 @@ class BestForPageTest extends TestCase
         return $product;
     }
 
-    /** Three sunscreens for oily skin, and one that is not. */
+    /**
+     * Six sunscreens for oily skin from three brands - the least a "best of"
+     * page is published for (CollectionMetaResolver::PAIR_MIN_PRODUCTS and
+     * PAIR_MIN_BRANDS) - and one sunscreen that is not for oily skin.
+     */
     private function catalogue(): array
     {
         $oily = [];
@@ -85,6 +89,23 @@ class BestForPageTest extends TestCase
                 'variation_price' => $price,
                 'show_stock_out'  => \App\Enums\Activity::DISABLE,
             ]));
+        }
+
+        // Dearer than the cheapest CeraVe ones, so the answers that name the
+        // lowest-priced products still name those.
+        foreach (['Cosrx' => [1300, 1350], 'Anua' => [1400]] as $brandName => $prices) {
+            $brand = ProductBrand::create(['name' => $brandName, 'slug' => strtolower($brandName), 'status' => Status::ACTIVE]);
+
+            foreach ($prices as $index => $price) {
+                $oily[] = $this->withStock($this->product($brandName . ' Sunscreen ' . ($index + 1), [
+                    'seo_type'         => 'sunscreen',
+                    'seo_concerns'     => ',oil-control,',
+                    'selling_price'    => $price,
+                    'variation_price'  => $price,
+                    'product_brand_id' => $brand->id,
+                    'show_stock_out'   => \App\Enums\Activity::DISABLE,
+                ]));
+            }
         }
 
         return [
@@ -153,8 +174,8 @@ class BestForPageTest extends TestCase
 
         $list = $this->node($html, 'ItemList');
         $this->assertNotNull($list);
-        $this->assertSame(3, $list['numberOfItems']);
-        $this->assertCount(3, $list['itemListElement']);
+        $this->assertSame(6, $list['numberOfItems']);
+        $this->assertCount(6, $list['itemListElement']);
 
         $collection = $this->node($html, 'CollectionPage');
         $this->assertSame('https://suglow.com/best/sunscreen-for-oil-control#collection', $collection['@id']);

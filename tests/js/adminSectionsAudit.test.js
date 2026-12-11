@@ -43,7 +43,6 @@ const AUDITED = [
     'resources/js/components/admin/cashCalculation/CashActionModalComponent.vue',
     'resources/js/components/admin/cashCalculation/CashMfsQuickComponent.vue',
     'resources/js/components/admin/attendance/AttendanceComponent.vue',
-    'resources/js/components/admin/attendance/AttendancePinPadComponent.vue',
     'resources/js/components/admin/attendance/AttendanceAdminComponent.vue',
     'resources/js/components/admin/attendance/AttendanceMonthTab.vue',
     'resources/js/components/admin/attendance/AttendancePinsTab.vue',
@@ -57,7 +56,6 @@ const AUDITED = [
 const NO_D_BLOCK = [
     ...CHANGED,
     'resources/js/components/admin/attendance/AttendanceComponent.vue',
-    'resources/js/components/admin/attendance/AttendancePinPadComponent.vue',
     'resources/js/components/admin/attendance/AttendanceAdminComponent.vue',
     'resources/js/components/admin/attendance/AttendanceMonthTab.vue',
     'resources/js/components/admin/attendance/AttendancePinsTab.vue',

@@ -42,6 +42,39 @@ class CollectionMetaResolver
     /** Fewer products than this is a thin page, worse than none. */
     public const MIN_PRODUCTS = 3;
 
+    /**
+     * A /best page has to offer a real choice: this many products, from this
+     * many brands. On 2026-12-03 the rule was "three products" and 94 pages
+     * were published; "Best Concealer for Hydration & Dry Skin" listed seven
+     * shades of one concealer and "Best Eye Cream for Sensitive & Soothing"
+     * three products. Pages made by the dozen with next to nothing on them
+     * are what Google's scaled-content policy and its 2026 core updates
+     * demote, and they pull the rest of the site down with them.
+     */
+    public const PAIR_MIN_PRODUCTS = 6;
+    public const PAIR_MIN_BRANDS = 3;
+
+    /**
+     * The product types each concern is a real question for. A concern is
+     * read out of a product's name, so every type that happened to carry the
+     * word had a page: "Best Eyeshadow for Sensitive & Soothing", "Best
+     * Shampoo for Acne & Pimples", "Best Makeup Remover for Dandruff", "Best
+     * Lipstick for Oil Control". Nobody searches for those, and a page that
+     * answers a question nobody asks reads as made for the search engine.
+     * Skin concerns go with skincare (and oily/dry skin with base make-up),
+     * hair concerns with hair care.
+     */
+    private const PAIR_TYPES = [
+        'acne'        => ['face-wash', 'toner', 'serum', 'moisturizer', 'sunscreen', 'sheet-mask', 'scrub', 'soap'],
+        'brightening' => ['face-wash', 'toner', 'serum', 'moisturizer', 'sunscreen', 'sheet-mask', 'scrub', 'soap', 'eye-cream', 'face-mist', 'body-lotion', 'body-wash'],
+        'anti-aging'  => ['face-wash', 'toner', 'serum', 'moisturizer', 'sunscreen', 'sheet-mask', 'eye-cream'],
+        'hydration'   => ['face-wash', 'toner', 'serum', 'moisturizer', 'sunscreen', 'sheet-mask', 'eye-cream', 'face-mist', 'body-lotion', 'body-wash', 'soap', 'lip-balm', 'foundation', 'primer', 'concealer'],
+        'oil-control' => ['face-wash', 'toner', 'serum', 'moisturizer', 'sunscreen', 'sheet-mask', 'scrub', 'soap', 'foundation', 'primer', 'concealer', 'face-powder'],
+        'soothing'    => ['face-wash', 'toner', 'serum', 'moisturizer', 'sunscreen', 'sheet-mask', 'eye-cream', 'face-mist', 'body-lotion', 'body-wash', 'soap'],
+        'hair-fall'   => ['shampoo', 'conditioner', 'hair-oil'],
+        'dandruff'    => ['shampoo', 'conditioner', 'hair-oil'],
+    ];
+
     private const SAMPLE_PRODUCTS = 48;
     private const CACHE_MINUTES = 30;
     private const MISS = '__no_collection__';
@@ -111,6 +144,11 @@ class CollectionMetaResolver
             return null;
         }
 
+        // Only the combinations a shopper really asks about - see PAIR_TYPES.
+        if (!in_array($typeSlug, self::PAIR_TYPES[$concernSlug] ?? [], true)) {
+            return null;
+        }
+
         return [
             'page'          => true,
             'slug'          => $slug,
@@ -126,6 +164,34 @@ class CollectionMetaResolver
             'category'      => $type['category'] ?? null,
             'definition'    => $concern['definition'],
         ];
+    }
+
+    /**
+     * Where a "{type}-for-{concern}" address without a page of its own leads:
+     * the type's page when it has one, else the concern's; null when neither
+     * half is known or neither page exists (a plain 404).
+     */
+    public static function pairFallback(string $slug): ?string
+    {
+        $parts = explode('-for-', $slug);
+
+        if (count($parts) !== 2 || !preg_match('/^[a-z0-9-]{1,60}$/', $slug)) {
+            return null;
+        }
+
+        [$typeSlug, $concernSlug] = $parts;
+
+        if (ProductTypes::type($typeSlug) === null || ProductTypes::concern($concernSlug) === null) {
+            return null;
+        }
+        if (self::isPublished(self::TYPE, $typeSlug)) {
+            return self::url(self::TYPE, $typeSlug);
+        }
+        if (self::isPublished(self::CONCERN, $concernSlug)) {
+            return self::url(self::CONCERN, $concernSlug);
+        }
+
+        return null;
     }
 
     /**
@@ -334,6 +400,11 @@ class CollectionMetaResolver
         $count    = (clone $products)->count();
 
         if ($count < self::MIN_PRODUCTS) {
+            return null;
+        }
+
+        // A "best of" needs something to choose between - see PAIR_MIN_PRODUCTS.
+        if ($kind === self::PAIR && !self::pairHasChoice($count, (clone $products)->distinct()->count('product_brand_id'))) {
             return null;
         }
 
@@ -550,12 +621,15 @@ class CollectionMetaResolver
                 ->where('slug', '<>', '')
                 ->whereNotNull('seo_type')
                 ->where('seo_concerns', 'like', '%,' . $concernSlug . ',%')
-                ->selectRaw('seo_type, COUNT(*) as aggregate')
+                ->selectRaw('seo_type, COUNT(*) as aggregate, COUNT(DISTINCT product_brand_id) as brands')
                 ->groupBy('seo_type')
-                ->pluck('aggregate', 'seo_type');
+                ->get();
 
-            foreach ($counts as $typeSlug => $count) {
-                if ((int) $count < self::MIN_PRODUCTS) {
+            foreach ($counts as $row) {
+                $typeSlug = (string) $row->seo_type;
+                $count    = (int) $row->aggregate;
+
+                if (!self::pairHasChoice($count, (int) $row->brands)) {
                     continue;
                 }
 
@@ -579,6 +653,12 @@ class CollectionMetaResolver
         usort($pages, fn ($a, $b) => [$b['count'], $a['name']] <=> [$a['count'], $b['name']]);
 
         return $pages;
+    }
+
+    /** Enough products, from enough brands, to be worth calling a "best of". */
+    private static function pairHasChoice(int $products, int $brands): bool
+    {
+        return $products >= self::PAIR_MIN_PRODUCTS && $brands >= self::PAIR_MIN_BRANDS;
     }
 
     /** @param  callable(Builder): Builder  $scope */

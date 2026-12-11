@@ -61,17 +61,14 @@
                         </div>
                     </div>
                     <button v-if="canSignIn(employee)" type="button"
-                        class="db-btn py-2.5 px-5 text-base font-semibold text-white bg-primary shrink-0"
-                        @click="openPad(employee)">
+                        class="db-btn py-2.5 px-5 text-base font-semibold text-white bg-primary shrink-0 disabled:opacity-50"
+                        :disabled="busyId !== null" @click="signIn(employee)">
                         <i class="fa-solid fa-user-check" aria-hidden="true"></i>
-                        <span>{{ tr('sign_in') }}</span>
+                        <span>{{ busyId === employee.id ? tr('saving') : tr('sign_in') }}</span>
                     </button>
                 </li>
             </ul>
         </div>
-
-        <AttendancePinPadComponent v-if="pad" :employee="pad.employee" :max-tries="maxTries" :busy="pad.busy"
-            :message="pad.message" @submit="signIn" @close="pad = null" />
 
         <AttendanceAdminComponent v-if="adminOpen" :today="boardData ? boardData.date : ''" :max-tries="maxTries"
             @close="closeAdmin" />
@@ -81,7 +78,6 @@
 <script>
 import i18n from "../../../i18n";
 import LoadingComponent from "../components/LoadingComponent";
-import AttendancePinPadComponent from "./AttendancePinPadComponent";
 import AttendanceAdminComponent from "./AttendanceAdminComponent";
 import { tr, at, weekday, stateName, reasonText, meridiem } from "./attendanceText";
 import { addSeconds, clockText, dateOf, reached, passed, parseYmd } from "./attendanceTime";
@@ -94,7 +90,7 @@ const TICK_MS = 1000;
 
 /**
  * The Attendance board: the shop's date and time, today's state, and one row
- * per tracked employee with a Sign in button.
+ * per tracked employee with a Shift in button (one tap, no PIN).
  *
  * Nothing here trusts the device. The date, the window state and the clock all
  * come from the server's answer; the clock only ticks forward from the `now`
@@ -104,7 +100,7 @@ const TICK_MS = 1000;
  */
 export default {
     name: "AttendanceComponent",
-    components: { LoadingComponent, AttendancePinPadComponent, AttendanceAdminComponent },
+    components: { LoadingComponent, AttendanceAdminComponent },
     data() {
         return {
             loading: { isActive: false },
@@ -120,7 +116,8 @@ export default {
             // The window state the ticking clock last worked out, so a
             // boundary is crossed once and not on every tick.
             lastState: "",
-            pad: null,
+            // The employee whose Shift in is on its way, or null.
+            busyId: null,
             adminOpen: false,
         };
     },
@@ -169,8 +166,11 @@ export default {
             if (current.state === "before") {
                 return tr("opens_line", { t: at(current.opens_at) });
             }
+            if (current.state === "late") {
+                return tr("late_line", { t: at(current.last_time), c: at(current.closes_at), f: this.boardData.fine_per_minute ?? 2 });
+            }
             if (current.state === "after") {
-                return tr("closed_line", { t: at(current.last_time) });
+                return tr("closed_line", { t: at(current.closes_at || current.last_time) });
             }
 
             return tr("closes_line", { t: at(current.last_time) });
@@ -184,6 +184,9 @@ export default {
             }
             if (this.boardData.window.state === "open") {
                 return "bg-emerald-50 text-emerald-700";
+            }
+            if (this.boardData.window.state === "late") {
+                return "bg-orange-50 text-orange-800";
             }
 
             return "bg-amber-50 text-amber-800";
@@ -241,7 +244,7 @@ export default {
             });
         },
         refresh: function () {
-            if (!this.pad && !this.adminOpen && !document.hidden) {
+            if (this.busyId === null && !this.adminOpen && !document.hidden) {
                 this.load();
             }
         },
@@ -319,12 +322,19 @@ export default {
             if (!row.time) {
                 return tr("already_plain", { name: row.name });
             }
+            const said = tr(already ? "already_ok" : "signed_in_ok", { name: row.name, t: at(row.time) });
 
-            return tr(already ? "already_ok" : "signed_in_ok", { name: row.name, t: at(row.time) });
+            return row.late_minutes
+                ? said + " " + tr("late_fine", { n: row.late_minutes, f: tr("taka", { n: row.fine || 0 }) }) + "."
+                : said;
         },
         /** "Present 9:05 AM", or plain "Present" when the admin set it and no time was typed. */
         presentText: function (employee) {
-            return employee.time ? tr("signed_in_at", { t: at(employee.time) }) : tr("present");
+            const text = employee.time ? tr("signed_in_at", { t: at(employee.time) }) : tr("present");
+
+            return employee.late_minutes
+                ? text + " · " + tr("late_fine", { n: employee.late_minutes, f: tr("taka", { n: employee.fine || 0 }) })
+                : text;
         },
         /**
          * This row may sign in now. Each row carries its own window, because
@@ -334,7 +344,10 @@ export default {
         canSignIn: function (employee) {
             return !!(employee && this.rowOpen(employee) && !employee.locked && employee.state === "waiting");
         },
-        /** A working day, this browser allowed to, and inside this row's window. */
+        /**
+         * A working day, this browser allowed to, and inside this row's window:
+         * on time, or late with a fine (2026-12-03) until shift-in closes.
+         */
         rowOpen: function (employee) {
             if (!this.boardData) {
                 return false;
@@ -347,16 +360,21 @@ export default {
                 return false;
             }
 
-            return (employee.window || this.boardData.window.state) === "open";
+            const state = employee.window || this.boardData.window.state;
+
+            return state === "open" || state === "late";
         },
         /**
          * Which part of the day the clock is in, as a word that changes each
-         * time a boundary is crossed: the opening time, the end of the shop's
-         * last minute, and the end of each employee's own last minute.
+         * time a boundary is crossed: the opening time, the end of each last
+         * (on-time) minute and the end of each shift-in closing minute.
          */
         phase: function (now) {
             const board = this.boardData;
-            const lasts = [board.window.last_time].concat(board.employees.map((employee) => employee.last_time));
+            // The end of each on-time minute and of each shift-in closing.
+            const lasts = [board.window.last_time, board.window.closes_at]
+                .concat(board.employees.map((employee) => employee.last_time))
+                .concat(board.employees.map((employee) => employee.closes_at));
             const gone = Array.from(new Set(lasts.filter(Boolean))).filter((time) => passed(now, time)).length;
 
             return (reached(now, board.window.opens_at) ? "open" : "before") + ":" + gone;
@@ -365,15 +383,14 @@ export default {
         waitingTextFor: function (employee) {
             const working = this.boardData && this.boardData.day.kind === "working";
 
+            if (working && employee.window === "late") {
+                return this.waitingText + " · " + tr("late_now", { f: this.boardData.fine_per_minute ?? 2, c: at(employee.closes_at || this.boardData.window.closes_at) });
+            }
             if (working && employee.own_time && employee.window !== "after") {
                 return this.waitingText + " · " + tr("sign_in_by", { t: at(employee.last_time) });
             }
 
             return this.waitingText;
-        },
-        openPad: function (employee) {
-            this.notice = "";
-            this.pad = { employee: employee, busy: false, message: "" };
         },
         say: function (message) {
             this.notice = message;
@@ -381,36 +398,27 @@ export default {
             this.noticeTimer = setTimeout(() => { this.notice = ""; }, 6000);
         },
         /**
-         * One try at a PIN. A refusal that is about the PIN stays in the pad
-         * with the tries left; anything else closes it and re-reads the board,
-         * because the day or the window has moved on.
+         * Shift in: one tap on the row, no PIN (the owner's choice of
+         * 2026-12-03). A refusal means the day or the window has moved on,
+         * so it is said and the board is read again.
          */
-        signIn: function (pin) {
-            const employee = this.pad.employee;
-            this.pad.busy = true;
-            this.pad.message = "";
+        signIn: function (employee) {
+            if (this.busyId !== null) {
+                return Promise.resolve();
+            }
+            this.notice = "";
+            this.busyId = employee.id;
 
-            return post("sign-in", { employee_id: employee.id, pin: pin }).then((result) => {
-                if (!this.pad) {
-                    return;
-                }
-                this.pad.busy = false;
+            return post("sign-in", { employee_id: employee.id }).then((result) => {
+                this.busyId = null;
 
                 if (result.ok) {
                     const row = result.data.employee;
                     this.replace(row);
-                    this.pad = null;
                     this.say(this.signedInText(row, result.data.already));
                     return;
                 }
 
-                // A wrong PIN stays in the pad, saying how many tries are left.
-                if (result.reason === "wrong_pin") {
-                    this.pad.message = reasonText(result);
-                    return;
-                }
-
-                this.pad = null;
                 this.say(reasonText(result));
                 this.load();
             });

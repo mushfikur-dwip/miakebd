@@ -5,54 +5,34 @@
         <p v-if="employees.length === 0" class="p-4 text-sm text-gray-500">{{ tr('no_employees') }}</p>
 
         <ul v-else class="grid gap-2 lg:grid-cols-2">
-            <li v-for="employee in employees" :key="employee.id" class="rounded-lg border p-3"
-                :class="employee.locked ? 'border-red-200 bg-red-50/40' : 'border-gray-200'">
+            <li v-for="employee in employees" :key="employee.id" class="rounded-lg border p-3 border-gray-200">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="min-w-0">
                         <div class="font-semibold truncate">{{ employee.name }}</div>
-                        <div class="text-xs" :class="employee.has_pin ? 'text-emerald-700' : 'text-gray-500'">
-                            {{ employee.has_pin ? tr('has_pin') : tr('no_pin') }}
-                            <span v-if="employee.has_pin && employee.tracked_from" class="text-gray-500">
+                        <div class="text-xs" :class="employee.tracked ? 'text-emerald-700' : 'text-gray-500'">
+                            {{ employee.tracked ? tr('on_list') : tr('not_on_list') }}
+                            <span v-if="employee.tracked && employee.tracked_from" class="text-gray-500">
                                 · {{ tr('tracked_from', { d: dmy(employee.tracked_from) }) }}
                             </span>
-                            <span v-if="employee.has_pin && employee.last_time" class="text-gray-500">
+                            <span v-if="employee.tracked && employee.last_time" class="text-gray-500">
                                 · {{ tr('own_time_row', { t: at(employee.last_time) }) }}
                             </span>
-                        </div>
-                        <div v-if="employee.locked" class="text-xs text-red-700 font-medium mt-0.5">
-                            {{ tr('locked_badge', { n: employee.minutes_left }) }}
                         </div>
                     </div>
                     <div class="flex flex-wrap gap-2">
                         <button type="button" class="db-btn py-1.5 bg-gray-100" :disabled="busy" @click="start(employee)">
-                            {{ employee.has_pin ? tr('change_pin') : tr('set_pin') }}
+                            {{ employee.tracked ? tr('change_time') : tr('add_to_list') }}
                         </button>
-                        <button v-if="employee.locked" type="button" class="db-btn py-1.5 text-white bg-amber-500"
-                            :disabled="busy" @click="unlock(employee)">
-                            {{ tr('unlock') }}
-                        </button>
-                        <button v-if="employee.has_pin" type="button" class="db-btn py-1.5 text-white bg-red-500"
+                        <button v-if="employee.tracked" type="button" class="db-btn py-1.5 text-white bg-red-500"
                             :disabled="busy" @click="remove(employee)">
-                            {{ tr('remove_pin') }}
+                            {{ tr('remove_from_list') }}
                         </button>
                     </div>
                 </div>
 
-                <!-- The PIN is on screen only while it is typed, for this one row. -->
-                <form v-if="editing === employee.id" class="mt-3 pt-3 border-t grid gap-2 sm:grid-cols-2" @submit.prevent="savePin(employee)">
-                    <div>
-                        <label :for="'attendanceNewPin' + employee.id" class="db-field-title">{{ tr('new_pin') }}</label>
-                        <AttendancePinInput :id="'attendanceNewPin' + employee.id" v-model="form.new_pin" />
-                    </div>
-                    <div>
-                        <label :for="'attendanceConfirmPin' + employee.id" class="db-field-title">{{ tr('confirm_pin') }}</label>
-                        <AttendancePinInput :id="'attendanceConfirmPin' + employee.id" v-model="form.confirm" />
-                    </div>
-                    <p v-if="employee.has_pin" class="sm:col-span-2 text-xs text-gray-500">{{ tr('pin_keep_help') }}</p>
-
-                    <!-- This employee's own last time for sign-in, given beside
-                         the PIN. Three selects, as in Settings - never a
-                         native time input. -->
+                <form v-if="editing === employee.id" class="mt-3 pt-3 border-t grid gap-2 sm:grid-cols-2" @submit.prevent="save(employee)">
+                    <!-- This employee's own last time to shift in. Three
+                         selects, as in Settings - never a native time input. -->
                     <div class="sm:col-span-2">
                         <label :for="'attendanceTimeMode' + employee.id" class="db-field-title">{{ tr('own_time_label') }}</label>
                         <div class="flex flex-wrap items-center gap-1.5">
@@ -87,10 +67,10 @@
                 </form>
 
                 <p v-if="confirming === employee.id" class="mt-3 pt-3 border-t text-sm">
-                    {{ tr('remove_pin_confirm') }}
+                    {{ tr('remove_from_list_confirm') }}
                     <span class="mt-2 flex flex-wrap gap-2">
-                        <button type="button" class="db-btn py-1.5 text-white bg-red-600" :disabled="busy" @click="removePin(employee)">
-                            {{ tr('remove_pin') }}
+                        <button type="button" class="db-btn py-1.5 text-white bg-red-600" :disabled="busy" @click="removeEmployee(employee)">
+                            {{ tr('remove_from_list') }}
                         </button>
                         <button type="button" class="db-btn py-1.5 bg-gray-100" :disabled="busy" @click="confirming = null">
                             {{ tr('cancel') }}
@@ -103,22 +83,19 @@
 </template>
 
 <script>
-import AttendancePinInput from "./AttendancePinInput";
 import { tr, at, reasonText } from "./attendanceText";
 import { dmy, HOURS, MINUTES, pad2, toParts, fromParts } from "./attendanceTime";
 import { post } from "./attendanceHttp";
 
 /**
- * The PINs tab: every employee this login may manage, with Set / Change /
- * Remove PIN and Unlock.
+ * The Employees tab: who is on the attendance list (and so has a Shift in
+ * button on the board), each with an optional last time of their own.
  *
- * A PIN the admin types for an employee is held in `form.new_pin` only while
- * the little form is open, and wiped the moment it is sent or cancelled. No
- * PIN can be read back - the server stores a bcrypt hash and never returns it.
+ * Employees had PINs until 2026-12-03; the owner removed them, so this tab
+ * only adds, removes and sets the time.
  */
 export default {
     name: "AttendancePinsTab",
-    components: { AttendancePinInput },
     props: {
         pin: { type: String, required: true },
         state: { type: Object, required: true },
@@ -133,9 +110,9 @@ export default {
             formMessage: "",
             HOURS: HOURS,
             MINUTES: MINUTES,
-            // The PIN being typed, and this employee's last time for sign-in:
-            // "shop" follows the Settings tab, "own" is the three selects.
-            form: { new_pin: "", confirm: "", mode: "shop", time: toParts("10:15") },
+            // This employee's last time to shift in: "shop" follows the
+            // Settings tab, "own" is the three selects.
+            form: { mode: "shop", time: toParts("10:15") },
         };
     },
     computed: {
@@ -158,8 +135,6 @@ export default {
             this.confirming = null;
             this.formMessage = "";
             this.form = {
-                new_pin: "",
-                confirm: "",
                 mode: employee.last_time ? "own" : "shop",
                 time: toParts(employee.last_time || this.shopTime),
             };
@@ -167,26 +142,20 @@ export default {
         },
         stop: function () {
             this.editing = null;
-            this.form = { new_pin: "", confirm: "", mode: "shop", time: toParts(this.shopTime) };
+            this.form = { mode: "shop", time: toParts(this.shopTime) };
         },
         /** The time the form holds: `HH:MM`, or null for the shop's own. */
         chosenTime: function () {
             return this.form.mode === "own" ? fromParts(this.form.time) : null;
         },
-        /**
-         * The request this form stands for, or null when there is nothing to
-         * send. With a PIN typed, the PIN and the time are saved together;
-         * with the boxes left empty only the time is, which needs the
-         * employee to have a PIN already.
-         */
+        /** Add (with the time) for someone not on the list, otherwise only the time. */
         requestFor: function (employee) {
-            const base = { pin: this.pin, employee_id: employee.id };
-
-            if (this.form.new_pin) {
-                return Object.assign(base, { action: "set", new_pin: this.form.new_pin, last_time: this.chosenTime() });
-            }
-
-            return employee.has_pin ? Object.assign(base, { action: "time", last_time: this.chosenTime() }) : null;
+            return {
+                pin: this.pin,
+                employee_id: employee.id,
+                action: employee.tracked ? "time" : "add",
+                last_time: this.chosenTime(),
+            };
         },
         remove: function (employee) {
             this.editing = null;
@@ -205,28 +174,13 @@ export default {
 
             return false;
         },
-        savePin: function (employee) {
-            if (this.form.new_pin !== this.form.confirm) {
-                this.formMessage = tr("pins_differ");
-                return Promise.resolve();
-            }
-
+        save: function (employee) {
             const body = this.requestFor(employee);
-            if (!body) {
-                // No PIN yet and none typed: nothing to save a time against.
-                this.formMessage = reasonText({ status: 422, reason: "pin_format", data: {} });
-                return Promise.resolve();
-            }
-
-            const said = body.action === "set" ? tr("pin_saved") : tr("time_saved");
+            const said = body.action === "add" ? tr("added_to_list") : tr("time_saved");
             this.busy = true;
             this.formMessage = "";
 
             return post("admin/employee-pin", body).then((result) => {
-                // The PIN is off the screen whatever happened; the time stays
-                // so a refused one can be corrected.
-                this.form.new_pin = "";
-                this.form.confirm = "";
                 if (this.took(result, said)) {
                     this.editing = null;
                 } else {
@@ -234,7 +188,7 @@ export default {
                 }
             });
         },
-        removePin: function (employee) {
+        removeEmployee: function (employee) {
             this.busy = true;
 
             return post("admin/employee-pin", {
@@ -242,18 +196,9 @@ export default {
                 employee_id: employee.id,
                 action: "remove",
             }).then((result) => {
-                if (this.took(result, tr("pin_removed"))) {
+                if (this.took(result, tr("removed_from_list"))) {
                     this.confirming = null;
                 } else {
-                    this.message = reasonText(result);
-                }
-            });
-        },
-        unlock: function (employee) {
-            this.busy = true;
-
-            return post("admin/unlock", { pin: this.pin, employee_id: employee.id }).then((result) => {
-                if (!this.took(result, tr("unlocked"))) {
                     this.message = reasonText(result);
                 }
             });

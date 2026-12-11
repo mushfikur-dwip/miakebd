@@ -91,7 +91,8 @@ class AttendanceDayService
 
     /**
      * Closes every date that is due, oldest first. A date before today is
-     * due; today is due only once the last time has passed on a working day.
+     * due; today is due, employee by employee, once shift-in has closed for
+     * them (12:30 since 2026-12-03, or their own later last time).
      */
     public function closeDue(AttendanceRules $rules, Carbon $now): void
     {
@@ -101,6 +102,15 @@ class AttendanceDayService
         }
 
         $today = $now->format('Y-m-d');
+
+        // Deploy day of 2026-12-03: the rule before it made people Absent at
+        // the last time (10:16). Those absences, written before shift-in now
+        // closes, are taken back while their owners can still shift in late.
+        if (Attendance::where('date', $today)->where('source', Attendance::SOURCE_AUTO)
+            ->where('recorded_at', '<=', $today . ' ' . $rules->closesAt . ':59')->exists()) {
+            $this->reopenToday($rules, $now);
+            $start = $this->firstDueDate($now) ?? $start;
+        }
 
         for ($date = $start; $date <= $today; $date = $this->nextDate($date)) {
             if ($date === $today) {
@@ -233,13 +243,11 @@ class AttendanceDayService
     }
 
     /**
-     * Today, in stages. Each tracked employee becomes Absent once the last
-     * minute that applies to them has gone by - their own last time when the
-     * admin gave them one beside their PIN, otherwise the shop's - and the day
-     * itself is closed only when that is true of everybody, and never before
-     * the shop's own last time. So an employee with a later time of their own
-     * can still sign in after the others have been closed, and one with an
-     * earlier time is absent as soon as it has passed.
+     * Today, in stages. Each tracked employee becomes Absent once shift-in
+     * has closed for them - the shop's closing time (12:30), or their own
+     * last time when that is later - and the day itself is closed only when
+     * that is true of everybody. Between the last time and the closing a
+     * shift-in is late and fined, never Absent.
      *
      * Until the day is closed this runs on every attendance request, so an
      * automatic absence the admin cleared today comes back while its owner is
@@ -267,7 +275,7 @@ class AttendanceDayService
     }
 
     /**
-     * [employee id => the last time that applies to them] for every active
+     * [employee id => when shift-in closes for them] for every active
      * employee who is tracked on $date.
      *
      * @return array<int, string>
@@ -293,7 +301,9 @@ class AttendanceDayService
         $times = [];
         foreach ($pins as $pin) {
             if (in_array((int) $pin->user_id, $active, true)) {
-                $times[(int) $pin->user_id] = $rules->lastTimeFor($pin->last_time);
+                // When shift-in closes for them (12:30, or their own later
+                // last time): until then a late shift-in is still allowed.
+                $times[(int) $pin->user_id] = $rules->closeTimeFor($rules->lastTimeFor($pin->last_time));
             }
         }
 
@@ -303,7 +313,7 @@ class AttendanceDayService
     /** The time after which nobody can still sign in today. */
     private function closingTime(array $times, AttendanceRules $rules): string
     {
-        return max([$rules->lastTime, ...array_values($times)]);
+        return max([$rules->closeTimeFor(), ...array_values($times)]);
     }
 
     /**

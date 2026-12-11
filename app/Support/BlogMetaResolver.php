@@ -195,6 +195,11 @@ class BlogMetaResolver
             'image'       => $cover,
             'type'        => 'article',
             'robots'      => self::clean($post->robots) ?: 'index, follow, max-image-preview:large, max-video-preview:-1, max-snippet:-1',
+            // The language the article is written in, for <html lang> and
+            // the hreflang line: the 70 Bangla articles were all served as
+            // lang="en" with hreflang="en", while their own BlogPosting
+            // markup said inLanguage "bn".
+            'lang'        => self::looksBengali($post->title . ' ' . $post->content) ? 'bn' : 'en',
             'article'     => [
                 'published_time' => $post->published_at?->toIso8601String(),
                 'modified_time'  => $post->updated_at?->toIso8601String(),
@@ -242,10 +247,7 @@ class BlogMetaResolver
                 'image'            => [$cover],
                 'datePublished'    => $post->published_at?->toIso8601String(),
                 'dateModified'     => $post->updated_at?->toIso8601String(),
-                'author'           => [
-                    '@type' => filled($post->author_name) ? 'Person' : 'Organization',
-                    'name'  => $post->author_name ?: 'Suglow',
-                ],
+                'author'           => self::author($post->author_name, $siteUrl),
                 'publisher'        => ['@id' => $siteUrl . '/#organization'],
                 'inLanguage'       => self::looksBengali($post->title . ' ' . $post->content) ? 'bn' : 'en',
                 'wordCount'        => self::wordCount($post->content),
@@ -712,6 +714,31 @@ class BlogMetaResolver
             'skin care tips bangla',
             'suglow blog',
         ]));
+    }
+
+    /**
+     * Who wrote the article, as what they are.
+     *
+     * "Suglow Beauty Team" was declared a Person. It is the shop's own team,
+     * and Google's article guidance asks for the author to be typed as what
+     * it is, with a page that says who that is: an Organization, pointing at
+     * the About page. A named writer stays a Person.
+     *
+     * @return array<string,string>
+     */
+    private static function author(?string $name, string $siteUrl): array
+    {
+        $name = trim((string) $name);
+
+        if ($name === '' || preg_match('/^suglow\b/iu', $name)) {
+            return [
+                '@type' => 'Organization',
+                'name'  => $name ?: 'Suglow',
+                'url'   => $siteUrl . '/page/about-us',
+            ];
+        }
+
+        return ['@type' => 'Person', 'name' => $name];
     }
 
     /** Bengali content should declare inLanguage "bn", not "en". */

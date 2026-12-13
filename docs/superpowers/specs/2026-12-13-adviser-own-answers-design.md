@@ -151,3 +151,13 @@ The customer-facing text goes in its own file (or files) next to the handbook, k
 - How the topic reaches the AI on hand-over (a short line in front of the first message is fine).
 - The exact extra customer spellings per problem, as long as precision tests cover near misses: "bron er dag" must be acne marks, not acne; "pithe bron" must be body acne.
 - Copy review: give the owner a readable sheet of all Bangla and Banglish answers after the build, so they can correct wording they don't like.
+
+## Amendment 1 (2026-12-13): build on top of the K-Beauty Book
+
+At 04:22 on 2026-12-13, another session committed a "K-Beauty Book" to main (commit a7d2a5b: `AdviserKBeauty`, `AdviserCustomerCare`, and a new step in `AdviserChatController`). It holds 36 ready-written answers that SU gives free, with no AI, in Bangla, Banglish and English. They cover general how-to and routine questions (oily or dry skin care, how to use niacinamide, vitamin C or toner pads, double cleansing, night and Korean routines), plus reaction and pregnancy answers. It answers in one message and shows no product cards. It is not live yet.
+
+The owner chose to **build on top of it later** (2026-12-13, "Build on top later"):
+
+- **Order in `say()`:** lessons, then greeting, then **the Book**, then **SU's consultation (this design)**, then the AI gates. A message the Book answers never reaches the consultation. The consultation picks up the customer's own problems that the Book leaves (acne, marks, melasma, hair fall and so on).
+- **Build base:** the release zip that ships the Book (built on SMS-SWITCH), not SMS-SWITCH itself. Building waits until that zip exists and the weekly usage limit has reset.
+- Everything else in this design stands.

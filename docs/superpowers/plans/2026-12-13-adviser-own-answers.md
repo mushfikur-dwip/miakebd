@@ -353,3 +353,10 @@ Rules `read()` must follow (this task covers only ask and advise; Task 3 adds th
 - [ ] **Step 2: Build.** Restore `public/llms.txt` from the base zip, then run `npm run build` and `powershell -NoProfile -ExecutionPolicy Bypass -File make-zip.ps1 -Name ADVISER-OWN-ANSWERS-<date> -Extra @('DEPLOY-ADVISER-OWN-ANSWERS-<date>.md')`.
 - [ ] **Step 3: Verify.** Run `powershell -File scripts/test-release.ps1 -Archive <zip>` and ZIPCHECK against the base zip. The only differences may be this plan's files, the rebuilt `public/build`, and the note.
 - [ ] **Step 4: Hand off.** Write the deploy note and paste the old-style SSH block in chat. It needs no `migrate` (unless the base still needs its own). Post-deploy marker: a guest `POST api/frontend/adviser/chat` with `{"message":"amar mukhe onek bron, ki korbo?","lang":"bn"}` answers `"state":"ok"` with `"topic":"acne"`. Tell the owner which other sessions' work the zip carries.
+
+## Amendment 1 (2026-12-13)
+
+See spec Amendment 1. Changes to this plan:
+- **Task 0:** the base is the zip that ships the K-Beauty Book (`AdviserKBeauty`), built on SMS-SWITCH. Rebuild the build copy from that zip. The existing copy at `.claude/worktrees/adviser-own-answers` is based on SMS-SWITCH only.
+- **Task 7:** insert the consultation step right **after** the Book's step in `AdviserChatController::say`. Add a test showing that a Book question (`amar dry skin hole ki korbo?`) still gets the Book's card and that the consultation does not answer it. Add `consult_*` events only on the consultation's own answers.
+- **Task 3:** if the Book already answers reactions, emergencies or pregnancy before this step, keep this plan's emergency gate anyway, as a second safety net. Its tests call `AdviserConsult::read` directly.
